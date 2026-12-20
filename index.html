@@ -1788,6 +1788,10 @@ class MotorSynth {
     this.airAlpha = 1 - this.decay(910);
     this.flowNoise = 0;
     this.flowAlpha = 1 - this.decay(2950);
+    // Tailpipe turbulence is band limited separately from intake and combustion.
+    this.exhaustAirLow = this.exhaustAirHigh = this.exhaustTurbulence = 0;
+    this.exhaustAirLowAlpha = 1 - this.decay(85);
+    this.exhaustAirHighAlpha = 1 - this.decay(480);
     this.exhaustPressure = [0, 0];
     this.intakeCabin = 0;
     this.intakeCabinAlpha = 1 - this.decay(1100);
@@ -2191,6 +2195,9 @@ class MotorSynth {
       this.air += (noise - this.air) * this.airAlpha;
       const hiss = noise - this.air;
       this.flowNoise += (noise - this.flowNoise) * this.flowAlpha;
+      this.exhaustAirLow += (noise - this.exhaustAirLow) * this.exhaustAirLowAlpha;
+      this.exhaustAirHigh += (noise - this.exhaustAirHigh) * this.exhaustAirHighAlpha;
+      this.exhaustTurbulence = this.exhaustAirHigh - this.exhaustAirLow;
       const idleInfluence = Math.max(0, 1 - rpm / ((config.idleRpm ?? 900) * 3.2));
       // Shaft RPM sets firing cadence. Combustion pressure shapes each pulse
       // without feeding back into the phase clock.
@@ -2426,12 +2433,13 @@ class MotorSynth {
         bank.fast *= this.faster;
         bank.slow *= pulseDecay;
         const flow = bank.slow - bank.fast;
-        // Broadband gas flow is gated by each port, never by road speed.
-        const texture = (this.flowNoise - this.air) * (flow + .52 * bank.fast);
+        // Port turbulence is tied to the pressure front. Keep its low-mid
+        // texture separate from the sharp, deterministic combustion pulse.
+        const texture = this.exhaustTurbulence * .52 * (flow + .52 * bank.fast);
         const gasTexture = config.formula
           ? config.edge * (config.cycleVariation ?? 0) * (4 + 21 * charge + 5 * this.blow)
           : 0;
-        let wave = flow * (.95 + .22 * charge) + gasTexture * bank.fast * hiss +
+        let wave = flow * (.95 + .22 * charge) + gasTexture * bank.fast * this.exhaustTurbulence * .75 +
           texture * config.edge * (1.5 + 1.9 * sharpness + .9 * tip);
         this.exhaustPressure[side] += (wave - this.exhaustPressure[side]) * this.pressureAlpha;
         wave = wave * (1 - .12 * charge) + this.exhaustPressure[side] * (.10 + .12 * charge);
@@ -2449,11 +2457,13 @@ class MotorSynth {
           bank.filtered += (wave - bank.filtered) * this.turbineAlpha;
           wave += (bank.filtered - wave) * (config.turbineLoss ?? .52) * (.60 + .25 * load + .12 * Math.min(1, boostBar));
         }
-        const jet=(this.flowNoise-this.air)*.65+hiss*.092;
-        bank.bypass=this.gate*(jet*.29+flow*.34);
+        // The wastegate carries pressure pulses; its small turbulent component
+        // is filtered before radiation rather than adding raw broadband hiss.
+        const jet = this.exhaustTurbulence;
+        bank.bypass = this.gate * (jet * .08 + flow * .34);
         const gas=(config.exhaustFlow??0)*rpmNormal*rpmNormal*(load+.7*this.blow)+
           (turbo?(config.exhaustWhoosh??0)*boostBar*load:0);
-        bank.delay[position]=wave+jet*gas*.18+(side?popRight:popLeft);
+        bank.delay[position]=wave+jet*gas*.075+(side?popRight:popLeft);
       }
       const difference = banks[1].delay[position] - banks[0].delay[position];
       this.crossLow += (difference - this.crossLow) * this.crossAlpha;
@@ -2668,8 +2678,8 @@ class MotorSynth {
           const high = Math.max(0, Math.min(1, (rpm / config.redline - .48) / .52));
           const soften = .30 * (config.highRpmSoftening ?? 0) * high * high * (3 - 2 * high);
           // Turbulence follows the pressure front and dies out on lift.
-          const rush = (this.flowNoise - this.air) * Math.abs(exhaustPulse) *
-            (.06 + .38 * load) * (config.exhaustFlow ?? .32) * bypassShare;
+          const rush = this.exhaustTurbulence * Math.abs(exhaustPulse) *
+            (.025 + .14 * load) * (config.exhaustFlow ?? .32) * bypassShare;
           const direct = bank.openBody + (attack * (1.42 + .22 * charge) + rush) * (1 - soften);
           bank.openOutlet += (direct - bank.openOutlet) * this.openOutletAlpha;
           exhaust = bank.canLining * .78 * (.75 + .25 * (config.valveClosed ?? .57)) +
