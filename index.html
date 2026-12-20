@@ -2942,7 +2942,8 @@ const layouts = {
   line: {label: "直列", icon: '<path d="M7 6h10v13H7zM7 10h10M7 14h10M10 3h4"/>'},
   w: {label: "W 型", icon: '<path d="m3 6 4 12 5-8 5 8 4-12"/>'}
 };
-const aspirations = {na: "自然進氣", turbo: "渦輪增壓", super: "機械增壓"};
+const aspirations = {na: "自然進氣", turbo: "單渦輪增壓", twinturbo: "雙渦輪增壓", super: "機械增壓"};
+const aspirationLabel = (cfg) => cfg.aspiration === "turbo" && cfg.audio?.twinTurbineModel ? aspirations.twinturbo : aspirations[cfg.aspiration];
 const driveLayouts = {0: "前輪驅動", 1: "後輪驅動", 2: "四輪驅動"};
 const gearboxModes = {0: "S/M 撥片換檔", 1: "D 自排", 2: "S 運動自排"};
 const Gearbox = Object.freeze({MT: 0, AT: 1, DCT: 2, AMT: 3, SEQ: 4, CVT: 5, FIXED: 6, PDK: 7, DSG: 8, STRONIC: 9, MDCT: 10, ZF8: 11, SMG: 12, F1: 13});
@@ -3512,7 +3513,7 @@ const stockEngines = [
     audio: {crossPipe: 1, headers: [355,325,280,360,310,285], valveType: 1, valveRpm: .57, valveLoad: .70, valveClosed: .54, valveOpen: 1.04,
       banks: [0,1,0,1,0,1], order: [1,5,3,6,2,4], weights: [1,.95,.99,.96,1,.94],
       body: 119, rasp: 505, decay: 65, pipes: [.0042,.0048], edge: .22,
-      bodyMix:1.12,raspMix:.86,mufflerHz:5350,turbineLoss:.53,overrunLevel:.32, turbo: .94,
+      bodyMix:1.12,raspMix:.86,mufflerHz:5350,turbineLoss:.53,twinTurbineModel:1,overrunLevel:.32, turbo: .94,
       intake: .81, blowoff: .36, gearWhine: .13, eqBass: 1.1, eqTreble: -.4}
   }),
   // F90 M5, stock S63 600 PS. Torque and acoustic response are simulated estimates.
@@ -4925,7 +4926,7 @@ function renderEngineList() {
   let matched = 0;
   for (const [index, cfg] of engines.entries()) {
     const engineCode = {v:"V",line:"I",flat:"Flat",w:"W",rotary:"Rotor"}[cfg.layout] + cfg.cylinders;
-    const searchable = [cfg.name,engineCaption(cfg),engineCode,aspirations[cfg.aspiration],
+    const searchable = [cfg.name,engineCaption(cfg),engineCode,aspirationLabel(cfg),
       cfg.aspiration,gearboxTypes[cfg.vehicle.gearboxType]?.short].join(" ").toLocaleLowerCase();
     if (!query.every(word => searchable.includes(word))) continue;
     matched++;
@@ -5186,7 +5187,7 @@ function updateEnginePanel() {
   $("startCondition").options[0].text = engine.vehicle.gearboxType === Gearbox.F1 ? "外接預熱 · 工作溫度" : "依目前溫度";
   $("dashName").textContent = carLabel(engine);
   $("heroName").textContent = carLabel(engine);
-  $("heroType").textContent = `${(displacement(engine) / 1000).toFixed(2)} L · ${engineCaption(engine)} · ${aspirations[engine.aspiration]}`;
+  $("heroType").textContent = `${(displacement(engine) / 1000).toFixed(2)} L · ${engineCaption(engine)} · ${aspirationLabel(engine)}`;
   $("vehicleMassLabel").textContent = commas.format(engine.vehicle.mass) + " kg";
   $("vehicleRatioLabel").textContent = formatPowerToWeight(estimatePerformance(engine).power, engine.vehicle.mass);
   $("engineHero").dataset.profile = typeof engine.artwork === "number" ? engine.artwork : "custom";
@@ -7740,7 +7741,6 @@ const fieldGroups = {
     ["audio.intakeTreble","進氣高頻","dB"]
   ],
   boostFields: [
-    ["audio.twinTurbineModel", "渦輪配置", null, null, {options:[[0,"單渦輪 (Single)"],[1,"雙渦輪 (Twin)"]]}],
     ["boostPressure", "最大增壓值", "bar", "表壓。套用於渦輪增壓或機械增壓。"],
     ["boostRpm", "全增壓轉速", "RPM"],
     ["boostRise", "增壓反應時間", "s"],
@@ -8414,10 +8414,11 @@ const driveLayoutChecks = Object.entries(driveLayouts).map(([key, title]) => {
 
 function syncIntake() {
   const type = fields.get("aspiration").control.value;
+  const isTurboType = type === "turbo" || type === "twinturbo";
   $("boostTuning").hidden = type === "na";
-  $("turbineTuning").hidden = $("bovTuning").hidden = type !== "turbo";
+  $("turbineTuning").hidden = $("bovTuning").hidden = !isTurboType;
   for (const key of ["vehicle.neutralBoost","audio.spoolBase","audio.spoolSlope","audio.spoolGrain"])
-    fields.get(key).control.closest("label").hidden = type !== "turbo";
+    fields.get(key).control.closest("label").hidden = !isTurboType;
 }
 function syncRaceOptions(){
   const hybrid=Number(fields.get("vehicle.hybrid").control.value);
@@ -8486,6 +8487,12 @@ function draftFromForm() {
     .map(({key, name, tuning}) => [key, {name: name.value, ...Object.fromEntries(
       Object.entries(tuning).filter(([, {input}]) => input.value !== "").map(([field, {input, scale}]) => [field, Number(input.value) / scale])
     )}]));
+  if (candidate.aspiration === "twinturbo") {
+    candidate.aspiration = "turbo";
+    candidate.audio.twinTurbineModel = 1;
+  } else if (candidate.aspiration === "turbo") {
+    candidate.audio.twinTurbineModel = 0;
+  }
   const family = gearboxFamily(candidate.vehicle.gearboxType);
   candidate.vehicle.dctVariant = family === Gearbox.DCT ? dctApplied : 0;
   candidate.gears = family === Gearbox.CVT ? [candidate.vehicle.cvtLow] : readGearRatios();
@@ -8520,8 +8527,9 @@ function showStats() {
     $("derivedRatio").value = "—";
     return;
   }
+  const rawAsp = fields.get("aspiration").control.value;
   const sampleEngine = {
-    torque: curve, idle, redline, aspiration: fields.get("aspiration").control.value,
+    torque: curve, idle, redline, aspiration: rawAsp === "twinturbo" ? "turbo" : rawAsp,
     boostPressure: fields.get("boostPressure").control.valueAsNumber || 0,
     boostRpm: fields.get("boostRpm").control.valueAsNumber || idle
   };
@@ -8543,7 +8551,8 @@ function fillEditor(source, name = source.name) {
   source = withProfileDefaults(source);
   for (const [key, {control, scale, pipe}] of fields) {
     const value = key === "name" ? name : pipe === undefined ? getPath(source, key) : source.audio.pipes[pipe];
-    control.value = typeof value === "number" ? Number((value * scale).toFixed(6)) : value;
+    if (key === "aspiration" && value === "turbo" && source.audio?.twinTurbineModel) control.value = "twinturbo";
+    else control.value = typeof value === "number" ? Number((value * scale).toFixed(6)) : value;
   }
   for (const updateLength of pipeLengths) updateLength();
   syncIntake();
