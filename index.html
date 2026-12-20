@@ -1415,7 +1415,7 @@ class MotorSynth {
   }
   configure(config) {
     this.config = config;
-    this.smoothing = 1 - Math.exp(-1 / (this.rate * (config.formula ? .0025 : .009)));
+    this.smoothing = 1 - Math.exp(-1 / (this.rate * (config.formula ? .0025 : .004)));
     this.loadSmoothing = 1 - Math.exp(-1 / (this.rate * (config.formula ? .006 : .027)));
     this.blowCycle = 0;
     this.exhaustCycleDrift = 0;
@@ -1605,7 +1605,7 @@ class MotorSynth {
     if (packet.kind === "state") {
       // Interpolate the change in shaft speed over the previous frame period.
       // Keep crank phase continuous across display updates and gear changes.
-      const frames = Math.max(1, Math.round(this.rate * Math.min(.035, packet.interval ?? 0)));
+      const frames = Math.max(1, Math.round(this.rate * Math.min(.005, packet.interval ?? 0)));
       this.rpmRampStart = this.rpmTarget;
       this.rpmRampLength = this.rampLeft = frames;
       this.rpmRampDelta = packet.rpm - this.rpmTarget;
@@ -2424,7 +2424,7 @@ class EngineAudio {
       if (!Context) throw new Error("Web Audio is unavailable.");
       let context;
       try {
-        context = new Context({latencyHint: "playback"});
+        context = new Context({latencyHint: "interactive"});
       } catch {
         context = new Context();
       }
@@ -2464,7 +2464,7 @@ class EngineAudio {
     if (!this.node) {
       const MotorSynth = new Function(audioDSP + "return MotorSynth;")();
       const motor = new MotorSynth(context.sampleRate);
-      this.node = context.createScriptProcessor(4096, 0, 2);
+      this.node = context.createScriptProcessor(1024, 0, 2);
       this.node.onaudioprocess = ({outputBuffer}) => {
         motor.render(outputBuffer.getChannelData(0), outputBuffer.getChannelData(1));
         this.limiterGain = motor.outputGain;
@@ -4340,10 +4340,9 @@ function stepDrivetrain(state, engine, input, dt) {
   state.rpm = crankSpeed / radiansPerRpm;
   if (!input.power && input.forcedRpm === null && state.rpm < 4) state.rpm = 0;
   if (smg) {
-    // The cluster damps the crank signal independently of wheel and audio RPM.
-    const k=1-Math.exp(-dt/.057);
-    state.dialInput=(state.dialInput??state.rpm)*(1-k)+state.rpm*k;
-    state.dialRpm=(state.dialRpm??state.rpm)*(1-k)+state.dialInput*k;
+    // One short instrument response avoids a second lag behind the crank.
+    const k=1-Math.exp(-dt/.018);
+    state.dialRpm=(state.dialRpm??state.rpm)*(1-k)+state.rpm*k;
   }
   state.clutchTorque = totalClutchImpulse / dt;
   const tireSlip = (state.wheelRate * wheelRadius - state.speed) / Math.max(1.8, state.speed);
@@ -4412,6 +4411,9 @@ let pendingAutoTime = 0;
 let liftHold = 0;
 let previousShiftDemand = 0;
 let kickdownReady = 0;
+let shiftDemand = 0;
+let lastAutoDirection = 0;
+let reversalHold = 0;
 let requestedPedal = new Set();
 let requestedBrake = new Set();
 const requestedClutch = new Set();
@@ -5315,8 +5317,8 @@ function roadRpm(inGear) {
 
 function clearControls() {
   requestedPedal.clear();
-  previousShiftDemand = 0;
-  kickdownReady = 0;
+  previousShiftDemand = shiftDemand = 0;
+  kickdownReady = reversalHold = lastAutoDirection = 0;
   requestedBrake.clear();
   requestedClutch.clear();
   for (const release of releasePedalControls) release();
@@ -6911,6 +6913,10 @@ function step(time, dt, renderFrame = true) {
   if (previousShiftDemand >= .40 && wantedPedal < .16) liftHold = sportShift ? .65 : .32;
   if (wantedPedal >= .24) liftHold = 0;
   previousShiftDemand = wantedPedal;
+  // Filter pedal noise for the schedule. A deep kickdown still uses the
+  // immediate pedal request, so a deliberate press responds promptly.
+  shiftDemand = ease(shiftDemand, wantedPedal, wantedPedal > shiftDemand ? 24 : 8, dt);
+  reversalHold = Math.max(0, reversalHold - dt);
   const freshKickdown = kickdownReady > 0;
   if (hasPower && engine.vehicle.gearboxType!==Gearbox.F1 && shiftMode !== 0 && mode === "drive" &&
       !shiftTime && (!autoShiftHold || freshKickdown)) {
@@ -6920,8 +6926,10 @@ function step(time, dt, renderFrame = true) {
       const schedule = smgProgram() ? {...drivingProfile,
         partThrottleUp: .44 + .062 * smgD, shiftBias: drivingProfile.shiftBias + (smgD-3)*.009,
         downBias: drivingProfile.downBias + (smgD-3)*.022} : drivingProfile;
-      const direction = automaticShiftDirection(engine, gear, motion.speed, motion.rpm, wantedPedal, schedule, sportShift, wantedBrake, motion.slip);
-      const candidate = direction > 0 && liftHold > 0 ? 0 : direction;
+      const direction = automaticShiftDirection(engine, gear, motion.speed, motion.rpm, freshKickdown ? wantedPedal : shiftDemand, schedule, sportShift, wantedBrake, motion.slip);
+      const reverseBlocked = reversalHold > 0 && direction === -lastAutoDirection &&
+        !freshKickdown && wantedBrake < .16;
+      const candidate = (direction > 0 && liftHold > 0) || reverseBlocked ? 0 : direction;
       if (candidate !== pendingAutoDirection) pendingAutoTime = 0;
       pendingAutoDirection = candidate;
       pendingAutoTime += dt;
@@ -6929,7 +6937,12 @@ function step(time, dt, renderFrame = true) {
         (candidate > 0 && wantedPedal > .75 && motion.rpm > engine.redline * .955);
       if (candidate && (!autoShiftHold || candidate < 0) &&
           (urgent || pendingAutoTime >= (sportShift ? .08 : .15))) {
+        const oldGear = gear;
         chooseGear(gear + (gearboxFamily(engine.vehicle.gearboxType) === Gearbox.SEQ ? Math.sign(candidate) : candidate));
+        if (gear !== oldGear) {
+          lastAutoDirection = Math.sign(gear - oldGear);
+          reversalHold = sportShift ? .38 : .72;
+        }
         pendingAutoDirection = pendingAutoTime = 0;
         kickdownReady = 0;
       }
@@ -6986,7 +6999,7 @@ function step(time, dt, renderFrame = true) {
   if (motion.bovShot) audio.post?.({kind:"blowoff",amount:motion.bovShot});
   if (coastAudio && motion.speed <= .28) finishCoastingAudio();
   if (!renderFrame) return;
-  if ((running || coastAudio) && !startupPreview && audio.post && time - lastAudioUpdate >= 16) {
+  if ((running || coastAudio) && !startupPreview && audio.post && time > lastAudioUpdate) {
     const interval = (time - lastAudioUpdate) / 1000;
     lastAudioUpdate = time;
     const formula = engine.vehicle.gearboxType === Gearbox.F1;
