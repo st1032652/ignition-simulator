@@ -9165,30 +9165,57 @@ $("applyShiftReference").addEventListener("click", () => {
   let turboWheels = [];
   let crankPulley = null, flywheel = null;
   let matExhaustRef = null;
+  let combLight = null;
   let lastW = 0, lastH = 0;
 
   const initThree = () => {
     if (renderer || typeof THREE === "undefined") return Boolean(renderer);
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "default" });
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.25;
+      renderer.toneMappingExposure = 1.32;
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(38, 1.4, 0.1, 100);
 
-      // Lightweight 3-point metallic studio lighting (no expensive shadows/transmission)
-      scene.add(new THREE.AmbientLight(0xdbe4f0, 0.72));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+      // Procedural Studio Softbox Environment Map for realistic metallic reflections
+      if (typeof THREE.PMREMGenerator !== "undefined") {
+        const envScene = new THREE.Scene();
+        envScene.background = new THREE.Color(0x0d1016);
+        const stripGeo = new THREE.PlaneGeometry(14, 4);
+        const stripTop = new THREE.Mesh(stripGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+        stripTop.position.set(0, 8, 2);
+        stripTop.rotation.x = Math.PI * 0.5;
+        envScene.add(stripTop);
+        const stripWarm = new THREE.Mesh(stripGeo, new THREE.MeshBasicMaterial({ color: 0xff8c52, side: THREE.DoubleSide }));
+        stripWarm.position.set(-8, 2, -4);
+        stripWarm.rotation.y = Math.PI * 0.5;
+        envScene.add(stripWarm);
+        const stripCool = new THREE.Mesh(stripGeo, new THREE.MeshBasicMaterial({ color: 0x6cb8ff, side: THREE.DoubleSide }));
+        stripCool.position.set(8, 2, 4);
+        stripCool.rotation.y = -Math.PI * 0.5;
+        envScene.add(stripCool);
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+        pmrem.dispose();
+        stripGeo.dispose();
+      }
+
+      scene.add(new THREE.AmbientLight(0xdbe4f0, 0.55));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.95);
       keyLight.position.set(6, 9, 7);
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight(0xff8e58, 1.25);
+      const rimLight = new THREE.DirectionalLight(0xff8e58, 1.4);
       rimLight.position.set(-7, 4, -6);
       scene.add(rimLight);
 
-      const coolFill = new THREE.DirectionalLight(0x74b8ff, 0.85);
+      const coolFill = new THREE.DirectionalLight(0x74b8ff, 0.95);
       coolFill.position.set(5, -5, -4);
       scene.add(coolFill);
+
+      combLight = new THREE.PointLight(0xff7728, 0, 7);
+      combLight.position.set(0, 1.1, 0);
+      scene.add(combLight);
 
       engineRoot = new THREE.Group();
       scene.add(engineRoot);
@@ -9453,10 +9480,18 @@ $("applyShiftReference").addEventListener("click", () => {
         const bankPivot = new THREE.Group();
         bankPivot.rotation.z = bAng;
 
-        // Open Cutaway Cylinder Head Deck Plate & Head Bolts
+        // Open Cutaway Cylinder Head Deck Plate & Machined Head Studs
         const headRail = new THREE.Mesh(new THREE.BoxGeometry(boreR * 2.2, 0.09, bankLen), matCastAlum);
         headRail.position.y = topDeck + 0.04;
         bankPivot.add(headRail);
+        for (let b = 0; b <= perBank; b++) {
+          const bz = (b - perBank * 0.5) * zSpacing;
+          for (const bx of [-boreR * 0.92, boreR * 0.92]) {
+            const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.18, 6), matBrass);
+            stud.position.set(bx, topDeck + 0.12, bz);
+            bankPivot.add(stud);
+          }
+        }
 
         // Twin Overhead Camshafts (Intake & Exhaust)
         const inCam = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, bankLen + 0.25, 12), matSteel);
@@ -9765,8 +9800,7 @@ $("applyShiftReference").addEventListener("click", () => {
       if (w !== lastW || h !== lastH) {
         lastW = w;
         lastH = h;
-        // Cap pixelRatio at 1.25 for smooth 60fps on older Macs & mobile
-        renderer.setPixelRatio(Math.min(1.25, window.devicePixelRatio || 1));
+        renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
@@ -9786,6 +9820,9 @@ $("applyShiftReference").addEventListener("click", () => {
       if (matExhaustRef) {
         const egtNorm = clampVal(((motion.egt || 120) - 360) / 560, 0, 1);
         matExhaustRef.emissiveIntensity = egtNorm * 1.45;
+      }
+      if (combLight) {
+        combLight.intensity = isRunning ? (0.4 + firingIntensity * 1.8) * (0.7 + 0.3 * Math.sin(crankAngle * 2)) : 0;
       }
 
       if (crankPulley) crankPulley.rotation.z = -crankAngle;
