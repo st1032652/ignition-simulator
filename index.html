@@ -995,12 +995,197 @@ body{height:auto;min-height:100dvh;display:block;container-type:normal}
  .instrument > .driver[data-pedal-layout="vertical"] .driving-controls .pedal{min-height:42px}
  .instrument > .driver[data-pedal-layout="vertical"] .pedal-level,
  .instrument > .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track{height:42px;min-height:42px}
- .instrument{padding-bottom:0}
+/* Apple-style Liquid Glass Theme (Layout-Safe) */
+body{
+  background:
+    radial-gradient(720px 500px at 12% 8%,rgba(255,122,64,.34),transparent 60%),
+    radial-gradient(640px 460px at 88% 12%,rgba(88,166,255,.26),transparent 58%),
+    radial-gradient(760px 520px at 50% 94%,rgba(255,148,96,.24),transparent 62%),
+    radial-gradient(520px 400px at 78% 72%,rgba(168,132,255,.16),transparent 58%),
+    #08090b;
+  background-attachment:fixed;
+}
+.top-monitor,.top{
+  background:linear-gradient(180deg,rgba(255,255,255,.14) 0%,rgba(255,255,255,.05) 55%,rgba(16,18,22,.42) 100%);
+  backdrop-filter:blur(34px) saturate(220%) brightness(1.1);
+  -webkit-backdrop-filter:blur(34px) saturate(220%) brightness(1.1);
+  border-bottom-color:rgba(255,255,255,.24);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 10px 28px rgba(0,0,0,.36);
+}
+.panel,.builder,.garage-dialog,.f80-computer{
+  border-radius:20px;
+  background:linear-gradient(155deg,rgba(255,255,255,.16) 0%,rgba(255,255,255,.06) 38%,rgba(18,20,24,.40) 100%);
+  backdrop-filter:blur(38px) saturate(220%) contrast(1.05);
+  -webkit-backdrop-filter:blur(38px) saturate(220%) contrast(1.05);
+  border-color:rgba(255,255,255,.28);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255,255,255,.48),
+    inset 0 -1px 0 rgba(255,255,255,.12),
+    inset 1px 0 0 rgba(255,255,255,.18),
+    0 24px 56px rgba(0,0,0,.5);
+}
+.builder::backdrop,.garage-dialog::backdrop{
+  background:rgba(5,6,8,.52);
+  backdrop-filter:blur(16px) saturate(150%);
+  -webkit-backdrop-filter:blur(16px) saturate(150%);
+}
+.panel-head,.builder-head,.builder-footer,.f80-head{
+  background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.01));
+  border-bottom-color:rgba(255,255,255,.12);
+}
+.instrument-body{
+  background:radial-gradient(ellipse at 37% 28%,rgba(255,255,255,.07) 0%,rgba(24,26,28,.24) 52%,rgba(10,12,14,.42) 100%);
+}
+.instrument > .driver[data-pedal-layout="vertical"],.mixer{
+  background:linear-gradient(180deg,rgba(255,255,255,.045) 0%,rgba(12,14,16,.32) 100%);
+  border-color:rgba(255,255,255,.14);
+}
+.segmented{
+  background:rgba(255,255,255,.07);
+  backdrop-filter:blur(18px) saturate(180%);
+  -webkit-backdrop-filter:blur(18px) saturate(180%);
+  border-color:rgba(255,255,255,.18);
+  border-radius:9999px;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.28),inset 0 -1px 0 rgba(255,255,255,.12);
+}
+.segmented button{border-radius:9999px}
+.primary-pages button{
+  background:linear-gradient(180deg,rgba(255,255,255,.14) 0%,rgba(255,255,255,.05) 100%);
+  backdrop-filter:blur(16px) saturate(180%);
+  -webkit-backdrop-filter:blur(16px) saturate(180%);
+  border-color:rgba(255,255,255,.2);
+  border-radius:9999px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3);
+}
+.segmented button[aria-pressed=true],
+.primary-pages button[aria-pressed=true]{
+  background:linear-gradient(180deg,rgba(255,255,255,.32) 0%,rgba(255,255,255,.14) 100%);
+  border-color:rgba(255,255,255,.42);
+  color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.52),0 4px 14px rgba(0,0,0,.3);
+}
+.builder-summary,.engine-hero,.field-box,.builder input:not([type="file"]),.builder select,.builder textarea{
+  background:rgba(10,12,14,.42);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  border-color:rgba(255,255,255,.15);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.35),inset 0 -1px 0 rgba(255,255,255,.08);
+}
+.pedal,.demo,.engine-option,.builder-secondary,.builder-close,.pedal-reset,.shift-mode,.monitor-switch{
+  background:linear-gradient(180deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.06) 52%,rgba(255,255,255,.09) 100%);
+  backdrop-filter:blur(18px) saturate(190%);
+  -webkit-backdrop-filter:blur(18px) saturate(190%);
+  border-color:rgba(255,255,255,.22);
+  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.36),inset 0 -1px 0 rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.26);
+  transition:transform .15s cubic-bezier(.22,1,.36,1),background .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+.demo,.builder-open,.start,.monitor-switch,.pedal-reset{border-radius:9999px}
+.pedal:hover,.demo:hover,.engine-option:hover,.builder-secondary:hover,.builder-close:hover,.pedal-reset:hover,.shift-mode:hover,.monitor-switch:hover{
+  background:linear-gradient(180deg,rgba(255,255,255,.23) 0%,rgba(255,255,255,.1) 55%,rgba(255,255,255,.14) 100%);
+  border-color:rgba(255,255,255,.38);
+  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.52),0 8px 22px rgba(0,0,0,.34);
+}
+.pedal.gas,.builder-open,.start{
+  background:linear-gradient(180deg,rgba(255,148,96,.46) 0%,rgba(255,108,48,.22) 55%,rgba(255,128,72,.3) 100%);
+  backdrop-filter:blur(20px) saturate(210%);
+  -webkit-backdrop-filter:blur(20px) saturate(210%);
+  border-color:rgba(255,186,152,.52);
+  color:#fff;
+  text-shadow:0 1px 2px rgba(0,0,0,.28);
+  box-shadow:inset 0 1.5px 0 rgba(255,236,224,.58),inset 0 -1px 0 rgba(255,120,66,.26),0 8px 22px rgba(255,105,42,.24);
+}
+.pedal.gas:hover,.pedal.gas.active,.builder-open:hover,.start:hover{
+  background:linear-gradient(180deg,rgba(255,162,114,.64) 0%,rgba(255,116,54,.38) 55%,rgba(255,140,84,.46) 100%);
+  border-color:rgba(255,212,190,.8);
+  color:#fff;
+  box-shadow:inset 0 1.5px 0 rgba(255,248,242,.78),0 10px 26px rgba(255,112,52,.38);
+}
+.start[aria-pressed=true],.engine-option[aria-pressed=true],.demo[aria-pressed=true]{
+  background:linear-gradient(180deg,rgba(255,136,82,.36) 0%,rgba(255,96,38,.18) 100%);
+  border-color:rgba(255,176,138,.62);
+  box-shadow:inset 0 1.5px 0 rgba(255,226,208,.45),0 0 20px rgba(255,120,66,.22);
+}
+kbd{
+  background:rgba(255,255,255,.12);
+  border-color:rgba(255,255,255,.24);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.24);
+}
+.primary-pages.lg-sliding,.segmented.lg-sliding{
+  position:relative;
+  padding:3px;
+  gap:2px;
+  background:rgba(255,255,255,.07);
+  backdrop-filter:blur(20px) saturate(185%);
+  -webkit-backdrop-filter:blur(20px) saturate(185%);
+  border:1px solid rgba(255,255,255,.18);
+  border-radius:9999px;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.3),inset 0 -1px 0 rgba(255,255,255,.12);
+  touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
+}
+.primary-pages.lg-sliding button,.segmented.lg-sliding button{
+  position:relative;
+  z-index:1;
+  background:transparent!important;
+  border-color:transparent!important;
+  box-shadow:none!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  min-height:34px;
+  padding-block:4px;
+  color:rgba(240,241,236,.76);
+  transition:color .18s ease,transform .15s ease;
+}
+.primary-pages.lg-sliding button[aria-pressed=true],
+.segmented.lg-sliding button[aria-pressed=true]{
+  color:#fff;
+  text-shadow:0 1px 2px rgba(0,0,0,.3);
+}
+.lg-pill-thumb{
+  position:absolute;
+  top:3px;
+  bottom:3px;
+  left:0;
+  z-index:2;
+  border-radius:9999px;
+  pointer-events:none;
+  background:radial-gradient(ellipse 90% 60% at 50% 0%,rgba(255,255,255,.38) 0%,rgba(255,255,255,.06) 55%,rgba(255,255,255,.16) 100%);
+  backdrop-filter:blur(1.5px) saturate(210%) brightness(1.22) url(#liquid-glass-lens);
+  -webkit-backdrop-filter:blur(1.5px) saturate(210%) brightness(1.22);
+  border:1px solid rgba(255,255,255,.58);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255,255,255,.88),
+    inset 0 -1.5px 2px rgba(255,255,255,.28),
+    0 4px 16px rgba(0,0,0,.32);
+  transition:transform .44s cubic-bezier(.34,1.38,.64,1),width .38s cubic-bezier(.34,1.25,.64,1),background .22s ease,box-shadow .22s ease;
+  will-change:transform,width;
+}
+.lg-sliding.is-dragging .lg-pill-thumb{
+  transition:width .14s ease,background .16s ease,box-shadow .16s ease;
+  background:radial-gradient(ellipse 95% 65% at 50% 0%,rgba(255,255,255,.46) 0%,rgba(255,255,255,.04) 52%,rgba(255,255,255,.22) 100%);
+  backdrop-filter:blur(.5px) saturate(230%) brightness(1.28) url(#liquid-glass-lens);
+  -webkit-backdrop-filter:blur(.5px) saturate(230%) brightness(1.28);
+  border-color:rgba(255,255,255,.85);
+  box-shadow:
+    inset 0 2px 2px rgba(255,255,255,.95),
+    inset 0 -2px 3px rgba(255,255,255,.38),
+    0 10px 28px rgba(0,0,0,.44),
+    0 0 20px rgba(255,255,255,.22);
 }
 
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
+  <defs>
+    <filter id="liquid-glass-lens" x="-15%" y="-15%" width="130%" height="130%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.018 0.024" numOctaves="2" seed="7" result="noise"/>
+      <feGaussianBlur in="noise" stdDeviation="2.5" result="smooth"/>
+      <feDisplacementMap in="SourceGraphic" in2="smooth" scale="16" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+</svg>
 <div class="scope top-monitor"><button class="monitor-switch" id="monitorSwitch" type="button" aria-label="切換路面、聲浪波形和頻譜"><span class="scope-dot"></span><span id="monitorLabel">路面</span><span class="monitor-arrow" aria-hidden="true">↔</span></button><canvas id="scope" aria-hidden="true"></canvas><output class="sprint-banner" id="sprintReadout" aria-live="off">0–100 等待起步</output><span class="scope-unit" id="monitorReadout">0 km/h</span></div>
 <header class="top">
   <div class="top-inner">
@@ -3302,27 +3487,6 @@ const stockEngines = [
       mufflerHz:6500,closedMufflerHz:1670,turbo:1.09,spoolBase:655,spoolSlope:1330,inductionRush:.59,
       blowoff:.42,intake:.86,cabinFilter:910,cabinExhaustGain:.51,eqBass:1.75,eqMid:.45,eqTreble:-1.85}
   }),
-  // R35 GT-R VR38DETT. Torque response and acoustic parameters are estimates.
-  stockEngine({
-    id:"r35-gtr-vr38",name:"R35 GT-R · VR38DETT",layout:"v",aspiration:"turbo",artwork:null,
-    cylinders:6,cycle:4,bore:95.5,stroke:88.4,compression:9,idle:850,redline:7100,
-    boostPressure:1.2,boostRpm:3300,boostRise:.23,response:6.8,
-    gears:[4.056,2.301,1.595,1.248,1.001,.796],final:3.7,
-    torque:[[850,185],[1500,310],[2200,465],[2800,580],[3300,633],[5300,633],[6000,600],[6800,592],[7100,540]]
-      .map(([rpm,t])=>[rpm,Number((t/(1+.72*boostAt({idle:850,boostRpm:3300,boostPressure:1.2,aspiration:"turbo"},rpm))).toFixed(3))]),
-    vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.DCT,dctVariant:5,gearboxMode:1,
-      mass:1740,wheelbase:2.78,wheel:2.12,dragArea:.74,grip:11.3,rolling:.15,braking:12,
-      frontWeight:.54,cgHeight:.50,driveLayout:2,frontDrive:.30,engineInertia:.31,
-      launchRpm:3100,clutchTorque:920,shiftCut:.145,thermostatTemp:96,oilStat:108,egtFull:940},
-    audio:{order:[1,2,3,4,5,6],banks:[0,1,0,1,0,1],weights:[1,.98,.97,1,.99,.97],
-      headers:[350,385,420,365,435,400],crossPipe:0,pipes:[.0045,.0047],pipeDiameter:70,
-      twinTurbineModel:1,bankResonance:1,body:112,bodyMix:1.55,rasp:465,raspMix:.52,edge:.15,pulseLength:1.04,decay:72,
-      turbineLoss:.51,turbo:.94,spoolBase:510,spoolSlope:1050,spoolGrain:.08,inductionRush:.38,
-      mufflerHz:3400,closedMufflerHz:1150,independentOutlets:1,valveType:2,valveDefault:1,
-      valveClosed:.62,valveOpen:1.19,blowoff:.38,intake:.83,cabinFilter:1150,cabinExhaustGain:.68,
-      eqBass:2,eqTreble:-2.2},
-    burble:{style:3,threshold:.53,shiftThreshold:.68,force:.66,count:2,chance:.55,shiftChance:.8}
-  }),
   stockEngine({
     id:"9912-gt2rs",name:"991.2 GT2 RS · 3.8 Turbo",layout:"flat",aspiration:"turbo",boostPressure:1.4,boostRpm:3000,boostRise:.20,artwork:null,
     idle:850,redline:7200,bore:102,stroke:77.5,compression:9.5,response:7.5,
@@ -4603,7 +4767,6 @@ const stockCarLabels = {
   "e60-m5-s85": "E60 M5",
   "f80-550-6mt": "F80 M3 550 PS",
   "g20-m340i-valvetronic": "G20 M340i",
-  "r35-gtr-vr38": "R35 GT-R",
   "9912-gt2rs": "991.2 GT2 RS",
   "9912-gt3rs-valvetronic": "991.2 GT3 RS"
 };
@@ -8643,6 +8806,120 @@ $("applyShiftReference").addEventListener("click", () => {
   }
   $("builderMessage").textContent = "已套用到目前編輯中的設定，可按「試聽升檔」，再儲存車輛。";
 });
+
+(() => {
+  const tracks = document.querySelectorAll(".primary-pages, .segmented");
+  for (const track of tracks) {
+    const buttons = [...track.querySelectorAll("button")];
+    if (buttons.length < 2) continue;
+    track.classList.add("lg-sliding");
+    const thumb = document.createElement("span");
+    thumb.className = "lg-pill-thumb";
+    thumb.setAttribute("aria-hidden", "true");
+    track.prepend(thumb);
+
+    let pointerId = null;
+    let startX = 0;
+    let lastX = 0;
+    let grabOffset = 0;
+    let dragging = false;
+    let suppressClick = false;
+
+    const syncThumb = () => {
+      if (dragging) return;
+      const active = buttons.find((b) => b.getAttribute("aria-pressed") === "true") || buttons[0];
+      if (!active || active.offsetWidth === 0) return;
+      thumb.style.width = active.offsetWidth + "px";
+      thumb.style.transform = `translateX(${active.offsetLeft}px) scale(1, 1)`;
+    };
+
+    const obs = new MutationObserver(syncThumb);
+    for (const b of buttons) obs.observe(b, { attributes: true, attributeFilter: ["aria-pressed"] });
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(syncThumb).observe(track);
+    requestAnimationFrame(syncThumb);
+
+    const findButtonAt = (clientX) => {
+      const rect = track.getBoundingClientRect();
+      const relX = Math.max(0, Math.min(rect.width, clientX - rect.left));
+      let best = buttons[0];
+      let bestDist = Infinity;
+      for (const b of buttons) {
+        const center = b.offsetLeft + b.offsetWidth / 2;
+        const d = Math.abs(relX - center);
+        if (d < bestDist) {
+          bestDist = d;
+          best = b;
+        }
+      }
+      return best;
+    };
+
+    track.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      lastX = e.clientX;
+      const active = buttons.find((b) => b.getAttribute("aria-pressed") === "true") || buttons[0];
+      const trackRect = track.getBoundingClientRect();
+      const activeLeft = trackRect.left + active.offsetLeft;
+      const activeRight = activeLeft + active.offsetWidth;
+      if (e.clientX >= activeLeft && e.clientX <= activeRight) {
+        grabOffset = e.clientX - activeLeft;
+      } else {
+        grabOffset = active.offsetWidth / 2;
+      }
+      dragging = false;
+      suppressClick = false;
+    });
+
+    track.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== pointerId) return;
+      if (!dragging && Math.abs(e.clientX - startX) > 4) {
+        dragging = true;
+        suppressClick = true;
+        track.classList.add("is-dragging");
+        try { track.setPointerCapture(e.pointerId); } catch {}
+      }
+      if (!dragging) return;
+      const vx = e.clientX - lastX;
+      lastX = e.clientX;
+      const stretch = Math.min(.22, Math.abs(vx) * .011);
+      const sx = (1.06 + stretch).toFixed(3);
+      const sy = (1.14 - stretch * .45).toFixed(3);
+      const target = findButtonAt(e.clientX);
+      const rect = track.getBoundingClientRect();
+      const thumbW = target.offsetWidth;
+      const maxLeft = Math.max(3, track.clientWidth - thumbW - 3);
+      const clampedX = Math.max(3, Math.min(maxLeft, e.clientX - rect.left - grabOffset));
+      thumb.style.width = thumbW + "px";
+      thumb.style.transform = `translateX(${clampedX}px) scale(${sx}, ${sy})`;
+      if (target.getAttribute("aria-pressed") !== "true" && !target.hasAttribute("aria-haspopup")) {
+        target.click();
+      }
+    });
+
+    const endDrag = (e) => {
+      if (e.pointerId !== pointerId) return;
+      pointerId = null;
+      if (dragging) {
+        dragging = false;
+        track.classList.remove("is-dragging");
+        const target = findButtonAt(e.clientX);
+        if (target.getAttribute("aria-pressed") !== "true") target.click();
+        syncThumb();
+      }
+    };
+
+    track.addEventListener("pointerup", endDrag);
+    track.addEventListener("pointercancel", endDrag);
+    track.addEventListener("click", (e) => {
+      if (suppressClick) {
+        suppressClick = false;
+        e.stopPropagation();
+      }
+    }, true);
+  }
+})();
 
 </script>
 </body>
