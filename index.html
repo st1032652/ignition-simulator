@@ -1344,6 +1344,7 @@ kbd{
           <div class="engine-model-view" id="engineModelView" hidden>
             <canvas id="engineModelCanvas" role="img" aria-label="即時 3D 引擎運作模型"></canvas>
             <div class="engine-model-top-hud">
+              <button type="button" id="emViewMode" aria-pressed="true">整具引擎</button>
               <span class="engine-model-hint">拖曳 360° 環視 · 滾輪縮放</span>
               <button type="button" id="emResetCam">重設視角</button>
             </div>
@@ -9066,9 +9067,11 @@ $("applyShiftReference").addEventListener("click", () => {
   const rpmEl = $("emRpm");
   const boostEl = $("emBoost");
   const resetCamBtn = $("emResetCam");
+  const viewModeBtn = $("emViewMode");
   if (!toggleBtn || !modelView || !gaugeEl || !canvas) return;
 
   let active = false;
+  let isExterior = true;
   let rafId = 0;
   let lastT = performance.now();
   let crankAngle = 0;
@@ -9153,6 +9156,13 @@ $("applyShiftReference").addEventListener("click", () => {
       targetYaw = DEFAULT_YAW;
       targetPitch = DEFAULT_PITCH;
       targetDist = currentDefaultDist;
+    });
+  }
+  if (viewModeBtn) {
+    viewModeBtn.addEventListener("click", () => {
+      isExterior = !isExterior;
+      viewModeBtn.textContent = isExterior ? "整具引擎" : "內部透視";
+      viewModeBtn.setAttribute("aria-pressed", String(isExterior));
     });
   }
 
@@ -9350,6 +9360,24 @@ $("applyShiftReference").addEventListener("click", () => {
 
       for (let r = 0; r < rCount; r++) {
         const z = (r - (rCount - 1) * 0.5) * spacing;
+        if (isExterior) {
+          const housingGeo = new THREE.ExtrudeGeometry(epiShape, { depth: 0.78, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05 });
+          housingGeo.translate(0, 0, -0.39);
+          const solidHousing = new THREE.Mesh(housingGeo, matCastAlum);
+          solidHousing.position.z = z;
+          engineRoot.add(solidHousing);
+          // End plates / Irons
+          const ironGeo = new THREE.CylinderGeometry(outerR * 0.96, outerR * 0.96, 0.14, 32);
+          const frontIron = new THREE.Mesh(ironGeo, matDarkIron);
+          frontIron.rotation.x = Math.PI * 0.5;
+          frontIron.position.z = z + 0.44;
+          engineRoot.add(frontIron);
+          if (r === 0) {
+            const rearIron = frontIron.clone();
+            rearIron.position.z = z - 0.44;
+            engineRoot.add(rearIron);
+          }
+        }
         const ring = new THREE.Mesh(new THREE.TorusGeometry(outerR * 0.95, 0.08, 12, 42), matCastAlum);
         ring.position.z = z;
         engineRoot.add(ring);
@@ -9552,8 +9580,74 @@ $("applyShiftReference").addEventListener("click", () => {
         collector.position.set(boreR * 1.42, topDeck - 0.88, 0);
         bankPivot.add(collector);
 
+        // Full Exterior Engine Shell (Block + Ribbed Valve Covers + Oil Cap + Front Timing Cover + Accessory Pulleys)
+        if (isExterior) {
+          const blockH = rodL + crankR * 0.95;
+          const blockShell = new THREE.Mesh(new THREE.BoxGeometry(boreR * 2.38, blockH, bankLen), matCastAlum);
+          blockShell.position.y = topDeck - blockH * 0.5 - 0.04;
+          bankPivot.add(blockShell);
+
+          // Cooling & structural block ribs
+          for (let r = 0; r < 4; r++) {
+            const rib = new THREE.Mesh(new THREE.BoxGeometry(boreR * 2.48, 0.055, bankLen * 0.96), matDarkIron);
+            rib.position.y = topDeck - 0.25 - r * (blockH * 0.22);
+            bankPivot.add(rib);
+          }
+
+          // Cylinder Head Block
+          const cylHead = new THREE.Mesh(new THREE.BoxGeometry(boreR * 2.44, 0.42, bankLen * 1.02), matAlum);
+          cylHead.position.y = topDeck + 0.22;
+          bankPivot.add(cylHead);
+
+          // Ribbed Valve Cover + Oil Filler Cap
+          const vCover = new THREE.Mesh(new THREE.BoxGeometry(boreR * 2.15, 0.28, bankLen * 0.98), matCarbon);
+          vCover.position.y = camY + 0.14;
+          bankPivot.add(vCover);
+
+          for (const rx of [-boreR * 0.55, 0, boreR * 0.55]) {
+            const vRib = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, bankLen * 0.92), matRedAnodized);
+            vRib.position.set(rx, camY + 0.29, 0);
+            bankPivot.add(vRib);
+          }
+
+          if (bIdx === 0) {
+            const oilCap = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 16), matBrass);
+            oilCap.position.set(0, camY + 0.32, bankLen * 0.34);
+            bankPivot.add(oilCap);
+          }
+
+          // Front Timing Cover enclosing cam gears
+          const tCover = new THREE.Mesh(new THREE.BoxGeometry(boreR * 2.25, camY + 0.45, 0.14), matDarkIron);
+          tCover.position.set(0, (camY + 0.15) * 0.5, crankLength * 0.5 + 0.06);
+          bankPivot.add(tCover);
+        }
+
         engineRoot.add(bankPivot);
       });
+
+      // Full Exterior Crankcase Skirt, Rear Bellhousing & Front Accessory Drive (Alternator + Idler Pulley)
+      if (isExterior) {
+        const lowerCase = new THREE.Mesh(new THREE.BoxGeometry(isFlat ? 3.2 : isV ? 2.15 : boreR * 2.52, 0.86, bankLen * 1.02), matCastAlum);
+        lowerCase.position.y = -0.22;
+        engineRoot.add(lowerCase);
+
+        const bellHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.96, 0.28, 28), matCastAlum);
+        bellHousing.rotation.x = Math.PI * 0.5;
+        bellHousing.position.z = -crankLength * 0.5 - 0.04;
+        engineRoot.add(bellHousing);
+
+        // Alternator & Serpentine Belt Accessory Pulley on front
+        const altGroup = new THREE.Group();
+        altGroup.position.set(-boreR * 1.55, 0.25, crankLength * 0.46);
+        const altBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.48, 20), matAlum);
+        altBody.rotation.x = Math.PI * 0.5;
+        altGroup.add(altBody);
+        const altPulley = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 16), matBrass);
+        altPulley.rotation.x = Math.PI * 0.5;
+        altPulley.position.z = 0.32;
+        altGroup.add(altPulley);
+        engineRoot.add(altGroup);
+      }
 
       // Individual Cylinders
       for (let i = 0; i < cyls; i++) {
@@ -9768,7 +9862,8 @@ $("applyShiftReference").addEventListener("click", () => {
       p.aspiration, Math.round((p.boostPressure || 0) * 100),
       p.audio && p.audio.itb ? 1 : 0,
       Math.round((p.audio && p.audio.pipeDiameter) || 60),
-      p.audio && p.audio.twinTurbineModel ? 1 : 0
+      p.audio && p.audio.twinTurbineModel ? 1 : 0,
+      isExterior ? 1 : 0
     ].join("|");
 
     if (renderer && sig !== currentSig) {
@@ -9823,6 +9918,15 @@ $("applyShiftReference").addEventListener("click", () => {
       }
       if (combLight) {
         combLight.intensity = isRunning ? (0.4 + firingIntensity * 1.8) * (0.7 + 0.3 * Math.sin(crankAngle * 2)) : 0;
+      }
+
+      // Realistic Engine-Mount Torque Roll & Rev Micro-Vibration
+      if (engineRoot) {
+        const vibAmp = isRunning ? (0.004 + (1 - Math.min(1, rpm / 2200)) * 0.006 + throttle * 0.008) : 0;
+        const torqueRoll = isRunning ? throttle * 0.065 + (curBoost > 0 ? curBoost * 0.015 : 0) : 0;
+        engineRoot.rotation.z = torqueRoll + Math.sin(crankAngle * 2.1) * vibAmp;
+        engineRoot.position.x = Math.cos(crankAngle * 3.7) * vibAmp * 0.4;
+        engineRoot.position.y = Math.sin(crankAngle * 4.3) * vibAmp * 0.3;
       }
 
       if (crankPulley) crankPulley.rotation.z = -crankAngle;
