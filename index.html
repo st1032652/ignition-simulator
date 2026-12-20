@@ -5229,7 +5229,18 @@ function postBurble(profile, force, count, trigger="lift", audition=false, synch
       force *= audition ? 1 : .28+.72*pedal;
       count=1;
     }
-    audio.post?.({kind: "pop", trigger, duration, synchronized, brightness:sound.shiftTone, shiftGap:sound.shiftGap, shiftSpread:sound.shiftSpread, shiftTail:sound.shiftTail, shiftDelay:sound.shiftDelay, crack:trigger==="shift" ? sound.shiftCrack : 0, train:trigger==="shift" ? sound.shiftTrain : 0, pattern:pattern?.slice(0,count), force: force * baseForce * (trigger==="shift" ? sound.shiftForce ?? 1 : 1) * (audition?1:tune.burbleGain??1), count, delay: sound.delay,
+    // The B58's closed-flap shift has a short, subdued exhaust transient.
+    // Keep open-flap shifts and lift-off sounds on their existing settings.
+    const quietShift = trigger === "shift" && profile.id === "g20-m340i-valvetronic" &&
+      !aftermarketValveOpen;
+    audio.post?.({kind: "pop", trigger, duration, synchronized,
+      brightness:quietShift ? .40 : sound.shiftTone,
+      shiftGap:quietShift ? 20 : sound.shiftGap, shiftSpread:quietShift ? 3 : sound.shiftSpread,
+      shiftTail:quietShift ? 13 : sound.shiftTail, shiftDelay:sound.shiftDelay,
+      crack:trigger==="shift" ? (quietShift ? .18 : sound.shiftCrack) : 0,
+      train:trigger==="shift" ? (quietShift ? 22 : sound.shiftTrain) : 0,
+      pattern:pattern?.slice(0,count), force: force * baseForce * (trigger==="shift" ? sound.shiftForce ?? 1 : 1) *
+        (quietShift ? .30 : 1) * (audition?1:tune.burbleGain??1), count, delay: sound.delay,
       gap: sound.gap, spread: sound.spread, style});
   }
 }
