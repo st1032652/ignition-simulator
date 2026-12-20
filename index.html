@@ -10,7 +10,6 @@ Photoreal motorsport engineering workshop catalog photography triptych used as o
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#101110">
 <title>燃點 IGNITION｜聲浪模擬器</title>
-<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" defer></script>
 <style>
 :root{
   color-scheme:dark;--bg:#101110;--panel:#191a18;--panel-deep:#151614;--line:#2c2e2a;--muted:#a1a39b;--dim:#797d74;--text:#f0f1ec;--accent:#ff7842;--orange-dark:#2e211b;
@@ -9064,18 +9063,19 @@ $("applyShiftReference").addEventListener("click", () => {
   const resetCamBtn = $("emResetCam");
   if (!toggleBtn || !modelView || !gaugeEl || !canvas) return;
 
+  const ctx = canvas.getContext("2d");
   let active = false;
   let rafId = 0;
   let lastT = performance.now();
   let crankAngle = 0;
   let turboAngle = 0;
 
-  // 3D Orbit Camera State (smoothly damped)
-  const DEFAULT_YAW = 0.62;
-  const DEFAULT_PITCH = 0.34;
+  // 3D Orbit Camera State (zero-WebGL, pure 60fps perspective projection)
+  const DEFAULT_YAW = 0.58;
+  const DEFAULT_PITCH = 0.30;
   let targetYaw = DEFAULT_YAW, yaw = DEFAULT_YAW;
   let targetPitch = DEFAULT_PITCH, pitch = DEFAULT_PITCH;
-  let targetDist = 8.2, dist = 8.2;
+  let targetZoom = 1.0, zoom = 1.0;
 
   const clampVal = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -9121,7 +9121,7 @@ $("applyShiftReference").addEventListener("click", () => {
       const pts = [...activePointers.values()];
       const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (lastPinchDist > 0) {
-        targetDist = clampVal(targetDist * (lastPinchDist / Math.max(10, d)), 4.2, 16);
+        targetZoom = clampVal(targetZoom * (d / Math.max(10, lastPinchDist)), 0.55, 2.2);
       }
       lastPinchDist = d;
     }
@@ -9142,463 +9142,26 @@ $("applyShiftReference").addEventListener("click", () => {
 
   modelView.addEventListener("wheel", (e) => {
     e.preventDefault();
-    targetDist = clampVal(targetDist + e.deltaY * 0.008, 4.2, 16);
+    targetZoom = clampVal(targetZoom * (1 - e.deltaY * 0.0012), 0.55, 2.2);
   }, { passive: false });
 
   if (resetCamBtn) {
     resetCamBtn.addEventListener("click", () => {
       targetYaw = DEFAULT_YAW;
       targetPitch = DEFAULT_PITCH;
-      targetDist = currentDefaultDist;
+      targetZoom = 1.0;
     });
   }
 
-  // Three.js WebGL 3D Engine Scene
-  let renderer = null, scene = null, camera = null, engineRoot = null;
-  let currentSig = "";
-  let currentDefaultDist = 8.2;
-  let animUnits = [];
-  let rotaryUnits = [];
-  let turboWheels = [];
-  let crankPulley = null, flywheel = null;
-  let matExhaustRef = null;
-  let lastW = 0, lastH = 0;
-
-  const initThree = () => {
-    if (renderer || typeof THREE === "undefined") return Boolean(renderer);
-    try {
-      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.28;
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(38, 1.4, 0.1, 100);
-
-      // Studio 3-point metallic lighting
-      scene.add(new THREE.AmbientLight(0xdbe4f0, 0.65));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
-      keyLight.position.set(6, 9, 7);
-      scene.add(keyLight);
-
-      const rimLight = new THREE.DirectionalLight(0xff8e58, 1.25);
-      rimLight.position.set(-7, 4, -6);
-      scene.add(rimLight);
-
-      const coolFill = new THREE.DirectionalLight(0x74b8ff, 0.9);
-      coolFill.position.set(5, -5, -4);
-      scene.add(coolFill);
-
-      engineRoot = new THREE.Group();
-      scene.add(engineRoot);
-      return true;
-    } catch {
-      renderer = null;
-      return false;
-    }
-  };
-
-  const clearGroup = (grp) => {
-    while (grp.children.length) {
-      const ch = grp.children[0];
-      grp.remove(ch);
-      if (ch.geometry) ch.geometry.dispose();
-      if (ch.material) {
-        if (Array.isArray(ch.material)) ch.material.forEach((m) => m.dispose());
-        else ch.material.dispose();
-      }
-      if (ch.children && ch.children.length) clearGroup(ch);
-    }
-  };
-
-  const buildEngine3D = (p) => {
-    clearGroup(engineRoot);
-    animUnits = [];
-    rotaryUnits = [];
-    turboWheels = [];
-    crankPulley = null;
-    flywheel = null;
-
-    const layout = p.layout || "inline";
-    const cyls = Math.max(1, p.cylinders || 6);
-    const boreFactor = clampVal((p.bore || 86) / 88, 0.78, 1.32);
-    const strokeFactor = clampVal((p.stroke || 86) / 88, 0.76, 1.28);
-    const comp = p.compression || 10.5;
-    const isITB = Boolean(p.audio && p.audio.itb > 0);
-    const pipeDia = (p.audio && p.audio.pipeDiameter) || 60;
-    const pipeR = clampVal((pipeDia / 60) * 0.095, 0.06, 0.16);
-    const isTurbo = p.aspiration === "turbo";
-    const isTwinTurbo = isTurbo && Boolean(p.audio && p.audio.twinTurbineModel);
-
-    // Shared PBR metallic materials
-    const matAlum = new THREE.MeshStandardMaterial({ color: 0xd9e0ea, metalness: 0.88, roughness: 0.22 });
-    const matSteel = new THREE.MeshStandardMaterial({ color: 0x8f98a6, metalness: 0.92, roughness: 0.20 });
-    const matDarkIron = new THREE.MeshStandardMaterial({ color: 0x2a2e36, metalness: 0.75, roughness: 0.42 });
-    const matBrass = new THREE.MeshStandardMaterial({ color: 0xebb75e, metalness: 0.88, roughness: 0.24 });
-    const matBlockGlass = new THREE.MeshPhysicalMaterial({
-      color: 0x5c6778, metalness: 0.25, roughness: 0.18,
-      transparent: true, opacity: 0.16, depthWrite: false
-    });
-    const matSleeve = new THREE.MeshStandardMaterial({
-      color: 0x7a8596, metalness: 0.8, roughness: 0.25,
-      transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false
-    });
-    const matExhaust = new THREE.MeshStandardMaterial({
-      color: 0xb88b68, metalness: 0.84, roughness: 0.26,
-      emissive: new THREE.Color(0xff4411), emissiveIntensity: 0.0
-    });
-    matExhaustRef = matExhaust;
-
-    // Velocity stack lathe profile for ITB
-    const stackPts = [
-      new THREE.Vector2(0.14 * boreFactor, 0),
-      new THREE.Vector2(0.14 * boreFactor, 0.35),
-      new THREE.Vector2(0.18 * boreFactor, 0.56),
-      new THREE.Vector2(0.24 * boreFactor, 0.66),
-      new THREE.Vector2(0.26 * boreFactor, 0.62)
-    ];
-
-    let crankLength = 2.4;
-
-    if (layout === "rotary") {
-      const rCount = Math.min(4, cyls);
-      const spacing = 1.15;
-      const totalLen = (rCount - 1) * spacing;
-      crankLength = totalLen + 1.4;
-      currentDefaultDist = 5.4 + rCount * 1.1;
-      targetDist = currentDefaultDist;
-
-      // Eccentric shaft
-      const eShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, totalLen + 1.8, 24), matSteel);
-      eShaft.rotation.x = Math.PI * 0.5;
-      engineRoot.add(eShaft);
-
-      // Epitrochoid shape
-      const R = 1.35, e = 0.20;
-      const epiShape = new THREE.Shape();
-      for (let i = 0; i <= 96; i++) {
-        const t = (i / 96) * Math.PI * 2;
-        const x = R * Math.cos(t) + e * Math.cos(3 * t);
-        const y = R * Math.sin(t) + e * Math.sin(3 * t);
-        if (i === 0) epiShape.moveTo(x, y);
-        else epiShape.lineTo(x, y);
-      }
-      const outerR = R + e + 0.26;
-      const houseGeo = new THREE.ExtrudeGeometry(epiShape, { depth: 0.72, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04 });
-      houseGeo.translate(0, 0, -0.36);
-
-      // Reuleaux rotor shape
-      const rShape = new THREE.Shape();
-      const pts = [0, 1, 2].map((i) => {
-        const a = (i * Math.PI * 2) / 3;
-        return [R * 0.90 * Math.cos(a), R * 0.90 * Math.sin(a)];
-      });
-      rShape.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 0; i < 3; i++) {
-        const p1 = pts[i], p2 = pts[(i + 1) % 3];
-        rShape.quadraticCurveTo((p1[0] + p2[0]) * 0.5 * 1.38, (p1[1] + p2[1]) * 0.5 * 1.38, p2[0], p2[1]);
-      }
-      const rotorGeo = new THREE.ExtrudeGeometry(rShape, { depth: 0.58, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03 });
-      rotorGeo.translate(0, 0, -0.29);
-
-      for (let r = 0; r < rCount; r++) {
-        const z = (r - (rCount - 1) * 0.5) * spacing;
-        const hMesh = new THREE.Mesh(houseGeo, matBlockGlass);
-        hMesh.position.z = z;
-        engineRoot.add(hMesh);
-
-        // Housing outer wireframe ring for crisp silhouette
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(outerR * 0.95, 0.04, 12, 48), matDarkIron);
-        ring.position.z = z;
-        engineRoot.add(ring);
-
-        const rotorGroup = new THREE.Group();
-        rotorGroup.position.z = z;
-        const rMesh = new THREE.Mesh(rotorGeo, matAlum);
-        rotorGroup.add(rMesh);
-
-        // Apex seals
-        for (const [ax, ay] of pts) {
-          const seal = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.62), matBrass);
-          seal.position.set(ax, ay, 0);
-          rotorGroup.add(seal);
-        }
-        engineRoot.add(rotorGroup);
-
-        // Combustion glow orb on ignition side
-        const combMat = new THREE.MeshBasicMaterial({ color: 0xff8a3c, transparent: true, opacity: 0.55 });
-        const combOrb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 16), combMat);
-        combOrb.position.set(R * 0.72, 0, z);
-        engineRoot.add(combOrb);
-
-        rotaryUnits.push({ rotorGroup, combMat, e, phase: (r * Math.PI * 2) / rCount });
-      }
-    } else {
-      // Reciprocating Piston Engines (Inline / V / Flat)
-      const boreR = 0.44 * boreFactor;
-      const crankR = 0.36 * strokeFactor;
-      const rodL = 1.18 * (0.85 + 0.15 * strokeFactor);
-      const pistonH = 0.38;
-
-      const isV = layout === "v";
-      const isFlat = layout === "flat";
-      const banks = (isV || isFlat) ? 2 : 1;
-      const perBank = Math.ceil(cyls / banks);
-      const zSpacing = boreR * 2.45;
-      const bankLen = (perBank - 1) * zSpacing + boreR * 2.6;
-
-      currentDefaultDist = clampVal(5.8 + perBank * 1.15, 6.8, 12.5);
-      targetDist = currentDefaultDist;
-
-      // Central Crankshaft Main Shaft
-      crankLength = Math.max(1.8, bankLen + 0.9);
-      const mainShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, crankLength, 20), matSteel);
-      mainShaft.rotation.x = Math.PI * 0.5;
-      engineRoot.add(mainShaft);
-
-      // Front Harmonic Crank Pulley & Rear Slotted Flywheel
-      crankPulley = new THREE.Group();
-      crankPulley.position.z = crankLength * 0.5 + 0.18;
-      const pulleyDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.16, 28), matDarkIron);
-      pulleyDrum.rotation.x = Math.PI * 0.5;
-      crankPulley.add(pulleyDrum);
-      for (let s = 0; s < 3; s++) {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.07, 0.18), matBrass);
-        spoke.rotation.z = (s * Math.PI) / 3;
-        crankPulley.add(spoke);
-      }
-      engineRoot.add(crankPulley);
-
-      flywheel = new THREE.Group();
-      flywheel.position.z = -crankLength * 0.5 - 0.15;
-      const fwDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.78, 0.14, 36), matSteel);
-      fwDisc.rotation.x = Math.PI * 0.5;
-      flywheel.add(fwDisc);
-      for (let s = 0; s < 6; s++) {
-        const notch = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 0.17), matDarkIron);
-        const a = (s * Math.PI) / 3;
-        notch.position.set(Math.cos(a) * 0.58, Math.sin(a) * 0.58, 0);
-        notch.rotation.z = a;
-        flywheel.add(notch);
-      }
-      engineRoot.add(flywheel);
-
-      // Translucent Cutaway Crankcase Block
-      const caseGeo = new THREE.BoxGeometry(isFlat ? 3.8 : isV ? 2.4 : boreR * 2.8, isFlat ? 1.1 : 1.15, bankLen);
-      const crankCase = new THREE.Mesh(caseGeo, matBlockGlass);
-      crankCase.position.y = isFlat ? 0 : 0.25;
-      engineRoot.add(crankCase);
-
-      const order = (p.audio && Array.isArray(p.audio.order) && p.audio.order.length === cyls)
-        ? p.audio.order
-        : Array.from({ length: cyls }, (_, i) => i + 1);
-
-      const halfV = isFlat ? Math.PI * 0.5 : isV ? (cyls === 6 ? Math.PI * 0.17 : Math.PI * 0.25) : 0;
-
-      // Overhead Camshafts per bank
-      const camY = crankR + rodL + pistonH * 0.5 + 0.56;
-      const bankAngles = banks === 2 ? [-halfV, halfV] : [0];
-      bankAngles.forEach((bAng) => {
-        const camPivot = new THREE.Group();
-        camPivot.rotation.z = bAng;
-        const camShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, bankLen, 16), matSteel);
-        camShaft.rotation.x = Math.PI * 0.5;
-        camShaft.position.set(-boreR * 0.38, camY, 0);
-        camPivot.add(camShaft);
-
-        const camShaftEx = camShaft.clone();
-        camShaftEx.position.set(boreR * 0.38, camY, 0);
-        camPivot.add(camShaftEx);
-
-        // Front cam gear
-        const gear1 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.08, 20), matBrass);
-        gear1.rotation.x = Math.PI * 0.5;
-        gear1.position.set(-boreR * 0.38, camY, bankLen * 0.5 + 0.1);
-        camPivot.add(gear1);
-
-        const gear2 = gear1.clone();
-        gear2.position.set(boreR * 0.38, camY, bankLen * 0.5 + 0.1);
-        camPivot.add(gear2);
-
-        // Plenum manifold if not ITB
-        if (!isITB) {
-          const plenum = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, bankLen * 0.92, 20), matDarkIron);
-          plenum.rotation.x = Math.PI * 0.5;
-          plenum.position.set(-boreR * 0.55, camY + 0.34, 0);
-          camPivot.add(plenum);
-        }
-        engineRoot.add(camPivot);
-      });
-
-      // Build each cylinder unit
-      for (let i = 0; i < cyls; i++) {
-        const bankIdx = banks === 2 ? (i % 2) : 0;
-        const rowIdx = banks === 2 ? Math.floor(i / 2) : i;
-        const bAng = banks === 2 ? (bankIdx === 0 ? -halfV : halfV) : 0;
-        const zPos = (rowIdx - (perBank - 1) * 0.5) * zSpacing + (banks === 2 ? (bankIdx === 0 ? -0.11 : 0.11) : 0);
-
-        const fireIdx = Math.max(0, order.indexOf(i + 1));
-        const phaseOffset = (fireIdx / cyls) * Math.PI * 4;
-
-        const bankGroup = new THREE.Group();
-        bankGroup.rotation.z = bAng;
-        bankGroup.position.z = zPos;
-
-        const topDeck = crankR + rodL + pistonH * 0.5 + 0.24;
-
-        // Cylinder Sleeve (semi-transparent so piston & combustion glow through)
-        const sleeveH = rodL + crankR * 1.1;
-        const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(boreR * 1.03, boreR * 1.03, sleeveH, 24, 1, true), matSleeve);
-        sleeve.position.y = topDeck - sleeveH * 0.5;
-        bankGroup.add(sleeve);
-
-        // Top & Bottom cylinder sleeve rings
-        const ringGeo = new THREE.TorusGeometry(boreR * 1.04, 0.025, 8, 28);
-        const topRing = new THREE.Mesh(ringGeo, matSteel);
-        topRing.rotation.x = Math.PI * 0.5;
-        topRing.position.y = topDeck;
-        bankGroup.add(topRing);
-
-        // Crankpin & Counterweight web
-        const crankGroup = new THREE.Group();
-        const web = new THREE.Mesh(new THREE.BoxGeometry(0.16, crankR * 1.4, 0.14), matDarkIron);
-        web.position.y = -crankR * 0.45;
-        crankGroup.add(web);
-        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.22, 16), matSteel);
-        pin.rotation.x = Math.PI * 0.5;
-        pin.position.y = crankR;
-        crankGroup.add(pin);
-        bankGroup.add(crankGroup);
-
-        // Piston Group (with Compression Ratio crown dome/dish + rings)
-        const pistonGroup = new THREE.Group();
-        const pistonBody = new THREE.Mesh(new THREE.CylinderGeometry(boreR * 0.94, boreR * 0.94, pistonH, 24), matAlum);
-        pistonGroup.add(pistonBody);
-
-        // Compression crown
-        const domeH = clampVal((comp - 10.2) * 0.032, -0.05, 0.11);
-        if (domeH > 0.01) {
-          const dome = new THREE.Mesh(new THREE.CylinderGeometry(boreR * 0.55, boreR * 0.85, domeH, 20), matAlum);
-          dome.position.y = pistonH * 0.5 + domeH * 0.5;
-          pistonGroup.add(dome);
-        }
-        // Compression rings
-        for (const ry of [0.1, 0.02]) {
-          const cRing = new THREE.Mesh(new THREE.TorusGeometry(boreR * 0.95, 0.016, 6, 24), matDarkIron);
-          cRing.rotation.x = Math.PI * 0.5;
-          cRing.position.y = ry;
-          pistonGroup.add(cRing);
-        }
-        bankGroup.add(pistonGroup);
-
-        // Connecting Rod
-        const rodMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, rodL, 0.09), matSteel);
-        bankGroup.add(rodMesh);
-
-        // Combustion Flame Core
-        const combMat = new THREE.MeshBasicMaterial({ color: 0xff8833, transparent: true, opacity: 0.0, depthWrite: false });
-        const combMesh = new THREE.Mesh(new THREE.CylinderGeometry(boreR * 0.86, boreR * 0.86, 0.24, 18), combMat);
-        combMesh.position.y = topDeck - 0.12;
-        bankGroup.add(combMesh);
-
-        // Spark Plug + Arc Flash
-        const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.28, 10), matAlum);
-        plug.position.y = topDeck + 0.1;
-        bankGroup.add(plug);
-
-        const sparkMat = new THREE.MeshBasicMaterial({ color: 0x9ce0ff, transparent: true, opacity: 0.0 });
-        const sparkMesh = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), sparkMat);
-        sparkMesh.position.y = topDeck - 0.03;
-        bankGroup.add(sparkMesh);
-
-        // Intake & Exhaust Poppet Valves
-        const inValve = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.11, 0.3, 12), matSteel);
-        inValve.position.set(-boreR * 0.38, topDeck + 0.12, 0);
-        bankGroup.add(inValve);
-
-        const exValve = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.11, 0.3, 12), matSteel);
-        exValve.position.set(boreR * 0.38, topDeck + 0.12, 0);
-        bankGroup.add(exValve);
-
-        // Intake Velocity Stack (ITB) + Moving Brass Throttle Butterfly
-        let throttlePlate = null;
-        if (isITB) {
-          const stack = new THREE.Mesh(new THREE.LatheGeometry(stackPts, 20), matAlum);
-          stack.position.set(-boreR * 0.38, topDeck + 0.22, 0);
-          stack.rotation.z = 0.22;
-          bankGroup.add(stack);
-
-          throttlePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.13 * boreFactor, 0.13 * boreFactor, 0.02, 14), matBrass);
-          throttlePlate.position.set(-boreR * 0.42, topDeck + 0.42, 0);
-          bankGroup.add(throttlePlate);
-        } else {
-          // Curved intake runner to plenum
-          const inCurve = new THREE.QuadraticBezierCurve3(
-            new THREE.Vector3(-boreR * 0.38, topDeck + 0.08, 0),
-            new THREE.Vector3(-boreR * 0.52, topDeck + 0.42, 0),
-            new THREE.Vector3(-boreR * 0.55, camY + 0.34, 0)
-          );
-          const runner = new THREE.Mesh(new THREE.TubeGeometry(inCurve, 10, 0.085 * boreFactor, 10, false), matDarkIron);
-          bankGroup.add(runner);
-        }
-
-        // Curved 3D Exhaust Header Runner (thickness scales with pipeDiameter)
-        const exCurve = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(boreR * 0.44, topDeck + 0.04, 0),
-          new THREE.Vector3(boreR * 1.15, topDeck - 0.18, 0),
-          new THREE.Vector3(boreR * 1.38, topDeck - 0.85, 0)
-        );
-        const headerTube = new THREE.Mesh(new THREE.TubeGeometry(exCurve, 12, pipeR, 10, false), matExhaust);
-        bankGroup.add(headerTube);
-
-        engineRoot.add(bankGroup);
-        animUnits.push({
-          phaseOffset, crankR, rodL, topDeck,
-          crankGroup, pistonGroup, rodMesh,
-          combMesh, combMat, sparkMat, inValve, exValve, throttlePlate
-        });
-      }
-    }
-
-    // 3D Turbocharger Assembly (Single or Twin Turbo)
-    if (isTurbo) {
-      const wheelScale = clampVal(0.85 + (p.boostPressure || 1.2) * 0.22, 0.85, 1.35);
-      const turboPositions = isTwinTurbo
-        ? [[-1.65, 0.45, crankLength * 0.35], [1.65, 0.45, crankLength * 0.35]]
-        : [[1.65, 0.55, crankLength * 0.38]];
-
-      turboPositions.forEach(([tx, ty, tz], idx) => {
-        const tGroup = new THREE.Group();
-        tGroup.position.set(tx, ty, tz);
-        tGroup.scale.setScalar(wheelScale);
-        if (idx === 1) tGroup.rotation.y = Math.PI;
-
-        // Compressor snail volute
-        const snail = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.18, 16, 28), matAlum);
-        tGroup.add(snail);
-
-        // Hot turbine housing
-        const hotSnail = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.16, 14, 24), matExhaust);
-        hotSnail.position.z = -0.34;
-        tGroup.add(hotSnail);
-
-        // Spinning Billet Impeller Wheel
-        const wheelGroup = new THREE.Group();
-        wheelGroup.position.z = 0.04;
-        const hub = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.24, 16), matBrass);
-        hub.rotation.x = Math.PI * 0.5;
-        wheelGroup.add(hub);
-        for (let b = 0; b < 8; b++) {
-          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 0.14), matAlum);
-          const a = (b * Math.PI * 2) / 8;
-          blade.position.set(Math.cos(a) * 0.18, Math.sin(a) * 0.18, 0);
-          blade.rotation.z = a + 0.35;
-          blade.rotation.x = 0.45;
-          wheelGroup.add(blade);
-        }
-        tGroup.add(wheelGroup);
-        engineRoot.add(tGroup);
-        turboWheels.push(wheelGroup);
-      });
-    }
+  // Lightweight 3D Math & Painter's Algorithm Renderer
+  const project = (x, y, z, cx, cy, focal, cosY, sinY, cosP, sinP) => {
+    const x1 = x * cosY - z * sinY;
+    const z1 = x * sinY + z * cosY;
+    const y2 = y * cosP - z1 * sinP;
+    const z2 = y * sinP + z1 * cosP;
+    const d = Math.max(1.5, focal - z2);
+    const s = focal / d;
+    return { x: cx + x1 * s, y: cy - y2 * s, z: z2, s };
   };
 
   const setMode = (on) => {
@@ -9606,12 +9169,9 @@ $("applyShiftReference").addEventListener("click", () => {
     toggleBtn.setAttribute("aria-pressed", String(on));
     gaugeEl.classList.toggle("is-model-hidden", on);
     modelView.hidden = !on;
-    if (on) {
-      initThree();
-      if (!rafId) {
-        lastT = performance.now();
-        rafId = requestAnimationFrame(loop);
-      }
+    if (on && !rafId) {
+      lastT = performance.now();
+      rafId = requestAnimationFrame(loop);
     }
   };
 
@@ -9625,23 +9185,25 @@ $("applyShiftReference").addEventListener("click", () => {
     const dt = Math.min(0.05, (now - lastT) / 1000);
     lastT = now;
 
-    if (!renderer) initThree();
-
-    const p = engine;
-    const sig = [
-      p.id, p.layout, p.cylinders, Math.round((p.bore || 86) * 10),
-      Math.round((p.stroke || 86) * 10), Math.round((p.compression || 10) * 10),
-      p.aspiration, Math.round((p.boostPressure || 0) * 100),
-      p.audio && p.audio.itb ? 1 : 0,
-      Math.round((p.audio && p.audio.pipeDiameter) || 60),
-      p.audio && p.audio.twinTurbineModel ? 1 : 0
-    ].join("|");
-
-    if (renderer && sig !== currentSig) {
-      currentSig = sig;
-      buildEngine3D(p);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const rect = modelView.getBoundingClientRect();
+    const w = Math.max(120, Math.round(rect.width));
+    const h = Math.max(100, Math.round(rect.height));
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
     }
 
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    // Smooth camera damping
+    const damp = 1 - Math.exp(-14 * dt);
+    yaw += (targetYaw - yaw) * damp;
+    pitch += (targetPitch - pitch) * damp;
+    zoom += (targetZoom - zoom) * damp;
+
+    const p = engine;
     const rpm = Math.max(0, motion.rpm || 0);
     const isRunning = running || rpm > 40;
     const visualRpm = rpm <= 900 ? rpm : 900 + Math.pow(rpm - 900, 0.64) * 16;
@@ -9660,108 +9222,347 @@ $("applyShiftReference").addEventListener("click", () => {
       ? `${curBoost >= 0 ? "+" : ""}${curBoost.toFixed(2)} bar`
       : `${Math.round(throttle * 100)}% 油門`;
 
-    if (renderer) {
-      const rect = modelView.getBoundingClientRect();
-      const w = Math.max(120, Math.round(rect.width));
-      const h = Math.max(100, Math.round(rect.height));
-      if (w !== lastW || h !== lastH) {
-        lastW = w;
-        lastH = h;
-        renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-        renderer.setSize(w, h, false);
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
+    const layout = p.layout || "inline";
+    const cyls = Math.max(1, p.cylinders || 6);
+    const boreFactor = clampVal((p.bore || 86) / 88, 0.78, 1.32);
+    const strokeFactor = clampVal((p.stroke || 86) / 88, 0.76, 1.28);
+    const comp = p.compression || 10.5;
+    const isITB = Boolean(p.audio && p.audio.itb > 0);
+    const pipeDia = (p.audio && p.audio.pipeDiameter) || 60;
+    const egtNorm = clampVal(((motion.egt || 120) - 360) / 560, 0, 1);
+
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+    const baseScale = Math.min(w, h) * 0.25 * zoom;
+    const focal = 10.5;
+    const cx = w * 0.5;
+    const cy = h * 0.54;
+
+    const P = (x, y, z) => {
+      const pr = project(x, y, z, 0, 0, focal, cosY, sinY, cosP, sinP);
+      return { x: cx + pr.x * baseScale, y: cy + pr.y * baseScale, z: pr.z, s: pr.s * baseScale * 0.1 };
+    };
+
+    const drawList = [];
+    const pushItem = (z, fn) => drawList.push({ z, fn });
+
+    const drawLine3D = (a, b, color, width, alpha = 1) => {
+      const pa = P(a[0], a[1], a[2]), pb = P(b[0], b[1], b[2]);
+      pushItem((pa.z + pb.z) * 0.5, () => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(1, width * ((pa.s + pb.s) * 0.5));
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(pa.x, pa.y);
+        ctx.lineTo(pb.x, pb.y);
+        ctx.stroke();
+        ctx.restore();
+      });
+    };
+
+    const drawRing3D = (center, radius, axis, color, width, alpha = 1, segs = 18) => {
+      const pts = [];
+      let zSum = 0;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        let x = center[0], y = center[1], z = center[2];
+        if (axis === "y") { x += Math.cos(a) * radius; z += Math.sin(a) * radius; }
+        else if (axis === "z") { x += Math.cos(a) * radius; y += Math.sin(a) * radius; }
+        else { y += Math.cos(a) * radius; z += Math.sin(a) * radius; }
+        const pr = P(x, y, z);
+        pts.push(pr);
+        zSum += pr.z;
       }
+      pushItem(zSum / pts.length, () => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(1, width * pts[0].s);
+        ctx.beginPath();
+        pts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+        ctx.stroke();
+        ctx.restore();
+      });
+    };
 
-      // Smooth damped 3D orbit camera
-      const damp = 1 - Math.exp(-14 * dt);
-      yaw += (targetYaw - yaw) * damp;
-      pitch += (targetPitch - pitch) * damp;
-      dist += (targetDist - dist) * damp;
-      camera.position.set(
-        dist * Math.cos(pitch) * Math.sin(yaw),
-        dist * Math.sin(pitch) + 0.65,
-        dist * Math.cos(pitch) * Math.cos(yaw)
-      );
-      camera.lookAt(0, 0.55, 0);
-
-      // Update exhaust thermal glow from live EGT
-      if (matExhaustRef) {
-        const egtNorm = clampVal(((motion.egt || 120) - 360) / 560, 0, 1);
-        matExhaustRef.emissiveIntensity = egtNorm * 1.45;
-      }
-
-      if (crankPulley) crankPulley.rotation.z = -crankAngle;
-      if (flywheel) flywheel.rotation.z = -crankAngle;
-
-      // Animate reciprocating pistons, rods, valves, combustion & spark
-      for (const u of animUnits) {
-        const ang = crankAngle + u.phaseOffset;
-        const p4 = ((ang % (Math.PI * 4)) + Math.PI * 4) % (Math.PI * 4);
-        const pinX = Math.sin(ang) * u.crankR;
-        const pinY = Math.cos(ang) * u.crankR;
-        const pistonY = pinY + Math.sqrt(Math.max(0.01, u.rodL * u.rodL - pinX * pinX));
-
-        u.crankGroup.rotation.z = -ang;
-        u.pistonGroup.position.y = pistonY;
-
-        u.rodMesh.position.set(pinX * 0.5, (pinY + pistonY) * 0.5, 0);
-        u.rodMesh.rotation.z = Math.atan2(pinX, pistonY - pinY);
-
-        // Valve lift
-        const inLift = p4 < Math.PI ? Math.sin(p4) * 0.14 : 0;
-        const exLift = p4 >= Math.PI * 3 ? Math.sin(p4 - Math.PI * 3) * 0.14 : 0;
-        u.inValve.position.y = u.topDeck + 0.12 - inLift;
-        u.exValve.position.y = u.topDeck + 0.12 - exLift;
-
-        if (u.throttlePlate) {
-          u.throttlePlate.rotation.z = (1 - throttle) * Math.PI * 0.44;
+    const drawDisc3D = (pos, radius, fill, stroke = null, alpha = 1) => {
+      const p0 = P(pos[0], pos[1], pos[2]);
+      pushItem(p0.z, () => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.arc(p0.x, p0.y, Math.max(1.5, radius * p0.s * 10), 0, Math.PI * 2);
+        ctx.fill();
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = Math.max(0.8, p0.s * 1.1);
+          ctx.stroke();
         }
+        ctx.restore();
+      });
+    };
 
-        // Combustion & Spark
-        let sparkA = 0;
+    let crankLength = 2.4;
+
+    if (layout === "rotary") {
+      const rCount = Math.min(4, cyls);
+      const spacing = 1.05;
+      crankLength = (rCount - 1) * spacing + 1.4;
+      const R = 1.15, e = 0.17;
+
+      // Eccentric shaft
+      drawLine3D([0, 0, -crankLength * 0.5], [0, 0, crankLength * 0.5], "#9ca6b5", 4.5, 0.95);
+
+      for (let r = 0; r < rCount; r++) {
+        const z = (r - (rCount - 1) * 0.5) * spacing;
+        const phase = crankAngle + (r * Math.PI * 2) / rCount;
+
+        // Epitrochoid housing outline
+        const hPts = [];
+        let hz = 0;
+        for (let i = 0; i <= 48; i++) {
+          const t = (i / 48) * Math.PI * 2;
+          const x = R * Math.cos(t) + e * Math.cos(3 * t);
+          const y = R * Math.sin(t) + e * Math.sin(3 * t);
+          const pr = P(x, y, z);
+          hPts.push(pr);
+          hz += pr.z;
+        }
+        pushItem(hz / hPts.length, () => {
+          ctx.save();
+          ctx.strokeStyle = "rgba(255,255,255,.32)";
+          ctx.fillStyle = "rgba(20,24,30,.55)";
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          hPts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // Orbiting Reuleaux rotor
+        const ex = e * Math.cos(phase);
+        const ey = e * Math.sin(phase);
+        const rRot = phase / 3;
+        const rVerts = [0, 1, 2].map((i) => {
+          const a = rRot + (i * Math.PI * 2) / 3;
+          return [ex + R * 0.88 * Math.cos(a), ey + R * 0.88 * Math.sin(a), z];
+        });
+        const pVerts = rVerts.map((v) => P(v[0], v[1], v[2]));
+        const rz = (pVerts[0].z + pVerts[1].z + pVerts[2].z) / 3 + 0.02;
+        pushItem(rz, () => {
+          ctx.save();
+          const grad = ctx.createLinearGradient(pVerts[0].x, pVerts[0].y, pVerts[1].x, pVerts[2].y);
+          grad.addColorStop(0, "#e2e8f0");
+          grad.addColorStop(0.5, "#8f98a6");
+          grad.addColorStop(1, "#525966");
+          ctx.fillStyle = grad;
+          ctx.strokeStyle = "rgba(255,255,255,.55)";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(pVerts[0].x, pVerts[0].y);
+          for (let i = 0; i < 3; i++) {
+            const p1 = pVerts[i], p2 = pVerts[(i + 1) % 3];
+            const c = P(ex, ey, z);
+            const mx = (p1.x + p2.x) * 0.5 + ((p1.x + p2.x) * 0.5 - c.x) * 0.35;
+            const my = (p1.y + p2.y) * 0.5 + ((p1.y + p2.y) * 0.5 - c.y) * 0.35;
+            ctx.quadraticCurveTo(mx, my, p2.x, p2.y);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // Apex seals
+          ctx.fillStyle = "#ff915a";
+          for (const pv of pVerts) {
+            ctx.beginPath();
+            ctx.arc(pv.x, pv.y, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        });
+
+        // Combustion flash orb
+        const fireA = (0.18 + 0.7 * firingIntensity) * (0.5 + 0.5 * Math.sin(phase * 3));
+        drawDisc3D([R * 0.68, 0, z], 0.25, `rgba(255,140,60,${fireA.toFixed(2)})`);
+      }
+    } else {
+      // Piston Engines (Inline / V / Flat)
+      const boreR = 0.38 * boreFactor;
+      const crankR = 0.32 * strokeFactor;
+      const rodL = 1.05 * (0.85 + 0.15 * strokeFactor);
+      const pistonH = 0.34;
+      const isV = layout === "v";
+      const isFlat = layout === "flat";
+      const banks = (isV || isFlat) ? 2 : 1;
+      const perBank = Math.ceil(cyls / banks);
+      const zSpacing = boreR * 2.35;
+      crankLength = Math.max(1.8, (perBank - 1) * zSpacing + 1.2);
+      const halfV = isFlat ? Math.PI * 0.5 : isV ? (cyls === 6 ? Math.PI * 0.17 : Math.PI * 0.25) : 0;
+
+      const order = (p.audio && Array.isArray(p.audio.order) && p.audio.order.length === cyls)
+        ? p.audio.order
+        : Array.from({ length: cyls }, (_, i) => i + 1);
+
+      // Main crankshaft centerline
+      drawLine3D([0, -0.3, -crankLength * 0.52], [0, -0.3, crankLength * 0.52], "#9ca6b5", 4.2, 0.95);
+      // Front crank pulley & Rear flywheel
+      drawRing3D([0, -0.3, crankLength * 0.54], 0.38, "z", "#e2b25c", 3.5, 0.9, 20);
+      drawRing3D([0, -0.3, -crankLength * 0.54], 0.68, "z", "#aeb8c6", 5.0, 0.85, 24);
+
+      const pipeWidth = clampVal((pipeDia / 60) * 3.2, 2.0, 5.5);
+      const exhColor = egtNorm > 0.15
+        ? `rgb(255,${Math.round(145 - egtNorm * 55)},${Math.round(80 - egtNorm * 50)})`
+        : "#a98c72";
+
+      for (let i = 0; i < cyls; i++) {
+        const bankIdx = banks === 2 ? (i % 2) : 0;
+        const rowIdx = banks === 2 ? Math.floor(i / 2) : i;
+        const bAng = banks === 2 ? (bankIdx === 0 ? -halfV : halfV) : 0;
+        const zPos = (rowIdx - (perBank - 1) * 0.5) * zSpacing + (banks === 2 ? (bankIdx === 0 ? -0.09 : 0.09) : 0);
+
+        const fireIdx = Math.max(0, order.indexOf(i + 1));
+        const ang = crankAngle + (fireIdx / cyls) * Math.PI * 4;
+        const p4 = ((ang % (Math.PI * 4)) + Math.PI * 4) % (Math.PI * 4);
+
+        const pinLocalX = Math.sin(ang) * crankR;
+        const pinLocalY = Math.cos(ang) * crankR;
+        const pistonLocalY = pinLocalY + Math.sqrt(Math.max(0.01, rodL * rodL - pinLocalX * pinLocalX));
+        const topDeck = crankR + rodL + pistonH * 0.5 + 0.22;
+
+        const cosB = Math.cos(-bAng), sinB = Math.sin(-bAng);
+        const toWorld = (lx, ly) => [
+          lx * cosB - ly * sinB,
+          lx * sinB + ly * cosB - 0.3,
+          zPos
+        ];
+
+        const crankCenter = toWorld(0, 0);
+        const pinW = toWorld(pinLocalX, pinLocalY);
+        const pistW = toWorld(0, pistonLocalY);
+        const pistTopW = toWorld(0, pistonLocalY + pistonH * 0.5);
+        const deckW = toWorld(0, topDeck);
+        const sleeveBotW = toWorld(0, crankR * 0.4);
+
+        // Semi-transparent cylinder bore walls (front/back edges)
+        drawLine3D(toWorld(-boreR, crankR * 0.4), toWorld(-boreR, topDeck), "rgba(255,255,255,.22)", 1.3, 0.85);
+        drawLine3D(toWorld(boreR, crankR * 0.4), toWorld(boreR, topDeck), "rgba(255,255,255,.22)", 1.3, 0.85);
+        drawRing3D(deckW, boreR, isFlat ? "x" : "y", "rgba(255,255,255,.32)", 1.4, 0.8, 16);
+        drawRing3D(sleeveBotW, boreR, isFlat ? "x" : "y", "rgba(255,255,255,.15)", 1.0, 0.6, 16);
+
+        // Crankpin & connecting rod
+        drawLine3D(crankCenter, pinW, "#4c5462", 4.5, 0.95);
+        drawLine3D(pinW, pistW, "#b8c1cf", 3.6, 0.98);
+        drawDisc3D(pinW, 0.08, "#e5eaf2", "#262b33");
+
+        // Combustion glow & spark inside cylinder
+        let combCol = null;
         if (p4 < Math.PI) {
-          u.combMat.color.setHex(0x48bcff);
-          u.combMat.opacity = (0.12 + 0.28 * throttle) * Math.sin(p4);
+          combCol = `rgba(72,188,255,${((0.15 + 0.32 * throttle) * Math.sin(p4)).toFixed(2)})`;
         } else if (p4 < Math.PI * 2) {
-          u.combMat.color.setHex(0xffb24c);
-          u.combMat.opacity = 0.08 + 0.26 * ((p4 - Math.PI) / Math.PI);
-          if (p4 > Math.PI * 1.88) sparkA = (p4 - Math.PI * 1.88) / (Math.PI * 0.12);
+          combCol = `rgba(255,178,76,${(0.1 + 0.28 * ((p4 - Math.PI) / Math.PI)).toFixed(2)})`;
         } else if (p4 < Math.PI * 3) {
           const t = (p4 - Math.PI * 2) / Math.PI;
-          if (t < 0.18) sparkA = 1 - t / 0.18;
-          const fire = Math.max(0, 1 - t * 1.15) * firingIntensity;
-          u.combMat.color.setHex(t < 0.25 ? 0xffe099 : 0xff6b2b);
-          u.combMat.opacity = 0.12 + 0.72 * fire;
+          const fire = Math.max(0, 1 - t * 1.1) * firingIntensity;
+          combCol = `rgba(255,${Math.round(115 + 125 * (1 - t))},50,${(0.15 + 0.75 * fire).toFixed(2)})`;
         } else {
-          u.combMat.color.setHex(0xff5226);
-          u.combMat.opacity = Math.sin(p4 - Math.PI * 3) * (0.15 + 0.3 * firingIntensity);
+          combCol = `rgba(255,90,45,${(Math.sin(p4 - Math.PI * 3) * (0.15 + 0.3 * firingIntensity)).toFixed(2)})`;
         }
-        u.sparkMat.opacity = firingIntensity > 0.1 ? sparkA * 0.95 : 0;
-        const chH = Math.max(0.06, u.topDeck - (pistonY + 0.19));
-        u.combMesh.scale.y = chH / 0.24;
-        u.combMesh.position.y = u.topDeck - chH * 0.5;
-      }
+        const chamberMid = toWorld(0, (pistonLocalY + pistonH * 0.5 + topDeck) * 0.5);
+        drawDisc3D(chamberMid, boreR * 0.85, combCol);
 
-      // Animate Rotary
-      for (const ru of rotaryUnits) {
-        const ex = ru.e * Math.cos(crankAngle + ru.phase);
-        const ey = ru.e * Math.sin(crankAngle + ru.phase);
-        ru.rotorGroup.position.x = ex;
-        ru.rotorGroup.position.y = ey;
-        ru.rotorGroup.rotation.z = (crankAngle + ru.phase) / 3;
-        ru.combMat.opacity = (0.18 + 0.65 * firingIntensity) * (0.5 + 0.5 * Math.sin((crankAngle + ru.phase) * 3));
-      }
+        // Spark arc at TDC firing
+        if (firingIntensity > 0.1 && (p4 > Math.PI * 1.88 && p4 < Math.PI * 2.18)) {
+          drawDisc3D(toWorld(0, topDeck - 0.04), 0.18, "rgba(165,230,255,.92)");
+        }
 
-      // Animate Turbo Wheels
-      if (turboWheels.length) {
-        const turboSpeed = 0.4 + (rpm / Math.max(1000, p.redline)) * 4 + boostNorm * 5;
-        turboAngle += (isRunning ? turboSpeed : 0) * Math.PI * 2 * dt;
-        for (const tw of turboWheels) tw.rotation.z = -turboAngle;
-      }
+        // 3D Machined Piston (width = bore, crown height = compression)
+        const pCenter = P(pistW[0], pistW[1], pistW[2]);
+        const pTop = P(pistTopW[0], pistTopW[1], pistTopW[2]);
+        const domeOff = clampVal((comp - 10.2) * 1.8, -3, 5);
+        pushItem(pCenter.z + 0.01, () => {
+          ctx.save();
+          const pw = Math.max(8, boreR * 1.88 * pCenter.s * 10);
+          const ph = Math.max(6, pistonH * pCenter.s * 10);
+          const ang2d = Math.atan2(pTop.y - pCenter.y, pTop.x - pCenter.x) + Math.PI * 0.5;
+          ctx.translate(pCenter.x, pCenter.y);
+          ctx.rotate(ang2d);
+          const g = ctx.createLinearGradient(-pw * 0.5, 0, pw * 0.5, 0);
+          g.addColorStop(0, "#767f8c");
+          g.addColorStop(0.3, "#e5eaf2");
+          g.addColorStop(0.65, "#b1bac7");
+          g.addColorStop(1, "#555d69");
+          ctx.fillStyle = g;
+          ctx.strokeStyle = "rgba(255,255,255,.45)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(-pw * 0.5, -ph * 0.5, pw, ph, 3);
+          ctx.fill();
+          ctx.stroke();
+          // Compression dome/dish
+          if (Math.abs(domeOff) > 0.6) {
+            ctx.beginPath();
+            ctx.moveTo(-pw * 0.36, -ph * 0.5);
+            ctx.quadraticCurveTo(0, -ph * 0.5 - domeOff, pw * 0.36, -ph * 0.5);
+            ctx.fillStyle = domeOff > 0 ? "#d2d9e4" : "#242830";
+            ctx.fill();
+          }
+          ctx.restore();
+        });
 
-      renderer.render(scene, camera);
+        // Intake & Exhaust Valves
+        const inLift = p4 < Math.PI ? Math.sin(p4) * 0.12 : 0;
+        const exLift = p4 >= Math.PI * 3 ? Math.sin(p4 - Math.PI * 3) * 0.12 : 0;
+        drawLine3D(toWorld(-boreR * 0.36, topDeck + 0.25 - inLift), toWorld(-boreR * 0.36, topDeck - inLift), inLift > 0.02 ? "#6cc8ff" : "#9aa4b2", 1.8);
+        drawLine3D(toWorld(boreR * 0.36, topDeck + 0.25 - exLift), toWorld(boreR * 0.36, topDeck - exLift), exLift > 0.02 ? "#ff8856" : "#9aa4b2", 1.8);
+
+        // ITB Velocity Stacks + Throttle Butterfly vs Intake Runner
+        if (isITB) {
+          drawLine3D(toWorld(-boreR * 0.36, topDeck + 0.15), toWorld(-boreR * 0.54, topDeck + 0.62), "#d6dde8", 3.2, 0.85);
+          drawRing3D(toWorld(-boreR * 0.54, topDeck + 0.62), boreR * 0.36, isFlat ? "x" : "y", "#eef2f8", 1.8, 0.9, 12);
+          const thAngle = (1 - throttle) * Math.PI * 0.42;
+          const thCenter = toWorld(-boreR * 0.45, topDeck + 0.38);
+          drawLine3D(
+            [thCenter[0] - Math.cos(thAngle) * 0.12, thCenter[1] - Math.sin(thAngle) * 0.12, thCenter[2]],
+            [thCenter[0] + Math.cos(thAngle) * 0.12, thCenter[1] + Math.sin(thAngle) * 0.12, thCenter[2]],
+            "#f0bd62", 2.2
+          );
+        } else {
+          drawLine3D(toWorld(-boreR * 0.36, topDeck + 0.1), toWorld(-boreR * 0.72, topDeck + 0.45), "#6b7380", 2.8, 0.8);
+        }
+
+        // Exhaust Header Runner (thickness = pipeDiameter, color = EGT glow)
+        drawLine3D(toWorld(boreR * 0.42, topDeck + 0.05), toWorld(boreR * 1.15, topDeck - 0.38), exhColor, pipeWidth, 0.92);
+      }
     }
+
+    // 3D Turbocharger Wheels (Single or Twin Turbo)
+    if (p.aspiration === "turbo") {
+      const turboSpeed = 0.4 + (rpm / Math.max(1000, p.redline)) * 4 + boostNorm * 5;
+      turboAngle += (isRunning ? turboSpeed : 0) * Math.PI * 2 * dt;
+      const wheelR = clampVal(0.28 + (p.boostPressure || 1.2) * 0.08, 0.28, 0.46);
+      const isTwin = Boolean(p.audio && p.audio.twinTurbineModel);
+      const turbos = isTwin
+        ? [[-1.35, 0.35, crankLength * 0.32], [1.35, 0.35, crankLength * 0.32]]
+        : [[1.35, 0.45, crankLength * 0.35]];
+
+      turbos.forEach(([tx, ty, tz], idx) => {
+        const ringCol = boostNorm > 0.2 ? `rgba(255,148,88,${(0.45 + boostNorm * 0.55).toFixed(2)})` : "rgba(220,228,240,.55)";
+        drawRing3D([tx, ty, tz], wheelR, "z", ringCol, 3.2, 0.92, 18);
+        const dir = idx === 1 ? -1 : 1;
+        for (let b = 0; b < 6; b++) {
+          const a = turboAngle * dir + (b * Math.PI * 2) / 6;
+          drawLine3D([tx, ty, tz], [tx + Math.cos(a) * wheelR * 0.85, ty + Math.sin(a) * wheelR * 0.85, tz], "#dce3ed", 2.0, 0.9);
+        }
+        drawDisc3D([tx, ty, tz], 0.08, "#ff935e");
+      });
+    }
+
+    // Painter's sort back-to-front and render
+    drawList.sort((a, b) => a.z - b.z);
+    for (const item of drawList) item.fn();
 
     rafId = requestAnimationFrame(loop);
   }
