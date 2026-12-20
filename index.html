@@ -2297,15 +2297,16 @@ class MotorSynth {
             bank.canOpf += (can - bank.canOpf) * this.opfAlpha;
             can += (.72 * bank.canOpf - .92 * can) * opf;
           }
-          const muffledFeed = can * silencerShare;
+          // The silencer still radiates the engine's low orders outside.
+          // Filter the same outlet pressure used by the bypass, with a small
+          // chamber contribution. Parallel bands retain the pressure front.
+          const muffledFeed = exhaustPulse * silencerShare;
           this.mufflerLow[side] += (muffledFeed - this.mufflerLow[side]) * this.mufflerLowAlpha;
           this.mufflerMid[side] += (muffledFeed - this.mufflerMid[side]) * this.mufflerMidAlpha;
-          const packed = .48 * this.mufflerLow[side] + .64 * this.mufflerMid[side] + .055 * muffledFeed;
-          bank.closedOutlet += (packed - bank.closedOutlet) * this.closedMufflerAlpha;
-          // The closed route passes through two additional absorption stages.
-          const damping = 1 - this.decay(config.closedMufflerHz ? config.closedMufflerHz * .55 : 760);
-          bank.canDamping += (bank.closedOutlet - bank.canDamping) * damping;
-          bank.canLining += (bank.canDamping - bank.canLining) * damping;
+          bank.closedOutlet += (muffledFeed - bank.closedOutlet) * this.closedMufflerAlpha;
+          bank.canDamping += (bank.closedOutlet - bank.canDamping) * this.mufflerMidAlpha;
+          bank.canLining = .30 * this.mufflerMid[side] + .57 * bank.canDamping +
+            .13 * bank.closedOutlet + .025 * (can * silencerShare - muffledFeed);
 
           const bypassFeed = exhaustPulse * bypassShare;
           bank.openBody += (bypassFeed - bank.openBody) * this.mufflerMidAlpha;
@@ -2317,7 +2318,7 @@ class MotorSynth {
             (.06 + .38 * load) * (config.exhaustFlow ?? .32) * bypassShare;
           const direct = bank.openBody + (attack * (1.42 + .22 * charge) + rush) * (1 - soften);
           bank.openOutlet += (direct - bank.openOutlet) * this.openOutletAlpha;
-          exhaust = bank.canLining * (config.valveClosed ?? .57) +
+          exhaust = bank.canLining * .78 * (.75 + .25 * (config.valveClosed ?? .57)) +
             bank.openOutlet * (config.valveOpen ?? 1);
         } else if (config.highRpmSoftening) {
           const t = Math.max(0, Math.min(1, (rpm / config.redline - .48) / .52));
