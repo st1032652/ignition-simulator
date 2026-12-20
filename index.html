@@ -1591,12 +1591,13 @@ class MotorSynth {
     buffer[start] += pressure * (1 - fraction);
     buffer[start + 1 === this.memoryLength ? 0 : start + 1] += pressure * fraction;
   }
-  scheduleExhaustBurst(start, strength, tone, duration, side, crack = 0, openFront = 0, brightness = .5) {
+  scheduleExhaustBurst(start, strength, tone, duration, side, crack = 0, openFront = 0, brightness = .5, muffled = false) {
     if (this.beats.length >= 64 || strength <= 0) return;
     const length = Math.max(1, Math.round(this.rate * duration));
     const width = (tone === 1 ? .00039 : tone === 2 ? .00145 : .00078) *
       this.rate * (.83 + .34 * this.random()) * (1.55 - 1.1 * brightness);
-    this.beats.push({start,length,width,strength,tone,side,crack,openFront,brightness,
+    this.beats.push({start,length,width,strength,tone,side,crack,openFront,brightness,muffled,
+      low:0, radiationLow:0, lowAlpha: muffled ? 1 - Math.exp(-2 * Math.PI * 850 / this.rate) : 0,
       tail:1,decay:Math.exp(-5/length)});
   }
 
@@ -1644,6 +1645,7 @@ class MotorSynth {
         duration, at:this.beatClock + this.rate * (shift
           ? ((packet.shiftDelay ?? 0) * .001 + (packet.synchronized ? 0 : duration * .31))
           : packet.delay * .001),
+        muffled:shift && Boolean(packet.muffledShift),
         shiftGap:packet.shiftGap ?? 16, shiftSpread:packet.shiftSpread ?? 6, shiftTail:packet.shiftTail ?? 30,
         trainFrames: shift ? Math.round((packet.train ?? 0) * this.rate / 1000) : 0, firstFrame: null
       };
@@ -1946,12 +1948,12 @@ class MotorSynth {
             } else {
               const envelope = (.54 + .46 * Math.min(1, progress * 5)) * (1 - .49 * progress ** 3);
               const strength = energy * envelope * (.76 + .48 * this.random());
-              this.scheduleExhaustBurst(start, strength, tone, shiftBurn.shiftTail * .001 * (.83 + .34 * this.random()), side, shiftBurn.crack, 1, shiftBurn.brightness);
+              this.scheduleExhaustBurst(start, strength, tone, shiftBurn.shiftTail * .001 * (.83 + .34 * this.random()), side, shiftBurn.crack, 1, shiftBurn.brightness, shiftBurn.muffled);
               const gap = shiftBurn.shiftGap + shiftBurn.shiftSpread * (2 * this.random() - 1);
               shiftBurn.at = this.beatClock + this.rate * .001 * Math.max(4, gap);
             }
           } else {
-            this.scheduleExhaustBurst(start, energy, tone, shiftBurn.duration, side, shiftBurn.crack, 0, shiftBurn.brightness);
+            this.scheduleExhaustBurst(start, energy, tone, shiftBurn.duration, side, shiftBurn.crack, 0, shiftBurn.brightness, shiftBurn.muffled);
             this.shiftBurn = null;
           }
         }
@@ -2054,15 +2056,23 @@ class MotorSynth {
         const impactAge = age / (this.rate * (.00032 - .00020 * beat.brightness));
         const attack = beat.crack * impactAge * Math.exp(1 - impactAge) *
           (1.35 + beat.brightness * (.85 * hiss + .65 * this.flowNoise));
-        const wave = beat.strength * (attack + front * (.79 + .39 * beat.crack) + texture * beat.tail *
+        let wave = beat.strength * (attack + front * (.79 + .39 * beat.crack) + texture * beat.tail *
           Math.min(1, x * 2) * Math.min(1, (beat.length - age) / (this.rate * .002)));
+        if (beat.muffled) {
+          beat.low += (wave - beat.low) * beat.lowAlpha;
+          wave = .14 * wave + .86 * beat.low;
+        }
         if (beat.openFront) {
           // Rapid expansion also radiates broadband pressure at the outlet.
           // Delay that component by the same one-way propagation as the pipe.
           const early = .80 * Math.exp(-.19 * x) + .20 * beat.tail;
-          const transient = beat.strength * beat.crack * early * Math.min(1, x * 3) *
+          let transient = beat.strength * beat.crack * early * Math.min(1, x * 3) *
             Math.min(1, (beat.length - age) / (this.rate * .003)) *
             (.95 * beat.brightness * hiss + (.78 - .28 * beat.brightness) * this.flowNoise);
+          if (beat.muffled) {
+            beat.radiationLow += (transient - beat.radiationLow) * beat.lowAlpha;
+            transient = .10 * transient + .90 * beat.radiationLow;
+          }
           this.deposit(banks[beat.side].burstRadiation, taps[beat.side] * this.delayScale, transient);
         }
         beat.tail *= beat.decay;
@@ -3750,6 +3760,39 @@ function kickdownThreshold(vehicle, profile, sportShift) {
   return clamp(vehicle.kickdown * profile.kickdown * (sportShift ? .80 : 1), .30, 1);
 }
 
+function newDriverIntent() {
+  return {load:0, braking:0, pace:0, score:0, cornerExit:0, previousThrottle:0, previousBrake:0};
+}
+
+function updateDriverIntent(state, throttle, brake, speed, dt) {
+  const approach=(value,target,rise,fall)=>value+(target-value)*(1-Math.exp(-dt*(target>value?rise:fall)));
+  const pedalRise=Math.max(0,throttle-state.previousThrottle)/Math.max(dt,.001);
+  const brakeRise=Math.max(0,brake-state.previousBrake)/Math.max(dt,.001);
+  state.previousThrottle=throttle;
+  state.previousBrake=brake;
+  state.load=approach(state.load,clamp((throttle-.30)/.65,0,1),2.8,.48);
+  state.braking=approach(state.braking,clamp((brake-.12)/.72,0,1),5,.65);
+  const urgency=clamp(Math.max(pedalRise/7,brakeRise/8),0,1);
+  state.pace=approach(state.pace,urgency,7,.65);
+  // Sustained load and repeated hard braking establish a quicker driving rhythm.
+  const evidence= speed < 1 ? 0 : clamp(.53*state.load+.34*state.braking+.25*state.pace,0,1);
+  state.score=approach(state.score,evidence,1.35,.105);
+  state.cornerExit=approach(state.cornerExit,
+    speed>3 ? Math.max(state.braking, state.score*state.load) : 0,4,.38);
+  return state;
+}
+
+function adaptiveShiftProfile(profile, intent, sportShift) {
+  const strength=clamp(intent.score,0,1);
+  const hold=clamp(intent.cornerExit,0,1);
+  const scale=sportShift? .65 : 1;
+  return {...profile,
+    partThrottleUp:profile.partThrottleUp+scale*(.12*strength+.035*hold),
+    shiftBias:profile.shiftBias+scale*.065*strength,
+    downBias:profile.downBias+scale*(.075*strength+.025*hold),
+    kickdown:profile.kickdown*(1-.12*scale*strength)};
+}
+
 function automaticShiftDirection(engine, gear, speed, rpm, throttle, profile = drivingProfiles.comfort,
     sportShift = false, brake = 0, slip = 0) {
   const family = gearboxFamily(engine.vehicle.gearboxType);
@@ -4412,6 +4455,7 @@ let liftHold = 0;
 let previousShiftDemand = 0;
 let kickdownReady = 0;
 let shiftDemand = 0;
+let driverIntent = newDriverIntent();
 let lastAutoDirection = 0;
 let reversalHold = 0;
 let requestedPedal = new Set();
@@ -4748,6 +4792,10 @@ function updateEnginePanel() {
       menu.add(new Option(mode+i+(mode==="D"?" 自排":" 撥片"),mode+i));
   } else if(engine.vehicle.gearboxType===Gearbox.F1) menu.add(new Option("撥片換檔","0"));
   else if(engine.vehicle.gearboxType===Gearbox.MT) menu.add(new Option("MT 手排","0"));
+  else if(engine.vehicle.gearboxType===Gearbox.MDCT) {
+    menu.add(new Option("D 自排","1"));
+    menu.add(new Option("S 撥片換檔","0"));
+  }
   else for (const key of [1,2,0]) menu.add(new Option(gearboxModes[key],String(key)));
 
   const family = gearboxFamily(engine.vehicle.gearboxType);
@@ -4810,6 +4858,7 @@ function selectEngine(index) {
   }
   saveDistance();
   engine = engines[index];
+  driverIntent = newDriverIntent();
   try { localStorage.setItem("ignition.lastCar", engine.id); } catch {}
   savedTrip = 0;
   odometerBase = savedMetres(engine.id);
@@ -5229,18 +5278,15 @@ function postBurble(profile, force, count, trigger="lift", audition=false, synch
       force *= audition ? 1 : .28+.72*pedal;
       count=1;
     }
-    // The B58's closed-flap shift has a short, subdued exhaust transient.
-    // Keep open-flap shifts and lift-off sounds on their existing settings.
-    const quietShift = trigger === "shift" && profile.id === "g20-m340i-valvetronic" &&
+    const muffledShift = trigger === "shift" && profile.id === "g20-m340i-valvetronic" &&
       !aftermarketValveOpen;
-    audio.post?.({kind: "pop", trigger, duration, synchronized,
-      brightness:quietShift ? .52 : sound.shiftTone,
-      shiftGap:quietShift ? 20 : sound.shiftGap, shiftSpread:quietShift ? 3 : sound.shiftSpread,
-      shiftTail:quietShift ? 20 : sound.shiftTail, shiftDelay:sound.shiftDelay,
-      crack:trigger==="shift" ? (quietShift ? .48 : sound.shiftCrack) : 0,
-      train:trigger==="shift" ? (quietShift ? 90 : sound.shiftTrain) : 0,
+    audio.post?.({kind: "pop", trigger, duration, synchronized, muffledShift,
+      brightness:sound.shiftTone, shiftGap:sound.shiftGap, shiftSpread:sound.shiftSpread,
+      shiftTail:sound.shiftTail, shiftDelay:sound.shiftDelay,
+      crack:trigger==="shift" ? sound.shiftCrack : 0,
+      train:trigger==="shift" ? sound.shiftTrain : 0,
       pattern:pattern?.slice(0,count), force: force * baseForce * (trigger==="shift" ? sound.shiftForce ?? 1 : 1) *
-        (quietShift ? .78 : 1) * (audition?1:tune.burbleGain??1), count, delay: sound.delay,
+        (audition?1:tune.burbleGain??1), count, delay: sound.delay,
       gap: sound.gap, spread: sound.spread, style});
   }
 }
@@ -5509,7 +5555,10 @@ function shiftFromUser(direction) {
   if (mode !== "drive") return;
   const family = gearboxFamily(engine.vehicle.gearboxType);
   if (family === Gearbox.CVT || family === Gearbox.FIXED) return;
-  if (shiftMode === 2 || engine.vehicle.gearboxType === Gearbox.SMG) shiftMode = 0;
+  // A paddle request selects manual control. Sport auto remains automatic
+  // until the driver requests a shift.
+  if ([Gearbox.DCT,Gearbox.AT,Gearbox.AMT].includes(family) ||
+      engine.vehicle.gearboxType===Gearbox.SMG) shiftMode=0;
   if (gear===1 && direction<0 && motion.speed>1) return;
   const before = gear;
   shift(direction);
@@ -5995,13 +6044,14 @@ function drawF80Gauge(maximum) {
   c.fillStyle=muted;c.fillRect(285,272,110,1);
   text(String(Math.floor(totalMetres()/1000)).padStart(5,"0"),285,285,15,lcd,49,"left");
   text(km.toFixed(1),395,285,15,lcd,52,"right");
-  const auto=gear && shiftMode!==0;
+  const dct=gearboxFamily(engine.vehicle.gearboxType)===Gearbox.DCT;
+  const modeLabel=gear && dct ? (shiftMode===0?"S":"D") : "";
   text(gear||"N",485,215,37,lcd,23);
-  if(auto) text("D",506,219,16,lcd);
+  if(modeLabel) text(modeLabel,506,219,16,lcd);
   if(gear && gearboxFamily(engine.vehicle.gearboxType)===Gearbox.DCT) {
     const speed=drivingProfile.shiftSpeed??1;
     const level=speed>=1.3?3:speed>=1.1?2:1;
-    c.save();c.translate(auto?518:504,222);c.transform(1,0,-.24,1,0,0);
+    c.save();c.translate(modeLabel?518:504,222);c.transform(1,0,-.24,1,0,0);
     for(let i=0;i<3;i++){c.fillStyle=i<level?"#bbdbcb":"#374343";c.fillRect(0,-7*i,12,5);}
     c.restore();
   }
@@ -6868,6 +6918,8 @@ function paintUi() {
     }
     if (locked && smgS === 6) smgS = 5;
     shiftSwitch.value = gear ? (shiftMode ? "D" : "S") + smgProgram() : "N";
+  } else if (engine.vehicle.gearboxType===Gearbox.MDCT) {
+    shiftSwitch.value=gear ? (shiftMode===0?"0":"1") : "N";
   } else if ([Gearbox.F1,Gearbox.MT].includes(engine.vehicle.gearboxType)) {
     shiftSwitch.value=gear?"0":"N";
   } else {
@@ -6922,6 +6974,11 @@ function step(time, dt, renderFrame = true) {
   if (wantedPedal < kickdownAt) kickdownReady = 0;
   liftHold = Math.max(0, liftHold - dt);
   if (previousShiftDemand >= .40 && wantedPedal < .16) liftHold = sportShift ? .65 : .32;
+  if (hasPower && mode==="drive") {
+    updateDriverIntent(driverIntent,wantedPedal,wantedBrake,motion.speed,dt);
+    if (previousShiftDemand >= .40 && wantedPedal < .16)
+      liftHold=Math.max(liftHold,.32+1.15*driverIntent.cornerExit);
+  }
   if (wantedPedal >= .24) liftHold = 0;
   previousShiftDemand = wantedPedal;
   // Filter pedal noise for the schedule. A deep kickdown still uses the
@@ -6929,14 +6986,18 @@ function step(time, dt, renderFrame = true) {
   shiftDemand = ease(shiftDemand, wantedPedal, wantedPedal > shiftDemand ? 24 : 8, dt);
   reversalHold = Math.max(0, reversalHold - dt);
   const freshKickdown = kickdownReady > 0;
+  // M DCT S mode holds the selected gear, returning to first at a stop.
+  if (hasPower && engine.vehicle.gearboxType===Gearbox.MDCT && shiftMode===0 &&
+      mode==="drive" && gear>1 && motion.speed<.08 && !shiftTime) chooseGear(1);
   if (hasPower && engine.vehicle.gearboxType!==Gearbox.F1 && shiftMode !== 0 && mode === "drive" &&
       !shiftTime && (!autoShiftHold || freshKickdown)) {
     if (motion.speed < .08 && gear > 1) {
       chooseGear(1);
     } else {
-      const schedule = smgProgram() ? {...drivingProfile,
+      const baseSchedule = smgProgram() ? {...drivingProfile,
         partThrottleUp: .44 + .062 * smgD, shiftBias: drivingProfile.shiftBias + (smgD-3)*.009,
         downBias: drivingProfile.downBias + (smgD-3)*.022} : drivingProfile;
+      const schedule=adaptiveShiftProfile(baseSchedule,driverIntent,sportShift);
       const direction = automaticShiftDirection(engine, gear, motion.speed, motion.rpm, freshKickdown ? wantedPedal : shiftDemand, schedule, sportShift, wantedBrake, motion.slip);
       const reverseBlocked = reversalHold > 0 && direction === -lastAutoDirection &&
         !freshKickdown && wantedBrake < .16;
