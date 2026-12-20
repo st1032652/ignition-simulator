@@ -720,6 +720,284 @@ body{height:100dvh;display:grid;grid-template-rows:auto auto minmax(0,1fr);conta
 
 :is(#gas,#brake,#clutchPedal,#up,#down,#start,.pedal-track){touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
+/* Driving screen */
+body{height:auto;min-height:100dvh;display:block;container-type:normal}
+.top-inner,.shell{width:min(1540px,calc(100% - 48px))}
+.shell{height:auto;display:block;padding:10px 0 16px}
+.main-grid:not([hidden]){display:block}
+.instrument{width:100%}
+.current-vehicle{padding:9px 16px;font-size:17px}
+.instrument .panel-head{min-height:44px;padding:5px 16px}
+.instrument-body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;min-height:0}
+.instrument-body .gauge-side{container-type:normal;display:grid;padding:10px 12px 4px;min-height:0}
+.instrument-body .gauge,.instrument-body .gauge[data-theme],.instrument-body:not(:has(.gauge)) .gauge{
+  width:100%;max-width:1200px;min-width:0;height:auto
+}
+.instrument-body .gauge:not([data-theme]),.instrument-body .gauge[data-theme="default"]{max-width:460px}
+.instrument-body .telemetry{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 16px 8px;padding:0;border:0}
+.instrument-body .telemetry .metric{border:0;padding:0;min-width:0}
+.instrument-body .telemetry .metric:last-child{display:flex;align-items:center;gap:10px}
+.instrument-body .gear-editor{min-height:46px;padding:4px 12px}
+.instrument-body .drive-selectors{display:flex;gap:6px}
+.instrument .shift-mode,.instrument .segmented button{min-height:42px;font-size:15px}
+.instrument > .driver[data-pedal-layout="vertical"]{padding:12px 16px;gap:10px;grid-template-columns:minmax(90px,1fr) minmax(200px,1.2fr) minmax(90px,1fr)}
+.instrument .driver .pedal-level{min-height:135px}
+.instrument .driver .start{min-height:58px;max-width:240px}
+.instrument .driver .driving-controls .shifter{min-height:56px}
+.instrument .driver .pedal-level label,.instrument .driver .pedal-level output{font-size:15px}
+.instrument .driver .pedal-level>div:first-child{inset:8px 6px}
+.instrument .driver-heading{margin:0}
+@media(min-width:751px){
+ .instrument-body .gauge:not([data-theme="g80"]):not([data-theme="f80"]):not([data-theme="f10"]):not([data-theme="f90"]):not([data-theme="e60"]):not([data-theme="f1"]):not([data-theme="p992"]):not([data-theme="s2000"]):not([data-theme="lfa"]):not([data-theme="twinwhite"]):not([data-theme="racecenter"]):not([data-theme="twinalloy"]):not([data-theme="twinamber"]):not([data-theme="bmwm"]){max-width:460px}
+}
+@media(max-width:750px){
+ .top-inner,.shell{width:calc(100% - 16px)}
+ .shell{padding-top:6px}
+ .instrument .panel-head h2{font-size:13px}
+ .instrument-body .gauge-side{padding:5px 3px}
+ .instrument-body .telemetry{margin:0 8px 6px;gap:4px;flex-wrap:wrap}
+ .instrument-body .telemetry .metric:last-child{flex-wrap:wrap;gap:4px}
+ .instrument .shift-mode,.instrument .segmented button{min-height:42px;font-size:13px}
+ .instrument > .driver[data-pedal-layout="vertical"]{padding:8px;grid-template-columns:minmax(52px,1fr) minmax(125px,1.65fr) minmax(52px,1fr);gap:6px}
+ .instrument .driver .pedal-level{min-height:125px}
+ .instrument .driver .pedal-level label,.instrument .driver .pedal-level output{font-size:11px}
+ .instrument .driver .pedal-level>div:first-child{inset:6px 1px}
+ .instrument .driver .start{min-height:52px;font-size:14px}
+ .instrument .driver .driving-controls .shifter{min-height:48px}
+}
+@media(min-width:751px){
+ .instrument-body .gauge[data-theme="g80"]{max-width:min(1200px,calc(52dvh * 680 / 262))}
+ .instrument-body .gauge[data-theme="f80"]{max-width:min(1200px,calc(52dvh * 680 / 310))}
+ .instrument-body .gauge[data-theme="f10"]{max-width:min(1200px,calc(52dvh * 1200 / 480))}
+ .instrument-body .gauge[data-theme="f90"]{max-width:min(1200px,calc(52dvh * 600 / 242))}
+ .instrument-body .gauge[data-theme="e60"]{max-width:min(1200px,calc(52dvh * 680 / 280))}
+ .instrument-body .gauge[data-theme="f1"]{max-width:min(1200px,calc(52dvh * 680 / 262))}
+}
+@media(max-width:750px){
+ .shell,.main-grid,.instrument,.instrument-body,.gauge-side{min-width:0}
+ .top-inner{gap:6px}
+ .primary-pages{gap:3px}
+ .primary-pages button{padding-inline:8px;min-height:42px}
+ .instrument .telemetry .metric:last-child{flex:1;justify-content:flex-end}
+}
+/* Keep pedal buttons visible on every screen. */
+.instrument > .driver[data-pedal-layout="vertical"]{
+ display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:stretch
+}
+.instrument > .driver[data-pedal-layout="vertical"] .driver-heading{
+ position:static;clip-path:none;width:auto;height:auto;grid-column:1/-1;grid-row:1;overflow:visible
+}
+.instrument > .driver[data-pedal-layout="vertical"] .ignition-controls{
+ grid-column:1/-1;grid-row:2;flex-direction:row;min-height:0;justify-content:center
+}
+.instrument > .driver[data-pedal-layout="vertical"] .driving-controls{
+ display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-column:1/-1;grid-row:3;gap:8px
+}
+.instrument .driver[data-pedal-layout="vertical"] .driving-controls :is(.gas,.brake,.shifter){
+ display:flex;justify-content:center;min-height:54px;min-width:0;padding:5px
+}
+.instrument > .driver[data-pedal-layout="vertical"] .pedal-levels{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-column:1/-1;grid-row:4;gap:10px
+}
+.instrument .driver[data-pedal-layout="vertical"] .pedal-level{
+ grid-column:auto;grid-row:auto;min-height:42px
+}
+.instrument .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track{
+ min-height:42px;position:relative
+}
+.instrument .driver[data-pedal-layout="vertical"] .pedal-level>div:first-child{
+ position:absolute;inset:0 8px;flex-direction:row
+}
+.instrument > .driver[data-pedal-layout="vertical"] :is(.drive-selectors,.clutch-control,#mSetup,#openF80Computer){
+ grid-column:1/-1;grid-row:auto
+}
+@media(max-width:500px){
+ .instrument > .driver[data-pedal-layout="vertical"] .driving-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .instrument .driver[data-pedal-layout="vertical"] .driving-controls :is(.gas,.brake){min-height:64px;font-size:16px}
+ .instrument .driver .pedal-level label,.instrument .driver .pedal-level output{font-size:11px}
+}
+/* Place driving controls before the display so they remain easy to reach. */
+.instrument > .current-vehicle{order:0}
+.instrument > .panel-head{order:1}
+.instrument > .gauge-options{order:2}
+.instrument > .driver{order:3}
+.instrument > .instrument-body{order:4}
+.instrument > .driver[data-pedal-layout="vertical"]{
+ grid-template-columns:repeat(4,minmax(0,1fr));padding:10px 16px;gap:8px
+}
+.instrument > .driver[data-pedal-layout="vertical"] .pedal-levels{
+ grid-template-columns:repeat(2,minmax(0,1fr));gap:12px
+}
+.instrument .driver[data-pedal-layout="vertical"] .pedal-level,
+.instrument .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track{
+ min-height:56px;height:56px
+}
+.instrument .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track{
+ background:linear-gradient(to right,var(--pedal-fill) 0 var(--volume),#23231f var(--volume) 100%);
+ border:1px solid #66695e;border-radius:8px;overflow:hidden
+}
+.instrument .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track::after{
+ top:0;bottom:0;left:var(--volume);right:auto;width:4px;height:100%;background:var(--pedal-edge)
+}
+.instrument .driver[data-pedal-layout="vertical"] .pedal-level>div:first-child{
+ inset:0 12px;align-items:center;justify-content:space-between
+}
+.instrument .driver .pedal-level label,.instrument .driver .pedal-level output{font-size:16px;font-weight:700}
+.instrument .driver .driving-controls .pedal{min-height:56px;font-size:16px}
+@media(min-width:751px){
+ .instrument-body .gauge[data-theme="g80"]{max-width:min(1200px,calc(39dvh * 680 / 262))}
+ .instrument-body .gauge[data-theme="f80"]{max-width:min(1200px,calc(39dvh * 680 / 310))}
+ .instrument-body .gauge[data-theme="f10"]{max-width:min(1200px,calc(39dvh * 1200 / 480))}
+ .instrument-body .gauge[data-theme="f90"]{max-width:min(1200px,calc(39dvh * 600 / 242))}
+ .instrument-body .gauge[data-theme="e60"]{max-width:min(1200px,calc(39dvh * 680 / 280))}
+}
+@media(max-width:500px){
+ .instrument > .driver[data-pedal-layout="vertical"]{padding:8px;gap:6px}
+ .instrument > .driver[data-pedal-layout="vertical"] .pedal-levels{grid-template-columns:1fr;gap:6px}
+ .instrument .driver[data-pedal-layout="vertical"] .pedal-level,
+ .instrument .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track{height:48px;min-height:48px}
+ .instrument .driver .pedal-level label,.instrument .driver .pedal-level output{font-size:14px}
+}
+@media(max-width:750px){
+ .instrument .driver[data-pedal-layout="vertical"] .driving-controls :is(.gas,.brake){display:none}
+ .instrument .driver[data-pedal-layout="vertical"] .driving-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.instrument > .instrument-body{order:3}
+.instrument > .driver{order:4}
+@media(min-width:751px){
+ .instrument{padding-bottom:190px;overflow:visible}
+ .instrument > .driver[data-pedal-layout="vertical"]{
+   position:fixed;z-index:10;bottom:max(0px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+   width:min(1540px,calc(100% - 48px));box-sizing:border-box;
+   border:1px solid #45483f;border-radius:12px 12px 0 0;
+   background:#191b17;box-shadow:0 -8px 24px #0008;padding:8px 16px;gap:6px
+ }
+ .instrument > .driver[data-pedal-layout="vertical"] .driving-controls .pedal{min-height:48px}
+ .instrument > .driver[data-pedal-layout="vertical"] .ignition-controls{position:absolute;right:16px;top:4px}
+ .instrument > .driver[data-pedal-layout="vertical"] .ignition-controls .start{min-height:34px;font-size:13px}
+ .instrument > .driver[data-pedal-layout="vertical"] .pedal-level,
+ .instrument > .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track{height:48px;min-height:48px}
+ .instrument > .driver[data-pedal-layout="vertical"] .drive-selectors{position:absolute;right:16px;bottom:100%;padding:4px;background:#191b17;border-radius:7px}
+ .instrument > .driver[data-pedal-layout="vertical"] :is(#mSetup,#openF80Computer,.clutch-control){position:absolute;bottom:100%;left:16px}
+}
+@media(max-width:750px){
+ .instrument > .driver[data-pedal-layout="vertical"]{
+   grid-template-columns:minmax(64px,1fr) minmax(120px,1.5fr) minmax(64px,1fr);gap:8px
+ }
+ .instrument > .driver[data-pedal-layout="vertical"] .driver-heading{grid-column:1/-1;grid-row:1}
+ .instrument > .driver[data-pedal-layout="vertical"] .ignition-controls{
+   grid-column:2;grid-row:2;flex-direction:column;position:static
+ }
+ .instrument > .driver[data-pedal-layout="vertical"] .driving-controls{grid-column:2;grid-row:3}
+ .instrument > .driver[data-pedal-layout="vertical"] .pedal-levels{display:contents}
+ .instrument .driver[data-pedal-layout="vertical"] .pedal-level{
+   grid-row:2/4;height:164px;min-height:164px;position:relative
+ }
+ .instrument .driver[data-pedal-layout="vertical"] .pedal-level:first-child{grid-column:3}
+ .instrument .driver[data-pedal-layout="vertical"] .pedal-level:last-child{grid-column:1}
+ .instrument .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track{
+   height:100%;min-height:164px;background:linear-gradient(to top,var(--pedal-fill) 0 var(--volume),#23231f var(--volume) 100%)
+ }
+ .instrument .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track::after{
+   left:0;right:0;top:auto;bottom:var(--volume);height:4px;width:100%
+ }
+ .instrument .driver[data-pedal-layout="vertical"] .pedal-level>div:first-child{
+   inset:8px 0;flex-direction:column-reverse;justify-content:space-between
+ }
+ .instrument .driver .pedal-level label,.instrument .driver .pedal-level output{font-size:12px}
+ .instrument > .driver[data-pedal-layout="vertical"] :is(.drive-selectors,.clutch-control,#mSetup,#openF80Computer){grid-row:auto}
+}
+@media(max-width:750px){
+ .instrument > #driverControls{
+   display:grid;grid-template-columns:minmax(64px,1fr) minmax(112px,1.5fr) minmax(64px,1fr);
+   grid-template-rows:auto auto auto auto;gap:10px;padding:12px;align-items:stretch
+ }
+ .instrument > #driverControls > .driver-heading{grid-area:1/1/2/4;position:static;width:auto;height:auto;clip-path:none}
+ .instrument > #driverControls > .ignition-controls{
+   grid-area:2/2/3/3;position:static;display:flex;flex-direction:column;justify-content:center;min-height:0
+ }
+ .instrument > #driverControls > .driving-controls{
+   grid-area:3/2/4/3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-self:end
+ }
+ .instrument > #driverControls > .driving-controls .shifter{min-width:0;padding:4px;min-height:48px}
+ .instrument > #driverControls > .pedal-levels{display:contents}
+ .instrument > #driverControls .pedal-level{
+   position:relative;grid-row:2/4;height:auto;min-height:210px;min-width:0;isolation:isolate
+ }
+ .instrument > #driverControls .pedal-level:first-child{grid-column:3}
+ .instrument > #driverControls .pedal-level:last-child{grid-column:1}
+ .instrument > #driverControls .pedal-level .pedal-track{
+   position:absolute;inset:0;height:100%;min-height:0;width:100%;
+   background:repeating-linear-gradient(to top,transparent 0 15px,#ffffff14 15px 16px),
+     linear-gradient(to top,var(--pedal-fill) 0 var(--volume),#23231f var(--volume) 100%)
+ }
+ .instrument > #driverControls .pedal-level .pedal-track::after{
+   left:5px;right:5px;top:auto;bottom:var(--volume);width:auto;height:3px
+ }
+ .instrument > #driverControls .pedal-level>div:first-child{
+   position:absolute;inset:8px 2px;display:flex;flex-direction:column-reverse;
+   align-items:center;justify-content:space-between;pointer-events:none
+ }
+ .instrument > #driverControls .pedal-level label,
+ .instrument > #driverControls .pedal-level output{font-size:12px}
+ .instrument > #driverControls > :is(.drive-selectors,.clutch-control,#mSetup,#openF80Computer){
+   grid-area:auto;grid-column:1/-1;position:static
+ }
+}
+@media(min-width:751px){
+ .instrument > .driver[data-pedal-layout="vertical"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .instrument > .driver[data-pedal-layout="vertical"] .ignition-controls{position:static;grid-column:1/-1;grid-row:2;flex-direction:row}
+ .instrument > .driver[data-pedal-layout="vertical"] .driving-controls{grid-row:3}
+ .instrument > .driver[data-pedal-layout="vertical"] .pedal-levels{grid-row:4;direction:rtl}
+ .instrument > .driver[data-pedal-layout="vertical"] .pedal-levels > *{direction:ltr}
+ .instrument{padding-bottom:210px}
+}
+@media(min-width:751px){
+ .instrument{padding-bottom:0;overflow:hidden}
+ .instrument > .driver[data-pedal-layout="vertical"]{
+   position:static;transform:none;width:100%;border-radius:0;box-shadow:none;
+   border:0;border-top:1px solid #45483f;grid-template-rows:auto auto auto auto
+ }
+ .instrument > .driver[data-pedal-layout="vertical"] .drive-selectors,
+ .instrument > .driver[data-pedal-layout="vertical"] :is(#mSetup,#openF80Computer,.clutch-control){
+   position:static;grid-column:1/-1
+ }
+}
+@media(min-width:751px){
+ .top-inner,.shell{width:min(1320px,calc(100% - 40px))}
+ .top{height:52px}
+ .top-monitor{height:38px}
+ .shell{padding:6px 0}
+ .current-vehicle{padding:5px 14px;font-size:15px}
+ .instrument .panel-head{min-height:36px;padding:3px 14px}
+ .instrument .segmented button{min-height:30px}
+ .instrument .gauge-options{padding:4px 14px}
+ .instrument-body{grid-template-columns:minmax(0,1fr) 180px;grid-template-rows:auto}
+ .instrument-body .gauge-side{padding:5px 8px}
+ .instrument-body .telemetry{display:grid;gap:10px;margin:6px 10px;padding:0 0 0 10px;border-left:1px solid #34362f}
+ .instrument-body .telemetry .metric:last-child{display:grid;justify-content:stretch;gap:6px}
+ .instrument-body .drive-selectors{display:grid;gap:5px}
+ .instrument-body .gauge[data-theme]{max-width:1050px}
+ .instrument-body .gauge[data-theme="g80"]{max-width:min(1050px,calc(34dvh * 680 / 262))}
+ .instrument-body .gauge[data-theme="f80"]{max-width:min(1050px,calc(34dvh * 680 / 310))}
+ .instrument-body .gauge[data-theme="f10"]{max-width:min(1050px,calc(34dvh * 1200 / 480))}
+ .instrument-body .gauge[data-theme="f90"]{max-width:min(1050px,calc(34dvh * 600 / 242))}
+ .instrument-body .gauge[data-theme="e60"]{max-width:min(1050px,calc(34dvh * 680 / 280))}
+ .instrument > .driver[data-pedal-layout="vertical"]{
+   position:static;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto auto;
+   gap:6px 12px;padding:8px 14px
+ }
+ .instrument > .driver[data-pedal-layout="vertical"] .driver-heading{grid-area:1/1/2/2;justify-content:flex-start}
+ .instrument > .driver[data-pedal-layout="vertical"] .ignition-controls{grid-area:1/2/2/3;position:static;flex-direction:row}
+ .instrument > .driver[data-pedal-layout="vertical"] .ignition-controls .start{min-height:36px}
+ .instrument > .driver[data-pedal-layout="vertical"] .driving-controls{grid-area:2/1/3/3;gap:8px}
+ .instrument > .driver[data-pedal-layout="vertical"] .pedal-levels{grid-area:3/1/4/3;gap:8px}
+ .instrument > .driver[data-pedal-layout="vertical"] .driving-controls .pedal{min-height:42px}
+ .instrument > .driver[data-pedal-layout="vertical"] .pedal-level,
+ .instrument > .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track{height:42px;min-height:42px}
+ .instrument{padding-bottom:0}
+}
+
 </style>
 </head>
 <body>
@@ -1154,6 +1432,9 @@ class MotorSynth {
     this.intakeEvent = 0;
     this.untilIntake = induction[0].phase;
     this.cutFraction = 0;
+    this.shiftCutEnvelope = 0;
+    this.shiftCutAttack = 1 - Math.exp(-1 / (this.rate * .004));
+    this.shiftCutRelease = 1 - Math.exp(-1 / (this.rate * .012));
     this.cyclesPerRpm = 360 / (cycleDegrees * 60 * this.rate);
 
     this.event = 0;
@@ -1171,6 +1452,10 @@ class MotorSynth {
     this.freewheelSpeed = 0;
     this.shutdownRemaining = 0;
     this.exhaustValve = config.valveType ? 0 : 1;
+    // The actuator travels at a finite rate. The two outlets retain their own
+    // acoustic history as the flow split changes.
+    this.valveOpenRate = 1 - Math.exp(-1 / (this.rate * (config.valveOpenTime ?? (config.valveType === 1 ? .19 : .13))));
+    this.valveCloseRate = 1 - Math.exp(-1 / (this.rate * (config.valveCloseTime ?? (config.valveType === 1 ? .27 : .20))));
     this.exhaustGain = 1;
     this.throttle = 0;
     this.manifold = 0;
@@ -1239,11 +1524,17 @@ class MotorSynth {
     this.rockDecay = Math.exp(-5 / (this.rockDuration * this.rate));
     this.motorSpeed = 0;
     this.headerDelay = config.banks.map((_, i) => (config.headers?.[i] ?? 420) * this.rate / 520000);
-    for (const bank of this.banks) {
-      bank.chamber = this.acousticMode(config.body, config.decay);
-      bank.collector = this.acousticMode(config.rasp, config.decay * 2.4);
+    for (const [side, bank] of this.banks.entries()) {
+      const bodyScale = config.bankResonance ? (side ? 1.035 : .975) : 1;
+      const raspScale = config.bankResonance ? (side ? .96 : 1.025) : 1;
+      bank.chamber = this.acousticMode(config.body * bodyScale, config.decay);
+      bank.collector = this.acousticMode(config.rasp * raspScale, config.decay * 2.4);
       bank.shell = this.acousticMode(Math.min(4000, 820 + 56000 / (config.pipeDiameter ?? 65)), 580);
+      bank.turbineLow = bank.turbineMid = bank.turbinePrevious = 0;
       bank.radiation = 0;
+      bank.canMode = this.acousticMode(Math.max(84, Math.min(190, config.body * bodyScale * .88)), 112);
+      bank.canPressure = bank.canOpf = bank.openBody = bank.canDamping = bank.canLining = 0;
+      this.mufflerLow[side] = this.mufflerMid[side] = 0;
       bank.events = new Float32Array(this.memoryLength);
       bank.burstRadiation = new Float32Array(this.memoryLength);
       bank.delay.fill(0);
@@ -1267,7 +1558,7 @@ class MotorSynth {
     this.inEq=[config.intakeBass,config.intakeMid,config.intakeTreble].map(x=>10**((x??0)/20));
     this.outAlpha=1-this.decay(config.mufflerHz??8400);
     this.openOutletAlpha = 1 - this.decay(config.openOutletHz ?? 6200);
-    this.closedMufflerAlpha = config.closedMufflerHz ? 1 - this.decay(config.closedMufflerHz) : 0;
+    this.closedMufflerAlpha = 1 - this.decay(config.closedMufflerHz || 1450);
     this.opfAlpha = 1 - this.decay(config.opfHz ?? 1450);
     this.intakeLP=this.intakeLow=this.intakeHigh=this.frontWet=0;
     this.spool=this.gate=this.blow=this.alsTimer=this.bovAge=0;
@@ -1544,7 +1835,8 @@ class MotorSynth {
       this.delayScale += (delayScale - this.delayScale) * this.delayFollow;
       this.load += (targets.load - this.load) * this.loadSmoothing;
       this.exhaustGain += ((targets.exhaustGain ?? 1) - this.exhaustGain) * this.powerSmoothing;
-      this.exhaustValve += (valveTarget - this.exhaustValve) * this.powerSmoothing * .34;
+      this.exhaustValve += (valveTarget - this.exhaustValve) *
+        (valveTarget > this.exhaustValve ? this.valveOpenRate : this.valveCloseRate);
       this.power += ((targets.on || shuttingDown ? 1 : 0) - this.power) * this.powerSmoothing;
       this.ignition += ((shuttingDown ? 0 : firing) - this.ignition) * this.motorSmoothing;
       this.coldIdleMix += (coldIdleMix - this.coldIdleMix) * this.powerSmoothing;
@@ -1587,6 +1879,9 @@ class MotorSynth {
         const variation = 1 + this.cylinderDrift[index] * (config.cycleVariation ?? .14);
         this.intakePulse += (.09 + .60 * charge + .32 * load + .48 * tip) * variation * this.ignition;
       }
+      const cutTarget = targets.shiftCut ?? 0;
+      this.shiftCutEnvelope += (cutTarget - this.shiftCutEnvelope) *
+        (cutTarget > this.shiftCutEnvelope ? this.shiftCutAttack : this.shiftCutRelease);
       while (this.untilEvent <= 0) {
         const event = this.event;
         const offset = increment > 0 ? Math.min(1, -this.untilEvent / increment) : 0;
@@ -1595,7 +1890,7 @@ class MotorSynth {
         // Shed individual firing events instead of ducking the entire mix.
         // Air, valve train, flywheel and pressure already in the pipes persist.
         const trim = config.softCut ? Math.max(0, (rpmNormal - .94) / .06) * .85 : 0;
-        this.cutFraction += targets.limiter ? .90 : Math.max(trim, targets.shiftCut ?? 0, targets.launchCut ?? 0);
+        this.cutFraction += targets.limiter ? .90 : Math.max(trim, this.shiftCutEnvelope, targets.launchCut ?? 0);
         const cut = this.cutFraction >= 1;
         if (cut) this.cutFraction -= 1;
         const variation = (config.cycleVariation ?? .14) + this.coldIdleMix * (starter?.coldIdleRoughness ?? .15);
@@ -1632,7 +1927,9 @@ class MotorSynth {
         const pumping = this.starterMotion > 0 && !shuttingDown
           ? .046 * starter.compression * this.starterMotion * (1 - this.ignition) * this.cylinderLoad : 0;
         const transit = this.headerDelay[event] * Math.sqrt(this.delayScale);
-        const backPressure = 1 - .18 * Math.tanh(bank.returnPressure * 3);
+        const returnDrive = Math.max(-3, Math.min(3, bank.returnPressure * 3));
+        const returnSquared = returnDrive * returnDrive;
+        const backPressure = 1 - .18 * returnDrive * (27 + returnSquared) / (27 + 9 * returnSquared);
         const port=(pulse+compression+pumping+.24*this.blow*config.weights[event])*backPressure;
         // Late combustion uses the firing cylinder's runner and existing pipe response.
         const shiftBurn = this.shiftBurn;
@@ -1700,6 +1997,12 @@ class MotorSynth {
           const expansion = this.rate * (.00011 + .00038 * this.random());
           this.deposit(bank.events, transit - offset, pressure * .73);
           this.deposit(bank.events, transit + expansion - offset, pressure * .27);
+        } else if (config.twinTurbineModel) {
+          // Spread blowdown over the exhaust valve opening in crank degrees.
+          const opening = this.rate * 12 / Math.max(rpm, 700);
+          this.deposit(bank.events, transit - offset, port * .24);
+          this.deposit(bank.events, transit + opening * .34 - offset, port * .48);
+          this.deposit(bank.events, transit + opening - offset, port * .28);
         } else if (config.rotary) {
           // One exhaust event per eccentric-shaft revolution per rotor.
           // The rotor uncovers the port progressively over a wider angle.
@@ -1794,7 +2097,16 @@ class MotorSynth {
           texture * config.edge * (1.5 + 1.9 * sharpness + .9 * tip);
         this.exhaustPressure[side] += (wave - this.exhaustPressure[side]) * this.pressureAlpha;
         wave = wave * (1 - .12 * charge) + this.exhaustPressure[side] * (.10 + .12 * charge);
-        if (config.aspiration === "turbo") {
+        if (config.twinTurbineModel) {
+          // Each turbine smooths the pressure front and retains a small residual
+          // of the incoming pulse. Flow changes with manifold charge.
+          const response = this.turbineAlpha * (.67 + .30 * Math.min(1, charge));
+          bank.turbineLow += (wave - bank.turbineLow) * response;
+          bank.turbineMid += (bank.turbineLow - bank.turbineMid) * response;
+          const impulse = bank.turbineLow - bank.turbinePrevious;
+          bank.turbinePrevious = bank.turbineLow;
+          wave = .18 * wave + .82 * bank.turbineMid + .24 * impulse;
+        } else if (config.aspiration === "turbo") {
           bank.filtered += (wave - bank.filtered) * this.turbineAlpha;
           wave += (bank.filtered - wave) * (config.turbineLoss ?? .52) * (.60 + .25 * load + .12 * Math.min(1, boostBar));
         }
@@ -1829,6 +2141,14 @@ class MotorSynth {
         bank.radiation += (transmitted - bank.radiation) * this.outletAlpha;
         const edge = transmitted - bank.radiation;
         const balance = 1 + (side === 0 ? -bankBalance : bankBalance);
+        if (config.valveType) {
+          // Expansion chamber fed by port pressure before the open collector.
+          // The longer return cancels part of the leading edge in the can.
+          const feed = transmitted + .31 * late - .19 * bank.returnPressure;
+          const cavity = this.excite(bank.canMode, feed);
+          bank.canPressure = balance * (feed * (1.65 + .32 * charge) +
+            cavity * (config.bodyMix ?? 1) * 2.1 + edge * .16);
+        }
         if (config.formula) {
           // An open collector radiates the pressure front. Its cavity adds a
           // smaller, damped response, mixed with the outgoing wave.
@@ -1908,7 +2228,7 @@ class MotorSynth {
       const runner = this.excite(this.runner, suction);
       const rawIn=intakeGain*(airbox*(config.itb?1.14:.61)+runner*.53*this.runnerGain+
         this.air*(.008+charge*.072+tip*.12)+this.spool*(
-        config.turbo*(Math.sin(2*Math.PI*this.turboPhase)*(supercharged?.054:.013)+
+        config.turbo*(Math.sin(2*Math.PI*this.turboPhase)*(supercharged?.054:(config.valveType ? .0045 : .013))+
         (this.flowNoise-this.air)*boostTexture*.15)+(config.inductionRush??0)*charge*(this.flowNoise+.12*hiss)*.14))
         +releaseAir;
       this.intakeLP+=(rawIn-this.intakeLP)*this.intakeAlpha;
@@ -1936,7 +2256,8 @@ class MotorSynth {
           Math.exp(-130*t)*(.14*Math.sin(6.283185*224*t)+.19*this.flowNoise));
         this.smgLevel*=this.smgDecay;
       }
-      const outsideFront = bite*.65+intake * .24 +
+      const frontDetail = config.valveType ? .58 + .42 * this.exhaustValve : 1;
+      const outsideFront = bite*.65+intake * (.24 * frontDetail) +
         mechanical * .27 + gearbox * .16;
       const insideFront = bite + this.intakeCabin * cabinIntakeGain *
         (.52 + .38 * Math.min(1, charge) + .25 * this.raceWet) +
@@ -1962,27 +2283,45 @@ class MotorSynth {
         }
         let exhaust = exhaustPulse;
         if (config.valveType) {
+          // Parallel flow paths share the incoming pressure. Effective bypass
+          // area grows nonlinearly with blade travel; the silencer remains open.
           const opening = this.exhaustValve;
-          this.mufflerLow[side] += (exhaustPulse - this.mufflerLow[side]) * this.mufflerLowAlpha;
-          this.mufflerMid[side] += (exhaustPulse - this.mufflerMid[side]) * this.mufflerMidAlpha;
-          let muffled = this.mufflerLow[side] * .61 + this.mufflerMid[side] * .30 + exhaustPulse * .105;
-          if (this.closedMufflerAlpha) {
-            bank.closedOutlet += (muffled - bank.closedOutlet) * this.closedMufflerAlpha;
-            muffled = bank.closedOutlet;
+          const area = opening * opening * (3 - 2 * opening);
+          const bypassConductance = .008 + 1.85 * area;
+          const silencerConductance = config.valveType === 1 ? .38 : .31;
+          const bypassShare = bypassConductance / (bypassConductance + silencerConductance);
+          const silencerShare = 1 - bypassShare;
+          let can = (.585 + width) * (bank.canPressure + 6 * nearBurst) +
+            (.585 - width) * (other.canPressure + 6 * farBurst);
+          if (opf > 0) {
+            bank.canOpf += (can - bank.canOpf) * this.opfAlpha;
+            can += (.72 * bank.canOpf - .92 * can) * opf;
           }
-          let openPipe = exhaustPulse + .12 * (exhaustPulse - this.mufflerMid[side]);
-          if (config.independentOutlets || config.valveType === 2) {
-            // Both acoustic paths remain warm as the bypass valve moves.
-            bank.openOutlet += (openPipe - bank.openOutlet) * this.openOutletAlpha;
-            openPipe = bank.openOutlet;
-          }
-          exhaust = muffled * (config.valveClosed ?? .57) * (1 - opening) +
-            openPipe * (config.valveOpen ?? 1) * opening;
-        }
-        if (config.highRpmSoftening) {
+          const muffledFeed = can * silencerShare;
+          this.mufflerLow[side] += (muffledFeed - this.mufflerLow[side]) * this.mufflerLowAlpha;
+          this.mufflerMid[side] += (muffledFeed - this.mufflerMid[side]) * this.mufflerMidAlpha;
+          const packed = .48 * this.mufflerLow[side] + .64 * this.mufflerMid[side] + .055 * muffledFeed;
+          bank.closedOutlet += (packed - bank.closedOutlet) * this.closedMufflerAlpha;
+          // The closed route passes through two additional absorption stages.
+          const damping = 1 - this.decay(config.closedMufflerHz ? config.closedMufflerHz * .55 : 760);
+          bank.canDamping += (bank.closedOutlet - bank.canDamping) * damping;
+          bank.canLining += (bank.canDamping - bank.canLining) * damping;
+
+          const bypassFeed = exhaustPulse * bypassShare;
+          bank.openBody += (bypassFeed - bank.openBody) * this.mufflerMidAlpha;
+          const attack = bypassFeed - bank.openBody;
+          const high = Math.max(0, Math.min(1, (rpm / config.redline - .48) / .52));
+          const soften = .30 * (config.highRpmSoftening ?? 0) * high * high * (3 - 2 * high);
+          // Turbulence follows the pressure front and dies out on lift.
+          const rush = (this.flowNoise - this.air) * Math.abs(exhaustPulse) *
+            (.06 + .38 * load) * (config.exhaustFlow ?? .32) * bypassShare;
+          const direct = bank.openBody + (attack * (1.42 + .22 * charge) + rush) * (1 - soften);
+          bank.openOutlet += (direct - bank.openOutlet) * this.openOutletAlpha;
+          exhaust = bank.canLining * (config.valveClosed ?? .57) +
+            bank.openOutlet * (config.valveOpen ?? 1);
+        } else if (config.highRpmSoftening) {
           const t = Math.max(0, Math.min(1, (rpm / config.redline - .48) / .52));
-          const amount = config.highRpmSoftening * t * t * (3 - 2 * t);
-          exhaust += (this.mufflerLow[side] * .65 + this.mufflerMid[side] * .35 - exhaust) * amount;
+          exhaust *= 1 - config.highRpmSoftening * t * t * (3 - 2 * t);
         }
         const coldExhaust = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
         bank.outlet+=(exhaust-bank.outlet)*this.outAlpha;
@@ -2076,13 +2415,21 @@ class EngineAudio {
     if (!this.context || this.context.state === "closed") {
       const Context = window.AudioContext || window.webkitAudioContext;
       if (!Context) throw new Error("Web Audio is unavailable.");
-      const context = new Context({latencyHint: "interactive"});
+      let context;
+      try {
+        context = new Context({latencyHint: "playback"});
+      } catch {
+        context = new Context();
+      }
       this.context = context;
       this.ready = this.connect(context);
     }
     // Resume while the click or key activation is still available.
     const resume = this.context.resume();
     await Promise.all([this.ready, resume]);
+    if (this.context.state !== "running") {
+      await this.context.resume();
+    }
     if (this.context.state !== "running") throw new Error("Audio playback could not start.");
   }
 
@@ -2110,7 +2457,7 @@ class EngineAudio {
     if (!this.node) {
       const MotorSynth = new Function(audioDSP + "return MotorSynth;")();
       const motor = new MotorSynth(context.sampleRate);
-      this.node = context.createScriptProcessor(1024, 0, 2);
+      this.node = context.createScriptProcessor(4096, 0, 2);
       this.node.onaudioprocess = ({outputBuffer}) => {
         motor.render(outputBuffer.getChannelData(0), outputBuffer.getChannelData(1));
         this.limiterGain = motor.outputGain;
@@ -2901,6 +3248,27 @@ const stockEngines = [
       mufflerHz:6500,closedMufflerHz:1670,turbo:1.09,spoolBase:655,spoolSlope:1330,inductionRush:.59,
       blowoff:.42,intake:.86,cabinFilter:910,cabinExhaustGain:.51,eqBass:1.75,eqMid:.45,eqTreble:-1.85}
   }),
+  // R35 GT-R VR38DETT. Torque response and acoustic parameters are estimates.
+  stockEngine({
+    id:"r35-gtr-vr38",name:"R35 GT-R · VR38DETT",layout:"v",aspiration:"turbo",artwork:null,
+    cylinders:6,cycle:4,bore:95.5,stroke:88.4,compression:9,idle:850,redline:7100,
+    boostPressure:1.2,boostRpm:3300,boostRise:.23,response:6.8,
+    gears:[4.056,2.301,1.595,1.248,1.001,.796],final:3.7,
+    torque:[[850,185],[1500,310],[2200,465],[2800,580],[3300,633],[5300,633],[6000,600],[6800,592],[7100,540]]
+      .map(([rpm,t])=>[rpm,Number((t/(1+.72*boostAt({idle:850,boostRpm:3300,boostPressure:1.2,aspiration:"turbo"},rpm))).toFixed(3))]),
+    vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.DCT,dctVariant:5,gearboxMode:1,
+      mass:1740,wheelbase:2.78,wheel:2.12,dragArea:.74,grip:11.3,rolling:.15,braking:12,
+      frontWeight:.54,cgHeight:.50,driveLayout:2,frontDrive:.30,engineInertia:.31,
+      launchRpm:3100,clutchTorque:920,shiftCut:.145,thermostatTemp:96,oilStat:108,egtFull:940},
+    audio:{order:[1,2,3,4,5,6],banks:[0,1,0,1,0,1],weights:[1,.98,.97,1,.99,.97],
+      headers:[350,385,420,365,435,400],crossPipe:0,pipes:[.0045,.0047],pipeDiameter:70,
+      twinTurbineModel:1,bankResonance:1,body:112,bodyMix:1.55,rasp:465,raspMix:.52,edge:.15,pulseLength:1.04,decay:72,
+      turbineLoss:.51,turbo:.94,spoolBase:510,spoolSlope:1050,spoolGrain:.08,inductionRush:.38,
+      mufflerHz:3400,closedMufflerHz:1150,independentOutlets:1,valveType:2,valveDefault:1,
+      valveClosed:.62,valveOpen:1.19,blowoff:.38,intake:.83,cabinFilter:1150,cabinExhaustGain:.68,
+      eqBass:2,eqTreble:-2.2},
+    burble:{style:3,threshold:.53,shiftThreshold:.68,force:.66,count:2,chance:.55,shiftChance:.8}
+  }),
   stockEngine({
     id:"9912-gt2rs",name:"991.2 GT2 RS · 3.8 Turbo",layout:"flat",aspiration:"turbo",boostPressure:1.4,boostRpm:3000,boostRise:.20,artwork:null,
     idle:850,redline:7200,bore:102,stroke:77.5,compression:9.5,response:7.5,
@@ -3518,12 +3886,16 @@ function shiftHandoff(vehicle, family, transition, targetGear, program = 3) {
 
   if (vehicle.gearboxType === Gearbox.SMG) {
     const up = targetGear > transition.from;
-    const unload = smoothStep01(phase / .16);
-    const bite = up ? .54 - .028 * (program - 3) : .80;
-    const pressure = smoothStep01((phase - bite) / ((1 - bite) * (1.12 - .115 * program)));
+    const unload = smoothStep01(phase / (.23 - .012 * program));
+    const bite = up ? .57 - .021 * (program - 3) : .68;
+    const pressure = smoothStep01((phase - bite) / (.96 - bite));
+    const torqueReturn = smoothStep01((phase - (bite - .045)) / (1 - bite + .045));
+    // The single clutch opens for selection. The throttle plate need not
+    // close with the ignition cut; torque returns as the plates take load.
+    const cut = up ? smoothStep01(phase / .15) * (1 - torqueReturn) : 0;
     return {old: 1 - unload, next: pressure,
-      throttle: 1 - unload + smoothStep01((phase - bite) / (.92 - bite)),
-      cut: up ? smoothStep01(phase / .07) * (1 - smoothStep01((pressure-.35)/.65)) : 0};
+      throttle: up ? 1 - .46 * smoothStep01(phase / .18) * (1 - torqueReturn)
+        : 1 - unload + pressure, cut};
   }
 
   // Unload the old ratio before the blip so both clutches do not fight the crank.
@@ -3999,6 +4371,8 @@ let engine = engines[0];
 let activeDriveLayout = engine.vehicle.driveLayout;
 let aftermarketValveOpen = Boolean(engine.audio.valveDefault);
 let factoryValveOpen = false;
+let factoryValveRequest = false;
+let factoryValveRequestSince = 0;
 let pendingDriveLayout = null;
 let shiftMode = engine.vehicle.gearboxMode;
 let drivingProfile = drivingProfiles.comfort;
@@ -4416,6 +4790,8 @@ function selectEngine(index) {
   residualFuel = exhaustHeat = 0;
   aftermarketValveOpen = Boolean(engine.audio.valveDefault);
   factoryValveOpen = false;
+  factoryValveRequest = false;
+  factoryValveRequestSince = 0;
   shiftMode = engine.vehicle.gearboxMode;
   launchEnabled = false;
   launchHold = false;
@@ -4468,8 +4844,16 @@ function postEngineState(state) {
     const rpmGate = clamp(settings.valveRpm - modeBias, .15, .98);
     const loadGate = clamp(settings.valveLoad - modeBias, .10, 1);
     const tolerance = factoryValveOpen ? .06 : 0;
-    factoryValveOpen = Boolean(state.on && !state.crank &&
+    const requested = Boolean(state.on && !state.crank &&
       (state.rpm / profile.redline >= rpmGate - tolerance || state.load >= loadGate - tolerance));
+    const now = performance.now();
+    if (requested !== factoryValveRequest) {
+      factoryValveRequest = requested;
+      factoryValveRequestSince = now;
+    }
+    // Prevent rapid cycling near the threshold. Engine shutdown closes the valve.
+    if (!state.on || state.crank) factoryValveOpen = false;
+    else if (now - factoryValveRequestSince >= (requested ? 140 : 360)) factoryValveOpen = requested;
     const policy = tune.valvePolicy ?? 0;
     if (policy) factoryValveOpen = policy === 2;
     valve = Number(factoryValveOpen);
@@ -4862,7 +5246,9 @@ function chooseGear(nextGear) {
     const lightLoad = automatic && previousGear && gear && shiftMode === 1 ? (1 - pedal) ** 2 : 0;
     const program = smgProgram();
     const stepRpm = previousGear && gear ? Math.abs(roadRpm(previousGear) - roadRpm(gear)) : 0;
-    const stroke = program ? 1.51 - .205 * program + .27 * (1 - pedal) : 1;
+    // Give the SMG actuator a little more time at every setting while
+    // retaining the distinct D/S program spacing.
+    const stroke = program ? (1.51 - .205 * program + .27 * (1 - pedal)) * 1.17 : 1;
     const transferTime = cut * stroke * (1 + vehicle.shiftLoadBias * lightLoad);
     const skipDelay = previousGear && gear && skip > 1 ?
       Math.min(.15, (skip - 1) * (family === Gearbox.AT ? .035 : .055)) : 0;
@@ -4970,7 +5356,10 @@ function holdPedalLevel(id, activateEngine) {
 
   function trackPointer(event) {
     const bounds = track.getBoundingClientRect();
-    const fraction = clamp((bounds.bottom - event.clientY) / bounds.height, 0, 1);
+    const vertical = window.matchMedia("(max-width: 750px)").matches;
+    const fraction = clamp(vertical
+      ? (bounds.bottom - event.clientY) / bounds.height
+      : (event.clientX - bounds.left) / bounds.width, 0, 1);
     slider.value = String(Math.round(fraction * 100));
     readPedalLevel(id);
     if (pedalLevels[id] > 0 && !applied) {
@@ -5273,8 +5662,20 @@ const rpmText = $("rpm");
 let lastScopeDraw = 0;
 let monitorChoice = null;
 
+// Layout measurements are updated on resize, outside the animation loop.
+const canvasDimensions = new WeakMap();
+const canvasObserver = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
+  for (const entry of entries) {
+    canvasDimensions.set(entry.target, {width: entry.contentRect.width, height: entry.contentRect.height});
+  }
+}) : null;
 function canvasSize(canvas) {
-  const bounds = canvas.getBoundingClientRect();
+  let bounds = canvasDimensions.get(canvas);
+  if (!bounds) {
+    bounds = canvas.getBoundingClientRect();
+    canvasDimensions.set(canvas, {width: bounds.width, height: bounds.height});
+    canvasObserver?.observe(canvas);
+  }
   const pixelRatio = canvas===tach && canvas.parentElement.dataset.theme==="f80" ? Math.min(3,Math.max(2,window.devicePixelRatio||1)) : Math.min(window.devicePixelRatio || 1, 2);
   const width = Math.round(bounds.width * pixelRatio);
   const height = Math.round(bounds.height * pixelRatio);
@@ -5284,6 +5685,10 @@ function canvasSize(canvas) {
   }
   return width > 0 && height > 0;
 }
+window.addEventListener("resize", () => {
+  canvasDimensions.delete(tach);
+  canvasDimensions.delete(scope);
+});
 
 function gaugeMaximum() {
   return Math.ceil((engine.redline * 1.025) / 1000) * 1000;
@@ -6546,14 +6951,15 @@ function step(time, dt, renderFrame = true) {
   if (motion.bovShot) audio.post?.({kind:"blowoff",amount:motion.bovShot});
   if (coastAudio && motion.speed <= .28) finishCoastingAudio();
   if (!renderFrame) return;
-  if ((running || coastAudio) && !startupPreview && audio.post && time - lastAudioUpdate >= 7) {
+  if ((running || coastAudio) && !startupPreview && audio.post && time - lastAudioUpdate >= 16) {
     const interval = (time - lastAudioUpdate) / 1000;
     lastAudioUpdate = time;
     const formula = engine.vehicle.gearboxType === Gearbox.F1;
-    const firing = (startingFrame?.ignition ?? 1) * (formula ? 1 : 1 - motion.shiftCut) *
+    const eventCut = engine.vehicle.gearboxType === Gearbox.SMG;
+    const firing = (startingFrame?.ignition ?? 1) * (formula || eventCut ? 1 : 1 - motion.shiftCut) *
       (1 - .5 * motion.tractionCut);
     postEngineState({rpm: motion.rpm, boost, load: motion.load, throttle: motion.throttleBody, on: running, limiter: motion.limiter,
-      shiftCut: formula ? motion.shiftCut : 0,
+      shiftCut: formula || eventCut ? motion.shiftCut : 0,
       launchCut: launchHold ? (engine.audio.launchCut ?? 0) * clamp(
         (motion.rpm / (drivingProfile.launchRpm ?? engine.vehicle.launchRpm) - .95) / .045, 0, 1) : 0,
       charge: motion.airCharge, overrun: motion.overrun, gate:motion.gate,als:motion.als,interval,
@@ -6564,15 +6970,64 @@ function step(time, dt, renderFrame = true) {
       gearLoad: gear ? motion.clutch * (.11 + .72 * clamp(Math.abs(motion.clutchTorque) / engine.vehicle.clutchTorque, 0, 1)) *
         (gearboxFamily(engine.vehicle.gearboxType) === Gearbox.SEQ ? engine.vehicle.seqWhine : 1) : 0});
   }
-  if (time - lastUiUpdate > 29) {
+  if (document.hidden) return;
+  if (time - lastUiUpdate > 80) {
     lastUiUpdate = time;
     paintUi();
   }
-  drawGauge();
-  drawScope(time);
+  // Limit redundant canvas work during high refresh rate displays.
+  if (time - lastCanvasPaint >= 15) {
+    lastCanvasPaint = time;
+    drawGauge();
+    drawScope(time);
+  }
 }
 
+// Keep the display awake while this page is visible. Browsers release the
+// lock on backgrounding; request it again on return.
+let screenLock = null;
+let lockPending = false;
+async function keepScreenAwake() {
+  if (!navigator.wakeLock || document.hidden || screenLock || lockPending) return;
+  lockPending = true;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    screenLock = lock;
+    lock.addEventListener("release", () => {
+      if (screenLock === lock) screenLock = null;
+    }, {once:true});
+    if (document.hidden) await lock.release();
+  } catch {
+    // Permission and power policy can prevent a screen lock.
+  } finally {
+    lockPending = false;
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    void keepScreenAwake();
+    if (running && audio.context?.state === "suspended") {
+      void audio.context.resume().catch(() => {});
+    }
+  }
+});
+window.addEventListener("pageshow", () => void keepScreenAwake());
+document.addEventListener("pointerdown", () => void keepScreenAwake(), {passive:true});
+void keepScreenAwake();
+
+// rAF stops in background tabs. Continue the simulation and audio updates
+// while the browser permits background timers and Web Audio execution.
+let lastCanvasPaint = -Infinity;
 let previousTime = performance.now();
+setInterval(() => {
+  if (!document.hidden) return;
+  const time = performance.now();
+  const dt = clamp((time - previousTime) / 1000, 0, .25);
+  previousTime = time;
+  if (!running && !coastAudio) return;
+  const slices = Math.max(1, Math.ceil(dt * 120));
+  for (let i = 0; i < slices; i++) step(time, dt / slices, i === slices - 1);
+}, 100);
 function animate(time) {
   const elapsed = (time - previousTime) / 1000;
   const dt = clamp(elapsed, 0, .10);
