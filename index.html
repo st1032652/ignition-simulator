@@ -4487,6 +4487,23 @@ window.addEventListener("blur",saveDistance);
 document.addEventListener("visibilitychange",()=>{ if(document.hidden) saveDistance(); });
 setInterval(saveDistance,1000);
 
+// Short labels for the stock garage. Keep custom names as entered.
+const stockCarLabels = {
+  "g80-m3-xdrive": "G80 M3",
+  "f90-m5-s63": "F90 M5",
+  "f10-m5-s63tu": "F10 M5",
+  "f80-m3-competition": "F80 M3 Competition",
+  "e60-m5-s85": "E60 M5",
+  "f80-550-6mt": "F80 M3 550 PS",
+  "g20-m340i-valvetronic": "G20 M340i",
+  "r35-gtr-vr38": "R35 GT-R",
+  "9912-gt2rs": "991.2 GT2 RS",
+  "9912-gt3rs-valvetronic": "991.2 GT3 RS"
+};
+function carLabel(car) {
+  return car.artwork !== undefined ? (stockCarLabels[car.id] ?? car.name) : car.name;
+}
+
 function renderEngineList() {
   const customList = $("engineList");
   const originalList = $("stockEngineList");
@@ -4510,7 +4527,7 @@ function renderEngineList() {
     choice.dataset.engine = cfg.id;
     choice.setAttribute("aria-pressed", String(cfg === engine));
     choice.innerHTML = `<span class="engine-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${layouts[cfg.layout].icon}</svg></span><span class="option-copy"><span class="option-name"></span><span class="option-type"></span></span><span class="option-limit">${commas.format(cfg.redline)} RPM</span>`;
-    choice.querySelector(".option-name").textContent = cfg.name;
+    choice.querySelector(".option-name").textContent = carLabel(cfg);
     choice.querySelector(".option-type").textContent = (cfg.artwork === undefined ? "自訂 · " : "") + engineCaption(cfg) + " · " + (savedMetres(cfg.id)/1000).toFixed(1) + " km";
     choice.addEventListener("click", () => selectEngine(index));
     (cfg.artwork === undefined ? customList : originalList).append(choice);
@@ -4754,8 +4771,8 @@ function updateEnginePanel() {
     choice.setAttribute("aria-pressed", String(choice.dataset.engine === engine.id));
   }
   $("startCondition").options[0].text = engine.vehicle.gearboxType === Gearbox.F1 ? "外接預熱 · 工作溫度" : "依目前溫度";
-  $("dashName").textContent = engine.name;
-  $("heroName").textContent = engine.name;
+  $("dashName").textContent = carLabel(engine);
+  $("heroName").textContent = carLabel(engine);
   $("heroType").textContent = `${(displacement(engine) / 1000).toFixed(2)} L · ${engineCaption(engine)} · ${aspirations[engine.aspiration]}`;
   $("vehicleMassLabel").textContent = commas.format(engine.vehicle.mass) + " kg";
   $("vehicleRatioLabel").textContent = formatPowerToWeight(estimatePerformance(engine).power, engine.vehicle.mass);
@@ -5670,6 +5687,10 @@ const canvasObserver = typeof ResizeObserver === "function" ? new ResizeObserver
     canvasDimensions.set(entry.target, {width: entry.contentRect.width, height: entry.contentRect.height});
   }
 }) : null;
+function gaugePixelRatio(width, height, deviceRatio) {
+  const area = Math.max(1, width * height);
+  return Math.min(3, Math.max(2, deviceRatio), Math.sqrt(3600000 / area));
+}
 function canvasSize(canvas) {
   let bounds = canvasDimensions.get(canvas);
   if (!bounds) {
@@ -5677,12 +5698,19 @@ function canvasSize(canvas) {
     canvasDimensions.set(canvas, {width: bounds.width, height: bounds.height});
     canvasObserver?.observe(canvas);
   }
-  const pixelRatio = canvas===tach && canvas.parentElement.dataset.theme==="f80" ? Math.min(3,Math.max(2,window.devicePixelRatio||1)) : Math.min(window.devicePixelRatio || 1, 2);
+  // Draw every instrument at a higher backing resolution, including on
+  // standard-DPI displays. Bound pixel count to keep live redraws responsive.
+  const pixelRatio = canvas === tach
+    ? gaugePixelRatio(bounds.width, bounds.height, window.devicePixelRatio || 1)
+    : Math.min(window.devicePixelRatio || 1, 2);
   const width = Math.round(bounds.width * pixelRatio);
   const height = Math.round(bounds.height * pixelRatio);
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
     canvas.height = height;
+    const context = canvas === tach ? tachCtx : scopeCtx;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
   }
   return width > 0 && height > 0;
 }
