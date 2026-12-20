@@ -3801,6 +3801,11 @@ function newDriverIntent() {
   return {load:0, braking:0, pace:0, score:0, cornerExit:0, previousThrottle:0, previousBrake:0};
 }
 
+function isBMWManualSportBox(vehicle) {
+  return vehicle.gearboxType===Gearbox.MDCT || vehicle.gearboxType===Gearbox.SMG ||
+    (vehicle.gearboxType===Gearbox.DCT && vehicle.computerStyle===1);
+}
+
 function updateDriverIntent(state, throttle, brake, speed, dt) {
   const approach=(value,target,rise,fall)=>value+(target-value)*(1-Math.exp(-dt*(target>value?rise:fall)));
   const pedalRise=Math.max(0,throttle-state.previousThrottle)/Math.max(dt,.001);
@@ -3828,6 +3833,18 @@ function adaptiveShiftProfile(profile, intent, sportShift) {
     shiftBias:profile.shiftBias+scale*.065*strength,
     downBias:profile.downBias+scale*(.075*strength+.025*hold),
     kickdown:profile.kickdown*(1-.12*scale*strength)};
+}
+
+// Brake-triggered downshifts in BMW S mode. Keep the lower gear ready
+// before throttle is reapplied, while respecting the engine's speed limit.
+function sportBrakeDownshift(engine, gear, speed, brake, intent) {
+  if (gear <= 1 || speed < .7 || brake < .14) return 0;
+  const {redline,idle}=engine;
+  const current=rpmForSpeed(engine,gear,speed);
+  const lower=rpmForSpeed(engine,gear-1,speed);
+  const target=redline*(.38+.27*clamp(brake,0,1)+.07*clamp(intent?.score??0,0,1));
+  const ceiling=redline*(.80+.12*clamp(brake,0,1));
+  return current<target && lower<ceiling && lower>idle*1.12 ? -1 : 0;
 }
 
 function automaticShiftDirection(engine, gear, speed, rpm, throttle, profile = drivingProfiles.comfort,
@@ -3895,9 +3912,10 @@ function automaticShiftDirection(engine, gear, speed, rpm, throttle, profile = d
   if (gear > 1) {
     const lowerRpm = rpmForSpeed(engine, gear - 1, speed);
     const braking = vehicle.brakeDownshiftEnabled !== 0 && brake > .16;
-    const decelThreshold = braking
-      ? Math.max(downRpm, redline * (sportShift ? .34 : .24) * (.75 + .25 * brake)) : downRpm;
-    const downshiftCeiling = braking ? Math.max(upRpm, redline * (sportShift ? .51 : .39)) : upRpm;
+    const brakeTarget = sportShift ? .38 + .27*brake : .24*(.75+.25*brake);
+    const decelThreshold = braking ? Math.max(downRpm,redline*brakeTarget) : downRpm;
+    const downshiftCeiling = braking
+      ? Math.max(upRpm,redline*(sportShift ? .80+.12*brake : .39)) : upRpm;
     // Leave a dead band on both sides of a shift so a small speed change cannot undo it.
     if (roadRpm < decelThreshold && lowerRpm < downshiftCeiling - Math.max(130, redline * .023)) return -1;
   }
@@ -4493,6 +4511,7 @@ let previousShiftDemand = 0;
 let kickdownReady = 0;
 let shiftDemand = 0;
 let driverIntent = newDriverIntent();
+let sportBrakeTime = 0;
 let lastAutoDirection = 0;
 let reversalHold = 0;
 let requestedPedal = new Set();
@@ -4829,7 +4848,7 @@ function updateEnginePanel() {
       menu.add(new Option(mode+i+(mode==="D"?" 自排":" 撥片"),mode+i));
   } else if(engine.vehicle.gearboxType===Gearbox.F1) menu.add(new Option("撥片換檔","0"));
   else if(engine.vehicle.gearboxType===Gearbox.MT) menu.add(new Option("MT 手排","0"));
-  else if(engine.vehicle.gearboxType===Gearbox.MDCT) {
+  else if(isBMWManualSportBox(engine.vehicle)) {
     menu.add(new Option("D 自排","1"));
     menu.add(new Option("S 撥片換檔","0"));
   }
@@ -4896,6 +4915,7 @@ function selectEngine(index) {
   saveDistance();
   engine = engines[index];
   driverIntent = newDriverIntent();
+  sportBrakeTime = 0;
   try { localStorage.setItem("ignition.lastCar", engine.id); } catch {}
   savedTrip = 0;
   odometerBase = savedMetres(engine.id);
@@ -6967,7 +6987,7 @@ function paintUi() {
     }
     if (locked && smgS === 6) smgS = 5;
     shiftSwitch.value = gear ? (shiftMode ? "D" : "S") + smgProgram() : "N";
-  } else if (engine.vehicle.gearboxType===Gearbox.MDCT) {
+  } else if (isBMWManualSportBox(engine.vehicle)) {
     shiftSwitch.value=gear ? (shiftMode===0?"0":"1") : "N";
   } else if ([Gearbox.F1,Gearbox.MT].includes(engine.vehicle.gearboxType)) {
     shiftSwitch.value=gear?"0":"N";
@@ -7035,9 +7055,19 @@ function step(time, dt, renderFrame = true) {
   shiftDemand = ease(shiftDemand, wantedPedal, wantedPedal > shiftDemand ? 24 : 8, dt);
   reversalHold = Math.max(0, reversalHold - dt);
   const freshKickdown = kickdownReady > 0;
-  // M DCT S mode holds the selected gear, returning to first at a stop.
-  if (hasPower && engine.vehicle.gearboxType===Gearbox.MDCT && shiftMode===0 &&
-      mode==="drive" && gear>1 && motion.speed<.08 && !shiftTime) chooseGear(1);
+  const bmwSportManual=shiftMode===0 && isBMWManualSportBox(engine.vehicle);
+  const brakeDown=hasPower && bmwSportManual && mode==="drive" && !shiftTime
+    ? sportBrakeDownshift(engine,gear,motion.speed,Math.min(wantedBrake,brake),driverIntent) : 0;
+  if (brakeDown<0) {
+    sportBrakeTime+=dt;
+    if (sportBrakeTime>=.085) {
+      chooseGear(gear-1);
+      sportBrakeTime=0;
+    }
+  } else sportBrakeTime=0;
+  // Return to first at a stop without shifting up in S mode.
+  if (hasPower && bmwSportManual && mode==="drive" &&
+      gear>1 && motion.speed<.08 && !shiftTime) chooseGear(1);
   if (hasPower && engine.vehicle.gearboxType!==Gearbox.F1 && shiftMode !== 0 && mode === "drive" &&
       !shiftTime && (!autoShiftHold || freshKickdown)) {
     if (motion.speed < .08 && gear > 1) {
