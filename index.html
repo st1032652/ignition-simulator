@@ -9576,32 +9576,77 @@ $("applyShiftReference").addEventListener("click", () => {
           }
         }
 
-        // Exhaust Collector Pipe merging all runners per bank
-        const collector = new THREE.Mesh(new THREE.CylinderGeometry(pipeR * 1.45, pipeR * 1.65, bankLen * 0.95, 14), matExhaust);
+        // Exhaust Merge Collector + Conical Outlet + V-Band Clamp + O2 Sensor
+        const collector = new THREE.Mesh(new THREE.CylinderGeometry(pipeR * 1.45, pipeR * 1.65, bankLen * 0.95, 16), matExhaust);
         collector.rotation.x = Math.PI * 0.5;
         collector.position.set(boreR * 1.42, topDeck - 0.88, 0);
         bankPivot.add(collector);
 
-        // Full Exterior Engine Shell (Block + Ribbed Valve Covers + Oil Cap + Front Timing Cover + Accessory Pulleys)
+        const vBand = new THREE.Mesh(new THREE.TorusGeometry(pipeR * 1.68, 0.032, 8, 18), matSteel);
+        vBand.position.set(boreR * 1.42, topDeck - 0.88, -bankLen * 0.48);
+        bankPivot.add(vBand);
+
+        const tailCone = new THREE.Mesh(new THREE.CylinderGeometry(pipeR * 1.62, pipeR * 1.25, 0.34, 16), matExhaust);
+        tailCone.rotation.x = Math.PI * 0.5;
+        tailCone.position.set(boreR * 1.42, topDeck - 0.88, -bankLen * 0.65);
+        bankPivot.add(tailCone);
+
+        const o2Sensor = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.22, 8), matBrass);
+        o2Sensor.position.set(boreR * 1.56, topDeck - 0.72, -bankLen * 0.56);
+        o2Sensor.rotation.z = -0.5;
+        bankPivot.add(o2Sensor);
+
+        // Front Throttle Body + Silicone Coupler + Conical Air Filter (for non-ITB)
+        if (!isITB) {
+          const tbHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.22, 16), matAlum);
+          tbHousing.rotation.x = Math.PI * 0.5;
+          tbHousing.position.set(-boreR * 0.68, camY + 0.38, bankLen * 0.54);
+          bankPivot.add(tbHousing);
+
+          const coupler = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.14, 16), new THREE.MeshStandardMaterial({ color: 0x1a5fb4, metalness: 0.15, roughness: 0.45 }));
+          coupler.rotation.x = Math.PI * 0.5;
+          coupler.position.set(-boreR * 0.68, camY + 0.38, bankLen * 0.68);
+          bankPivot.add(coupler);
+
+          if (!isTurbo) {
+            const coneFilter = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.30, 0.38, 16), matRedAnodized);
+            coneFilter.rotation.x = Math.PI * 0.5;
+            coneFilter.position.set(-boreR * 0.68, camY + 0.38, bankLen * 0.92);
+            bankPivot.add(coneFilter);
+          }
+        }
+
+        // Full Exterior Engine Shell (Block + Ribbed Valve Covers + AN Breather Lines + Freeze Plugs)
         if (isExterior) {
           const blockH = rodL + crankR * 0.95;
           const blockShell = new THREE.Mesh(new THREE.BoxGeometry(boreR * 2.38, blockH, bankLen), matCastAlum);
           blockShell.position.y = topDeck - blockH * 0.5 - 0.04;
           bankPivot.add(blockShell);
 
-          // Cooling & structural block ribs
+          // Cooling & structural block ribs + Brass Freeze Plugs
           for (let r = 0; r < 4; r++) {
             const rib = new THREE.Mesh(new THREE.BoxGeometry(boreR * 2.48, 0.055, bankLen * 0.96), matDarkIron);
             rib.position.y = topDeck - 0.25 - r * (blockH * 0.22);
             bankPivot.add(rib);
           }
+          for (let f = 0; f < perBank; f++) {
+            const fz = (f - (perBank - 1) * 0.5) * zSpacing;
+            const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.04, 14), matBrass);
+            plug.rotation.z = Math.PI * 0.5;
+            plug.position.set(boreR * 1.21, topDeck - blockH * 0.52, fz);
+            bankPivot.add(plug);
+          }
 
-          // Cylinder Head Block
+          // Cylinder Head Block + Exhaust Manifold Flanges
           const cylHead = new THREE.Mesh(new THREE.BoxGeometry(boreR * 2.44, 0.42, bankLen * 1.02), matAlum);
           cylHead.position.y = topDeck + 0.22;
           bankPivot.add(cylHead);
 
-          // Ribbed Valve Cover + Oil Filler Cap
+          const exhFlange = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, bankLen * 0.94), matSteel);
+          exhFlange.position.set(boreR * 1.24, topDeck + 0.08, 0);
+          bankPivot.add(exhFlange);
+
+          // Ribbed Valve Cover + Oil Filler Cap + Ignition Harness Loom + AN-10 Breather Line
           const vCover = new THREE.Mesh(new THREE.BoxGeometry(boreR * 2.15, 0.28, bankLen * 0.98), matCarbon);
           vCover.position.y = camY + 0.14;
           bankPivot.add(vCover);
@@ -9611,6 +9656,26 @@ $("applyShiftReference").addEventListener("click", () => {
             vRib.position.set(rx, camY + 0.29, 0);
             bankPivot.add(vRib);
           }
+          // Valve cover perimeter bolts
+          for (let b = 0; b <= perBank; b++) {
+            const bz = (b - perBank * 0.5) * zSpacing;
+            for (const bx of [-boreR * 0.96, boreR * 0.96]) {
+              const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.06, 6), matAlum);
+              bolt.position.set(bx, camY + 0.29, bz);
+              bankPivot.add(bolt);
+            }
+          }
+
+          // Braided AN-10 Breather Hose
+          const hoseCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(boreR * 0.4, camY + 0.28, -bankLen * 0.35),
+            new THREE.Vector3(boreR * 0.9, camY + 0.46, -bankLen * 0.48),
+            new THREE.Vector3(boreR * 1.15, camY + 0.15, -bankLen * 0.55)
+          ]);
+          bankPivot.add(new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 12, 0.035, 8, false), matSteel));
+          const anFitting = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.08, 6), matRedAnodized);
+          anFitting.position.set(boreR * 0.4, camY + 0.3, -bankLen * 0.35);
+          bankPivot.add(anFitting);
 
           if (bIdx === 0) {
             const oilCap = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 16), matBrass);
@@ -9627,7 +9692,7 @@ $("applyShiftReference").addEventListener("click", () => {
         engineRoot.add(bankPivot);
       });
 
-      // Full Exterior Crankcase Skirt, Rear Bellhousing & Front Accessory Drive (Alternator + Idler Pulley)
+      // Full Exterior Crankcase Skirt, Rear Bellhousing, Starter Motor, Oil Filter, Mounts & Serpentine Belt
       if (isExterior) {
         const lowerCase = new THREE.Mesh(new THREE.BoxGeometry(isFlat ? 3.2 : isV ? 2.15 : boreR * 2.52, 0.86, bankLen * 1.02), matCastAlum);
         lowerCase.position.y = -0.22;
@@ -9638,17 +9703,59 @@ $("applyShiftReference").addEventListener("click", () => {
         bellHousing.position.z = -crankLength * 0.5 - 0.04;
         engineRoot.add(bellHousing);
 
-        // Alternator & Serpentine Belt Accessory Pulley on front
+        // Starter Motor tucked next to flywheel
+        const starterBody = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.65, 16), matDarkIron);
+        starterBody.rotation.x = Math.PI * 0.5;
+        starterBody.position.set(boreR * 1.32, -0.35, -crankLength * 0.35);
+        engineRoot.add(starterBody);
+        const solenoid = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.38, 12), matAlum);
+        solenoid.rotation.x = Math.PI * 0.5;
+        solenoid.position.set(boreR * 1.38, -0.14, -crankLength * 0.35);
+        engineRoot.add(solenoid);
+
+        // Spin-On Oil Filter Canister
+        const oilFilter = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.38, 18), matRedAnodized);
+        oilFilter.rotation.z = Math.PI * 0.35;
+        oilFilter.position.set(-boreR * 1.45, -0.38, 0.15);
+        engineRoot.add(oilFilter);
+
+        // Left & Right Engine Mount Brackets
+        for (const sx of [-1, 1]) {
+          const mount = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.28), matCastAlum);
+          mount.position.set(sx * (isFlat ? 1.65 : boreR * 1.42), -0.46, 0);
+          engineRoot.add(mount);
+        }
+
+        // Front Serpentine Accessory Drive (Alternator, Water Pump, Tensioner + Belt)
+        const beltZ = crankLength * 0.5 + 0.18;
         const altGroup = new THREE.Group();
-        altGroup.position.set(-boreR * 1.55, 0.25, crankLength * 0.46);
+        altGroup.position.set(-boreR * 1.55, 0.25, crankLength * 0.42);
         const altBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.48, 20), matAlum);
         altBody.rotation.x = Math.PI * 0.5;
         altGroup.add(altBody);
         const altPulley = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 16), matBrass);
         altPulley.rotation.x = Math.PI * 0.5;
-        altPulley.position.z = 0.32;
+        altPulley.position.z = beltZ - crankLength * 0.42;
         altGroup.add(altPulley);
         engineRoot.add(altGroup);
+
+        const wpPulley = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.12, 18), matSteel);
+        wpPulley.rotation.x = Math.PI * 0.5;
+        wpPulley.position.set(0, 0.62, beltZ);
+        engineRoot.add(wpPulley);
+
+        const idlerPulley = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.10, 14), matRedAnodized);
+        idlerPulley.rotation.x = Math.PI * 0.5;
+        idlerPulley.position.set(boreR * 1.25, 0.18, beltZ);
+        engineRoot.add(idlerPulley);
+
+        const serpPts = [
+          new THREE.Vector3(0, -0.42, beltZ),
+          new THREE.Vector3(-boreR * 1.65, 0.25, beltZ),
+          new THREE.Vector3(0, 0.85, beltZ),
+          new THREE.Vector3(boreR * 1.35, 0.22, beltZ)
+        ];
+        engineRoot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(serpPts, true), 36, 0.032, 6, true), matCarbon));
       }
 
       // Individual Cylinders
@@ -9810,6 +9917,21 @@ $("applyShiftReference").addEventListener("click", () => {
         const hotSnail = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.16, 10, 20), matExhaust);
         hotSnail.position.z = -0.34;
         tGroup.add(hotSnail);
+
+        // Wastegate Actuator Canister + Rod + Aluminum Charge Pipe
+        const wgCan = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.22, 12), matBrass);
+        wgCan.position.set(0.15, 0.56, -0.18);
+        tGroup.add(wgCan);
+        const wgRod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.35, 6), matSteel);
+        wgRod.position.set(0.15, 0.34, -0.25);
+        tGroup.add(wgRod);
+
+        const chargeCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0, 0.48, 0.06),
+          new THREE.Vector3(-0.35, 1.05, 0.45),
+          new THREE.Vector3(-1.15, 1.45, 0.72)
+        ]);
+        tGroup.add(new THREE.Mesh(new THREE.TubeGeometry(chargeCurve, 14, 0.11, 10, false), matAlum));
 
         const wheelGroup = new THREE.Group();
         wheelGroup.position.z = 0.04;
