@@ -4511,7 +4511,6 @@ let previousShiftDemand = 0;
 let kickdownReady = 0;
 let shiftDemand = 0;
 let driverIntent = newDriverIntent();
-let sportBrakeTime = 0;
 let lastAutoDirection = 0;
 let reversalHold = 0;
 let requestedPedal = new Set();
@@ -4850,7 +4849,8 @@ function updateEnginePanel() {
   else if(engine.vehicle.gearboxType===Gearbox.MT) menu.add(new Option("MT 手排","0"));
   else if(isBMWManualSportBox(engine.vehicle)) {
     menu.add(new Option("D 自排","1"));
-    menu.add(new Option("S 撥片換檔","0"));
+    menu.add(new Option("S 運動自排","2"));
+    menu.add(new Option("S/M 撥片換檔","0"));
   }
   else for (const key of [1,2,0]) menu.add(new Option(gearboxModes[key],String(key)));
 
@@ -4915,7 +4915,6 @@ function selectEngine(index) {
   saveDistance();
   engine = engines[index];
   driverIntent = newDriverIntent();
-  sportBrakeTime = 0;
   try { localStorage.setItem("ignition.lastCar", engine.id); } catch {}
   savedTrip = 0;
   odometerBase = savedMetres(engine.id);
@@ -6114,7 +6113,7 @@ function drawF80Gauge(maximum) {
   text(String(Math.floor(totalMetres()/1000)).padStart(5,"0"),285,285,15,lcd,49,"left");
   text(km.toFixed(1),395,285,15,lcd,52,"right");
   const dct=gearboxFamily(engine.vehicle.gearboxType)===Gearbox.DCT;
-  const modeLabel=gear && dct ? (shiftMode===0?"S":"D") : "";
+  const modeLabel=gear && dct ? (shiftMode===0?"M":shiftMode===2?"S":"D") : "";
   text(gear||"N",485,215,37,lcd,23);
   if(modeLabel) text(modeLabel,506,219,16,lcd);
   if(gear && gearboxFamily(engine.vehicle.gearboxType)===Gearbox.DCT) {
@@ -6988,7 +6987,7 @@ function paintUi() {
     if (locked && smgS === 6) smgS = 5;
     shiftSwitch.value = gear ? (shiftMode ? "D" : "S") + smgProgram() : "N";
   } else if (isBMWManualSportBox(engine.vehicle)) {
-    shiftSwitch.value=gear ? (shiftMode===0?"0":"1") : "N";
+    shiftSwitch.value=gear ? String(shiftMode) : "N";
   } else if ([Gearbox.F1,Gearbox.MT].includes(engine.vehicle.gearboxType)) {
     shiftSwitch.value=gear?"0":"N";
   } else {
@@ -7055,18 +7054,9 @@ function step(time, dt, renderFrame = true) {
   shiftDemand = ease(shiftDemand, wantedPedal, wantedPedal > shiftDemand ? 24 : 8, dt);
   reversalHold = Math.max(0, reversalHold - dt);
   const freshKickdown = kickdownReady > 0;
-  const bmwSportManual=shiftMode===0 && isBMWManualSportBox(engine.vehicle);
-  const brakeDown=hasPower && bmwSportManual && mode==="drive" && !shiftTime
-    ? sportBrakeDownshift(engine,gear,motion.speed,Math.min(wantedBrake,brake),driverIntent) : 0;
-  if (brakeDown<0) {
-    sportBrakeTime+=dt;
-    if (sportBrakeTime>=.085) {
-      chooseGear(gear-1);
-      sportBrakeTime=0;
-    }
-  } else sportBrakeTime=0;
-  // Return to first at a stop without shifting up in S mode.
-  if (hasPower && bmwSportManual && mode==="drive" &&
+  const bmwSportBox=isBMWManualSportBox(engine.vehicle);
+  // Manual paddles retain the selected gear until the car stops.
+  if (hasPower && bmwSportBox && shiftMode===0 && mode==="drive" &&
       gear>1 && motion.speed<.08 && !shiftTime) chooseGear(1);
   if (hasPower && engine.vehicle.gearboxType!==Gearbox.F1 && shiftMode !== 0 && mode === "drive" &&
       !shiftTime && (!autoShiftHold || freshKickdown)) {
@@ -7077,7 +7067,9 @@ function step(time, dt, renderFrame = true) {
         partThrottleUp: .44 + .062 * smgD, shiftBias: drivingProfile.shiftBias + (smgD-3)*.009,
         downBias: drivingProfile.downBias + (smgD-3)*.022} : drivingProfile;
       const schedule=adaptiveShiftProfile(baseSchedule,driverIntent,sportShift);
-      const direction = automaticShiftDirection(engine, gear, motion.speed, motion.rpm, freshKickdown ? wantedPedal : shiftDemand, schedule, sportShift, wantedBrake, motion.slip);
+      const direction = bmwSportBox && shiftMode===2 && wantedBrake>=.14
+        ? sportBrakeDownshift(engine,gear,motion.speed,Math.min(wantedBrake,brake),driverIntent)
+        : automaticShiftDirection(engine, gear, motion.speed, motion.rpm, freshKickdown ? wantedPedal : shiftDemand, schedule, sportShift, wantedBrake, motion.slip);
       const reverseBlocked = reversalHold > 0 && direction === -lastAutoDirection &&
         !freshKickdown && wantedBrake < .16;
       const candidate = (direction > 0 && liftHold > 0) || reverseBlocked ? 0 : direction;
