@@ -10055,6 +10055,7 @@ function assembleMotor(p,spec,outer){
       const rim=add(new T.RingGeometry(inside,radius,40),lip,x,y,end);
       rim.rotation.y=Math.PI;
       const roll=add(new T.TorusGeometry(radius-wall*.42,wall*.42,8,40),lip,x,y,end);
+      add(new T.TorusGeometry(radius*.97,wall*.22,8,40),seam,x,y,end+length*.87);
       flowEmitters.push({x,y,z:end-.025,r:inside});
     };
     const can=(x,y,z,width,height,len)=>{
@@ -10135,16 +10136,22 @@ function assembleMotor(p,spec,outer){
         attribute float particleAlpha;
         uniform float pixelScale;
         varying float opacity;
+        varying vec2 flowDirection;
         void main(){
           vec4 mv=modelViewMatrix*vec4(position,1.0);
+          vec3 direction=(modelViewMatrix*vec4(0.0,0.0,-1.0,0.0)).xyz;
+          flowDirection=normalize(vec2(direction.x,-direction.y)+vec2(0.0001));
           gl_Position=projectionMatrix*mv;
           gl_PointSize=clamp(particleSize*pixelScale/max(0.1,-mv.z),1.0,180.0);
           opacity=particleAlpha;
         }`,
       fragmentShader:`
         varying float opacity;
+        varying vec2 flowDirection;
         void main(){
-          float d=length(gl_PointCoord-vec2(0.5))*2.0;
+          vec2 p=(gl_PointCoord-vec2(0.5))*2.0;
+          vec2 axis=normalize(flowDirection);
+          float d=length(vec2(dot(p,axis)*0.72,dot(p,vec2(-axis.y,axis.x))*1.85));
           float a=(1.0-smoothstep(0.18,1.0,d))*opacity;
           if(a<0.002)discard;
           gl_FragColor=vec4(0.72,0.76,0.79,a);
@@ -10211,7 +10218,7 @@ function assembleMotor(p,spec,outer){
         const age=1-q.life/q.total;
         position.setXYZ(i,q.x,q.y,q.z);
         size.setX(i,port.r*(1.4+age*6.5));
-        alpha.setX(i,(.13+.055*rate)*Math.min(1,age*12)*(1-age)**1.6);
+        alpha.setX(i,(.075+.035*rate)*Math.min(1,age*12)*(1-age)**1.6);
       }else {size.setX(i,1);alpha.setX(i,0)}
     }
     position.needsUpdate=size.needsUpdate=alpha.needsUpdate=true;
