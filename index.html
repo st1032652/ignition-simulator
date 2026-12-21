@@ -2412,6 +2412,10 @@ class MotorSynth {
       for(let j=this.beats.length-1;j>=0;j--) {
         const beat=this.beats[j], age=this.beatClock-beat.start;
         if(age<0) continue;
+        if(!beat.reported) {
+          beat.reported=true;
+          this.onExhaustBurst?.(Math.min(2,beat.strength));
+        }
         if(age>=beat.length) {
           this.beats[j]=this.beats[this.beats.length-1];this.beats.pop();continue;
         }
@@ -2814,6 +2818,7 @@ class LiveMotor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.motor = new MotorSynth(sampleRate);
+    this.motor.onExhaustBurst = strength => this.port.postMessage({exhaustBurst:strength});
     this.port.onmessage = ({data}) => this.motor.message(data);
     this.reportFrames = 0;
   }
@@ -2832,6 +2837,13 @@ class LiveMotor extends AudioWorkletProcessor {
 }
 registerProcessor("live-motor", LiveMotor);
 `;
+
+let lastExhaustBurst={time:-Infinity,strength:0};
+function recordExhaustBurst(strength) {
+  const time=performance.now();
+  const previous=lastExhaustBurst;
+  lastExhaustBurst={time,strength:Math.max(Math.min(2,strength),time-previous.time<55?previous.strength*.72:0)};
+}
 
 class EngineAudio {
   prepareBrowserPlayback(context) {
@@ -2907,7 +2919,10 @@ class EngineAudio {
           }
         }
         this.node = new AudioWorkletNode(context, "live-motor", {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]});
-        this.node.port.onmessage = ({data}) => { this.limiterGain = data.limiterGain; };
+        this.node.port.onmessage = ({data}) => {
+          if(data.exhaustBurst!==undefined) recordExhaustBurst(data.exhaustBurst);
+          if(data.limiterGain!==undefined) this.limiterGain=data.limiterGain;
+        };
         this.post = (packet) => this.node.port.postMessage(packet);
       } catch {
         // The same DSP can run in browsers that restrict worklet modules from local files.
@@ -2916,6 +2931,7 @@ class EngineAudio {
     if (!this.node) {
       const MotorSynth = new Function(audioDSP + "return MotorSynth;")();
       const motor = new MotorSynth(context.sampleRate);
+      motor.onExhaustBurst = recordExhaustBurst;
       this.node = context.createScriptProcessor(1024, 0, 2);
       this.node.onaudioprocess = ({outputBuffer}) => {
         motor.render(outputBuffer.getChannelData(0), outputBuffer.getChannelData(1));
@@ -3656,7 +3672,13 @@ const stockEngines = [
       chance:.48,shiftChance:.86,shiftForce:.78,shiftCrack:.32,shiftTone:.72,
       shiftTrain:64,shiftTail:22,shiftGap:17,shiftSpread:7,shiftSequence:1}
   }),
-  ...(f80Preset ? [withProfileDefaults(f80Preset)] : []),
+  ...(f80Preset ? [withProfileDefaults({...f80Preset,
+    // Stock S55: a short, load-dependent DCT bark and sparse overrun.
+    burble:{...f80Preset.burble,style:3,force:.53,count:2,threshold:.48,
+      chance:.48,delay:72,gap:105,spread:26,shiftThreshold:.60,shiftChance:.88,
+      shiftForce:.68,shiftCrack:.28,shiftTone:.64,shiftSequence:1,
+      shiftTrain:0,shiftTail:24,shiftDelay:0}
+  })] : []),
   // S85B50. Intermediate torque points, acoustics and actuator timings are estimates.
   stockEngine({
     id:"e60-m5-s85", name:"E60 M5 · S85 V10 SMG III", layout:"v", artwork:null,
@@ -9334,6 +9356,7 @@ $("applyShiftReference").addEventListener("click", () => {
   let renderer = null, scene = null, camera = null, engineRoot = null;
   let modelFrame = null, mountFrame = null, mountRoll = 0, mountPhase = 0, focusEngine = false;
   let flowEmitters=[], flowCloud=null, flowParticles=[], flowAttributes=null;
+  let flameGroups=[];
   let currentSig = "";
   let currentDefaultDist = 8.4;
   let modelCenter = null;
@@ -10125,9 +10148,39 @@ function assembleMotor(p,spec,outer){
     flowAttributes={position,size,alpha};
     flowParticles=Array.from({length:count},(_,i)=>({life:0,port:Math.floor(i/90)}));
     for(const port of flowEmitters)port.credit=0;
+    // Layered tapered volumes, anchored to each physical outlet.
+    const outer=new T.MeshBasicMaterial({color:0xff6721,transparent:true,opacity:.62,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide});
+    const core=new T.MeshBasicMaterial({color:0xffe4a1,transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide});
+    flameGroups=flowEmitters.map(port=>{
+      const group=new T.Group();
+      const make=(radius,length,material)=>{
+        const mesh=new T.Mesh(new T.ConeGeometry(radius,length,18,1,true),material.clone());
+        mesh.rotation.x=-Math.PI/2;
+        mesh.position.z=-length/2;
+        group.add(mesh);
+      };
+      make(port.r*1.7,2.5,outer);
+      make(port.r*.83,1.55,core);
+      group.position.set(port.x,port.y,port.z);
+      group.visible=false;engineRoot.add(group);
+      return group;
+    });
   }
   function updateExhaustFlow(dt,rpm,load,active,height){
     if(!flowCloud)return;
+    const age=(performance.now()-lastExhaustBurst.time)/1000;
+    const life=.08+Math.min(1,lastExhaustBurst.strength)*.10;
+    for(let i=0;i<flameGroups.length;i++){
+      const flame=flameGroups[i];
+      const visible=active && age>=0 && age<life && lastExhaustBurst.strength>.12;
+      flame.visible=visible;
+      if(visible){
+        const envelope=Math.sin(Math.PI*Math.min(1,age/life))**.45;
+        const power=Math.min(1.5,lastExhaustBurst.strength)*envelope;
+        flame.scale.set(.72+power*.5,.72+power*.5,Math.max(.06,power*(.8+load*.65)));
+        for(const mesh of flame.children)mesh.material.opacity=(mesh===flame.children[0]?.62:.85)*envelope;
+      }
+    }
     flowCloud.material.uniforms.pixelScale.value=height/(2*Math.tan(camera.fov*Math.PI/360));
     const rate=active ? Math.min(1.8,.28+rpm/6000*.72+load*.5) : 0;
     for(const port of flowEmitters)port.credit=active?Math.min(8,port.credit+dt*rate*48):0;
@@ -10232,7 +10285,7 @@ function assembleMotor(p,spec,outer){
     engineRoot.position.set(0,0,0);engineRoot.rotation.set(0,0,0);
     clearGroup(engineRoot);
     clearGroup(mountFrame);
-    flowEmitters=[]; flowCloud=null; flowParticles=[]; flowAttributes=null;
+    flowEmitters=[]; flowCloud=null; flowParticles=[]; flowAttributes=null; flameGroups=[];
     mountRoll=0; mountPhase=0;
 
     rotaryUnits = [];
