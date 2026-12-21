@@ -1224,7 +1224,7 @@ kbd{
 .engine-model-view.is-orbiting{cursor:grabbing}
 
 @media(max-width:740px){
- #engineModelView.expanded .engine-model-hud{bottom:calc(178px + env(safe-area-inset-bottom))}
+ #engineModelView.expanded .engine-model-hud{bottom:calc(178px + env(safe-area-inset-bottom))!important}
  #driverControls.model-expanded-controls{position:fixed!important;z-index:10001!important;bottom:0!important;left:0!important;right:0!important;width:auto!important;display:grid!important;grid-template-columns:minmax(68px,1fr) minmax(120px,1.7fr) minmax(68px,1fr)!important;grid-template-rows:150px!important;gap:8px!important;padding:8px 10px calc(8px + env(safe-area-inset-bottom))!important;background:rgba(10,12,15,.85)!important;border:0!important;}
  #driverControls.model-expanded-controls .driver-heading,#driverControls.model-expanded-controls .ignition-controls,#driverControls.model-expanded-controls .clutch-control,#driverControls.model-expanded-controls .drive-selectors,#driverControls.model-expanded-controls #mSetup,#driverControls.model-expanded-controls #openF80Computer{display:none!important}
  #driverControls.model-expanded-controls .pedal-levels{display:contents!important}
@@ -1889,6 +1889,10 @@ class MotorSynth {
       bank.radiation = 0;
       bank.canMode = this.acousticMode(Math.max(84, Math.min(190, config.body * bodyScale * .88)), 112);
       bank.canPressure = bank.canOpf = bank.openBody = bank.canDamping = bank.canLining = 0;
+      // Optional downstream acoustic stages keep independent histories per bank.
+      bank.midStageDelay = new Float32Array(this.memoryLength);
+      bank.rearStageDelay = new Float32Array(this.memoryLength);
+      bank.midStageLow = bank.rearStageLow = 0;
       this.mufflerLow[side] = this.mufflerMid[side] = 0;
       bank.events = new Float32Array(this.memoryLength);
       bank.burstRadiation = new Float32Array(this.memoryLength);
@@ -1901,6 +1905,8 @@ class MotorSynth {
     this.crossLow = 0;
     this.crossAlpha = 1 - this.decay(240);
     this.reflectionAlpha = 1 - this.decay(490);
+    this.midStageAlpha = 1 - this.decay(2600);
+    this.rearStageAlpha = 1 - this.decay(1500);
     this.outletAlpha = 1 - this.decay(325);
     this.turbineAlpha = 1 - this.decay(880);
     this.airbox = this.acousticMode(config.intakeHz ?? 560, config.itb ? 245 : 190);
@@ -2665,6 +2671,23 @@ class MotorSynth {
         const farBurst = other.burstRadiation[position];
         let exhaustPulse = (.585 + width) * (bank.fundamental + bank.formant + 17 * nearBurst)
           + (.585 - width) * (other.fundamental + other.formant + 17 * farBurst);
+        // Optional bounded reflections for a mid-pipe chamber followed by a
+        // rear silencer. Times are acoustic round trips in milliseconds.
+        // With both mixes at zero the previous signal path is unchanged.
+        const midMix = Math.max(0, Math.min(.6, config.midStageMix ?? 0));
+        const rearMix = Math.max(0, Math.min(.6, config.rearStageMix ?? 0));
+        if (midMix || rearMix) {
+          const midMs = Math.max(.2, Math.min(60, config.midStageMs ?? 5));
+          const rearMs = Math.max(.2, Math.min(60, config.rearStageMs ?? 8));
+          bank.midStageDelay[position] = exhaustPulse;
+          const md = this.delayed(bank.midStageDelay, 1 + midMs * this.rate * .001 * this.delayScale);
+          bank.midStageLow += (md - bank.midStageLow) * this.midStageAlpha;
+          const mid = exhaustPulse * (1 - midMix) + bank.midStageLow * midMix;
+          bank.rearStageDelay[position] = mid;
+          const rd = this.delayed(bank.rearStageDelay, 1 + rearMs * this.rate * .001 * this.delayScale);
+          bank.rearStageLow += (rd - bank.rearStageLow) * this.rearStageAlpha;
+          exhaustPulse = mid * (1 - rearMix) + bank.rearStageLow * rearMix;
+        }
         if (opf > 0) {
           bank.opfPressure += (exhaustPulse - bank.opfPressure) * this.opfAlpha;
           // The filter is upstream of the muffler bypass and attenuates both routes.
@@ -3244,6 +3267,8 @@ const engineFields = {
   "audio.flutterCount": [1,24,1],
   "audio.flutterDecay": [0,1,.01],
   "audio.exhaustFlow": [0,3,.01],
+  "audio.midStageMs": [.2,60,.1], "audio.midStageMix": [0,.6,.01],
+  "audio.rearStageMs": [.2,60,.1], "audio.rearStageMix": [0,.6,.01],
   "audio.mufflerHz": [180,18000,10],
   "audio.closedMufflerHz": [0,8000,10],
   "audio.opf": [0,1,.01],
@@ -3402,6 +3427,7 @@ const extraAudio = {
   runnerLength:310, runnerDiameter:44, filterHz:9500, intakeBass:0, intakeMid:0, intakeTreble:0,
   intakePan:-.14, exhaustPan:.06, spoolBase:590, spoolSlope:1100, spoolGrain:.34, inductionRush:.48,
   bovType:0, bovPressure:.14, bovLiftRate:2, bovDuration:.32, flutterHz:13, flutterCount:6, flutterDecay:.29,
+  midStageMs:5, midStageMix:0, rearStageMs:8, rearStageMix:0,
   exhaustFlow:.32, mufflerHz:8400, closedMufflerHz:0, opf:0, opfHz:1450, exhaustWhoosh:.42, wastegate:0, gateThreshold:.94,
   diffuser:0,diffuserFlow:.72,diffuserThreshold:.48,diffuserBurn:1,diffuserDuty:.62,
   antiLag:0, alsHz:16, alsEnergy:.7, alsDuration:.48,
@@ -3638,7 +3664,7 @@ const stockEngines = [
         sportPlus:{name:"P400",shiftBias:0,downBias:0,traction:1,throttleExponent:1.1,pedalLimit:.79}},driveProfiles:["comfort","sport","sportPlus"]},
     starter:{crankRpm:212,pitch:405,crankTime:.62,flare:840,coldIdle:420,settle:1.25},
     burble:{force:.2,count:2,chance:.32,threshold:.61,shift:0},
-    audio:{order:[1,6,5,10,2,7,3,8,4,9],banks:[0,1,0,1,0,1,0,1,0,1],
+    audio:{midStageMs:5,midStageMix:.06,rearStageMs:8,rearStageMix:.07,order:[1,6,5,10,2,7,3,8,4,9],banks:[0,1,0,1,0,1,0,1,0,1],
       angles:[0,90,144,234,288,378,432,522,576,666],
       headers:[480,490,460,471,455,468,431,445,448,458],weights:[1,.98,.97,1,.99,.96,.98,1,.97,.99],
       itb:1,intakeHz:840,intake:1.04,body:157,rasp:970,decay:95,pipes:[.0052,.00532],
@@ -7865,6 +7891,10 @@ const fieldGroups = {
   ],
   pipeFields: [
     ["audio.crossPipe", "排氣匯流", null, null, {options:[[0,"獨立雙管"],[1,"X-pipe"],[2,"H-pipe"],[3,"合流單管"]]}],
+    ["audio.midStageMs","中段反射延遲","ms","以估計值模擬中段傳遞時間。"],
+    ["audio.midStageMix","中段反射強度","%",null,{scale:100}],
+    ["audio.rearStageMs","尾段反射延遲","ms","以估計值模擬尾段傳遞時間。"],
+    ["audio.rearStageMix","尾段反射強度","%",null,{scale:100}],
     ["audio.exhaustFlow","高轉廢氣氣流","×"],
     ["audio.mufflerHz","排氣高頻截止","Hz"],
     ["audio.closedMufflerHz","關閥額外截止（0＝預設）","Hz"],
@@ -9290,7 +9320,13 @@ $("applyShiftReference").addEventListener("click", () => {
   }
   $("emExpand").onclick=()=>expand(!modelView.classList.contains("expanded"));
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modelView.classList.contains("expanded"))expand(false)});
-  $("emExhaust").onclick=()=>{showExhaust=!showExhaust;$("emExhaust").setAttribute("aria-pressed",String(showExhaust));currentSig="";};
+  let exhaustSavedView=null, restoreExhaustView=false;
+  $("emExhaust").onclick=()=>{
+    if(!showExhaust)exhaustSavedView={yaw:targetYaw,pitch:targetPitch,dist:targetDist};
+    else restoreExhaustView=true;
+    showExhaust=!showExhaust;
+    $("emExhaust").setAttribute("aria-pressed",String(showExhaust));currentSig="";
+  };
   $("emSlow").onclick=()=>{
     inspectSlow=!inspectSlow;
     $("emSlow").textContent=inspectSlow?"慢放 1/40":"慢動作";
@@ -9652,9 +9688,9 @@ function assembleMotor(p,spec,outer){
     fastener(wheel,0,0,.168,"z",r*.16);
     for(let j=0;j<6;j++)cyl(wheel,gun,r*.59*Math.sin(j*PI/3),r*.59*Math.cos(j*PI/3),.125,r*.092,.025,"z",10);
   }
-  pulley(drive,0,0,.425,1);
+  pulley(drive,0,0,family==="S85"?.61:.425,1);
   if(outer){
-    const wheels=flat?[[0,0,.425],[1.3,.46,.28],[.38,1.41,.21],[-1.03,.90,.31]]:
+    const wheels=family==="S85"?[[0,0,.61],[1.06,-.29,.29],[1.24,.66,.21],[.22,1.30,.29],[-.78,1.12,.17],[-1.20,.24,.25]]:flat?[[0,0,.425],[1.3,.46,.28],[.38,1.41,.21],[-1.03,.90,.31]]:
       [[0,0,.425],[1.14,.48,.27],[.52,1.32,.28],[-.61,1.31,.20],[-1.26,.23,.33]];
     for(let i=0;i<wheels.length;i++){
       const [x,y,r]=wheels[i],[X,Y,s]=wheels[(i+1)%wheels.length];
@@ -9663,12 +9699,33 @@ function assembleMotor(p,spec,outer){
       const a=x+r*dx,b=y+r*dy,u=X+s*dx,v=Y+s*dy;
       box(fixed,rubber,(a+u)/2,(b+v)/2,beltZ,Math.hypot(u-a,v-b),.05,.155).rotation.z=Math.atan2(v-b,u-a);
       if(!i)continue;
-      pulley(root,x,y,r,.425/r);
-      cyl(fixed,alloy,x,y,front-.062,r+.126,.66,"z",28);
-      cyl(fixed,i===wheels.length-1?copper:iron,x,y,front+.015,r+.132,.32,"z");
-      for(let k=0;k<14;k++){
-        const t=k*PI/7;
-        box(fixed,alloy,x+(r+.13)*Math.cos(t),y+(r+.13)*Math.sin(t),front,.063,.059,.52).rotation.z=t;
+      pulley(root,x,y,r,(family==="S85"?.61:.425)/r);
+      if(family==="S85" && i===1){
+        // Alternator housing: a dark core beneath an open ribbed casting.
+        const cr=r+.19;
+        cyl(fixed,dark,x,y,front-.07,cr,.64,"z",36);
+        cyl(fixed,copper,x,y,front-.10,cr*.77,.54,"z",36);
+        for(let k=0;k<14;k++){
+          const t=k*tau/14;
+          const rib=box(fixed,alloy,x+cr*.87*Math.cos(t),y+cr*.87*Math.sin(t),front-.07,.095,.10,.62,.018);
+          rib.rotation.z=t;
+        }
+        hoop(fixed,alloy,x,y,front+.235,cr*.9,.045);
+        hoop(fixed,alloy,x,y,front-.375,cr*.9,.045);
+        for(let k=0;k<5;k++){
+          const t=k*tau/5;
+          fastener(fixed,x+cr*.66*Math.cos(t),y+cr*.66*Math.sin(t),front+.24,"z",.024);
+        }
+      }else if(family==="S85" && i!==1){
+        cyl(fixed,gun,x,y,front-.10,r+.075,.42,"z",28);
+        cyl(fixed,alloy,x,y,front+.02,r+.06,.12,"z",28);
+      }else{
+        cyl(fixed,alloy,x,y,front-.062,r+.126,.66,"z",28);
+        cyl(fixed,i===wheels.length-1?copper:iron,x,y,front+.015,r+.132,.32,"z");
+        for(let k=0;k<14;k++){
+          const t=k*PI/7;
+          box(fixed,alloy,x+(r+.13)*Math.cos(t),y+(r+.13)*Math.sin(t),front,.063,.059,.52).rotation.z=t;
+        }
       }
       pipe(fixed,alloy,.129,[[0,.56,front-.25],[x*.7,y,front-.24],[x,y,front-.16]]);
     }
@@ -9689,13 +9746,26 @@ function assembleMotor(p,spec,outer){
         if(family==="S85"){
           // The two banks connect beneath the broad S85 intake cover.
           if(i===0){
-            box(fixed,rubber,0,topY-.08,0,2.12,.37,length*.89,.16);
-            const hood=mesh(fixed,new T.SphereGeometry(1,36,22),rubber,0,topY+.11,0);
-            hood.scale.set(1.12,.38,length*.47);
-            box(fixed,gun,0,topY-.22,0,2.15,.045,length*.88,.018);
-            plate(fixed,"V10",-.18,topY+.485,-length*.08,.24,.83);
+            // Broad molded composite intake housing, seen on the S85.
+            const coverShape=new T.Shape(),a=1.34,b=length*.49;
+            coverShape.moveTo(-a*.72,-b);
+            coverShape.bezierCurveTo(-a*1.02,-b,-a*1.02,-b*.85,-a,-b*.64);
+            coverShape.lineTo(-a,b*.63);
+            coverShape.bezierCurveTo(-a,b*.90,-a*.83,b,-a*.61,b);
+            coverShape.lineTo(a*.61,b);
+            coverShape.bezierCurveTo(a*.83,b,a,b*.90,a,b*.63);
+            coverShape.lineTo(a,-b*.64);
+            coverShape.bezierCurveTo(a*1.02,-b*.85,a*1.02,-b,a*.72,-b);
+            coverShape.closePath();
+            const hoodGeo=new T.ExtrudeGeometry(coverShape,{depth:.27,bevelEnabled:true,bevelThickness:.12,bevelSize:.12,bevelSegments:5,curveSegments:20});
+            hoodGeo.rotateX(-PI/2);
+            const s85CoverMaterial=new T.MeshLambertMaterial({color:new T.Color(0x181a1e).convertSRGBToLinear()});
+            mesh(fixed,hoodGeo,s85CoverMaterial,0,topY-.05,0);
+            // A shallow raised crown and a center seam break up the molded top.
+            pipe(fixed,gun,.017,[[0,topY+.345,-b*.84],[0,topY+.37,-b*.46],[0,topY+.37,b*.40],[0,topY+.345,b*.80]]);
+            plate(fixed,"V10",-.43,topY+.345,-length*.05,.38,1.14);
           }
-          pipe(fixed,rubber,.25,[[bx,by,length*.37],[bx,by-.02,length*.60],[bx+sign*.34,by-.26,length*.76]],true);
+          pipe(fixed,rubber,.25,[[bx,by,length*.37],[bx+sign*.28,by-.02,length*.44],[bx+sign*.76,by-.17,length*.47],[bx+sign*1.05,by-.22,length*.42]],true);
         }else{
           box(plen,casing,0,0,0,width,.67,length*.89,.18);
           box(plen,gun,0,-.035,0,width+.035,.039,length*.87,.015);
@@ -9727,7 +9797,15 @@ function assembleMotor(p,spec,outer){
       const coverY=head+.185;
       const coverLength=row.cylinders.length*pitch;
       box(cover,family==="S85"?alloy:carbon,0,coverY,0,side*2+.135,.286,coverLength,.12);
-      box(cover,gun,0,coverY+.122,0,side*1.76,.085,coverLength*.94,.036);
+      if(family==="S85"){
+        box(cover,alloy,0,coverY+.122,0,side*1.76,.12,coverLength*.94,.06);
+        for(let k=0;k<5;k++){
+          const z=(k-2)*pitch;
+          const bump=mesh(cover,new T.SphereGeometry(1,20,12),alloy,side*.26,coverY+.19,z);
+          bump.scale.set(.28,.14,.30);
+          fastener(cover,-side*.56,coverY+.2,z,"y",.035);
+        }
+      }else box(cover,gun,0,coverY+.122,0,side*1.76,.085,coverLength*.94,.036);
       for(let k=0;k<(family==="S85"?0:family==="S58"?6:4);k++){
         const rib=box(cover,family==="S58"&&k===0?red:alloy,side*.32+k*.068,coverY+.175,0,.031,.021,coverLength*.72);
         if(family==="S58")rib.rotation.y=-.05;
@@ -9821,8 +9899,21 @@ function assembleMotor(p,spec,outer){
         [endX,y-.17,z-.62],[endX,outletY,z-.97],[endX,outletY,-front-.89]],true);
       cyl(fixed,iron,endX,outletY,-front-.52,.26,.68,"z");
       hoop(fixed,edge,endX,outletY,-front-.88,.204,.029);
-      cyl(fixed,dark,endX,outletY,-front-.91,.18,.03,"z");
+      if(!(showExhaust && family==="S85"))cyl(fixed,dark,endX,outletY,-front-.91,.18,.03,"z");
     }
+  }
+  if(outer && family==="S85"){
+    // Coolant and oil service lines at the front and outside of both banks.
+    for(const d of [-1,1]){
+      pipe(fixed,rubber,.095,[[d*.22,1.05,front+.24],[d*.62,1.40,front+.34],[d*1.13,1.40,front+.24],[d*1.50,1.15,front-.08]],true);
+      pipe(fixed,gun,.040,[[d*1.15,.05,front*.76],[d*1.34,-.10,front*.18],[d*1.36,-.15,-front*.50],[d*1.11,-.42,-front*.82]],true);
+      for(const z of [-front*.45,front*.16,front*.62]){
+        const clamp=box(fixed,alloy,d*1.35,-.10,z,.10,.08,.15,.015);
+        fastener(fixed,d*1.35,-.035,z,"y",.026);
+      }
+    }
+    cyl(fixed,alloy,.82,-.78,front-.20,.17,.34,"x");
+    pipe(fixed,rubber,.065,[[.95,-.78,front-.2],[1.18,-.93,front-.40],[1.21,-.93,front-.85]],true);
   }
   if(outer){
     // Oil filter, service lines and wiring follow the bank and sump dimensions.
@@ -9852,7 +9943,7 @@ function assembleMotor(p,spec,outer){
       }
     }
   }
-  if(outer&&!turbos)for(const [x,y,z] of plenums){
+  if(outer&&!turbos&&family!=="S85")for(const [x,y,z] of plenums){
     const d=x<0?-1:1;
     pipe(fixed,rubber,.224,[[x,y,z],[x,y,z+.48],[x+d*.69,y-.23,z+.51],[x+d*.91,y-.47,z+.22]],true);
     box(fixed,carbon,x+d*.94,y-.49,z-.03,.74,.72,.86,.125);
@@ -9891,24 +9982,43 @@ function assembleMotor(p,spec,outer){
   }
   batch(fixed);batch(drive);
   if(outer && showExhaust && family==="S85"){
-    // Visual approximation of the two-bank exhaust downstream of the collectors.
+    // E60 M5 stock-style system: two pipes, one center silencer, two rear cans.
+    // Proportions are visual estimates, not measured OEM dimensions.
     const eg=new T.Group();root.add(eg);
-    const rear=-front, y=-.72;
+    const rear=-front, y=-.72, radiusPipe=.14;
+    const exhaustSteel=metal(0x95999b,.78,.38);
+    const canSteel=metal(0xa7abad,.77,.34);
+    const nearX=head*.71+1.31;
+    const centerX=.43, rearX=1.72;
+    // A single center silencer contains separate paths for both banks.
+    const centerZ=rear-3.45;
+    box(eg,canSteel,0,y,centerZ,1.50,.47,1.15,.18);
     for(const d of [-1,1]){
-      const x=d*(head*.71+1.31);
-      pipe(eg,iron,.18,[[x,y,rear-.72],[x,y,rear-1.05],[d*.55,y,rear-1.8],[d*.55,y,rear-3.25],[d*.75,y,rear-4.5]],true);
-      cyl(eg,alloy,d*.55,y,rear-2.0,.27,.72,"z");
-      cyl(eg,alloy,d*.55,y,rear-3.0,.24,.55,"z");
-      box(eg,alloy,d*.75,y,rear-4.65,1.0,.48,.88,.16);
-      for(const t of [-1,1]){
-        const tipX=d*.75+t*.22;
-        pipe(eg,iron,.11,[[d*.75,y,rear-5.0],[tipX,y,rear-5.35]],true);
-        cyl(eg,edge,tipX,y,rear-5.42,.14,.20,"z");
-        cyl(eg,dark,tipX,y,rear-5.53,.11,.02,"z");
+      const x=d*nearX;
+      // Beginning coincides with the end of each engine-side downpipe.
+      pipe(eg,exhaustSteel,radiusPipe,[[x,y,rear-.88],[x,y,rear-1.13],
+        [d*.85,y,rear-1.55],[d*centerX,y,rear-2.1],
+        [d*centerX,y,rear-2.88]],true);
+      // Secondary catalyst on each side before the center silencer.
+      cyl(eg,canSteel,d*centerX,y,rear-2.39,.23,.60,"z",32);
+      hoop(eg,gun,d*centerX,y,rear-2.10,.225,.014);
+      hoop(eg,gun,d*centerX,y,rear-2.68,.225,.014);
+      // Parallel pipes leave the shared center silencer and spread to the rear cans.
+      pipe(eg,exhaustSteel,radiusPipe,[[d*centerX,y,rear-4.01],
+        [d*centerX,y,rear-4.65],[d*.75,y,rear-5.30],
+        [d*1.26,y,rear-5.84],[d*rearX,y,rear-6.08]],true);
+      box(eg,canSteel,d*rearX,y,rear-6.43,1.13,.49,.88,.20);
+      // A rolled seam and mounting brackets make the cans legible in profile.
+      for(const z of [rear-6.09,rear-6.77])
+        box(eg,gun,d*rearX,y,z,1.06,.50,.028,.01);
+      for(const dx of [-.22,.22]){
+        const tipX=d*rearX+dx;
+        pipe(eg,exhaustSteel,.115,[[tipX,y,rear-6.81],[tipX,y,rear-7.15]]);
+        cyl(eg,edge,tipX,y,rear-7.23,.145,.24,"z",32);
+        cyl(eg,dark,tipX,y,rear-7.355,.113,.015,"z",32);
       }
+      pipe(eg,gun,.035,[[d*rearX,y+.22,rear-6.45],[d*(rearX+.28),y+.45,rear-6.45]],true);
     }
-    pipe(eg,iron,.13,[[-.55,y,rear-2.42],[0,y,rear-2.65],[.55,y,rear-2.9]]);
-    pipe(eg,iron,.13,[[.55,y+.03,rear-2.42],[0,y+.03,rear-2.65],[-.55,y+.03,rear-2.9]]);
     batch(eg);
   }
   updateAssembly=(a,f,t)=>{for(const fn of updates)fn(a,f,t)};
@@ -9942,8 +10052,9 @@ function assembleMotor(p,spec,outer){
   };
   const buildEngine3D = (p) => {
     updateAssembly=null; turboAngles=[];
-    yaw=targetYaw=isExterior?DEFAULT_YAW:1.32;
-    pitch=targetPitch=isExterior?DEFAULT_PITCH:.14;
+    const showingS85Exhaust=showExhaust && isExterior && engineArchitecture(p).family==="S85";
+    yaw=targetYaw=showingS85Exhaust?1.56:isExterior?DEFAULT_YAW:1.32;
+    pitch=targetPitch=showingS85Exhaust?.37:isExterior?DEFAULT_PITCH:.14;
     engineRoot.position.set(0,0,0);engineRoot.rotation.set(0,0,0);
     clearGroup(engineRoot);
 
@@ -9956,7 +10067,13 @@ function assembleMotor(p,spec,outer){
     const spec=engineArchitecture(p);
     if(!spec.rotary){
       assembleMotor(p,spec,isExterior);
-      fitModel(); return;
+      fitModel();
+      if(restoreExhaustView && exhaustSavedView){
+        yaw=targetYaw=exhaustSavedView.yaw;pitch=targetPitch=exhaustSavedView.pitch;
+        dist=targetDist=exhaustSavedView.dist;
+        exhaustSavedView=null;restoreExhaustView=false;
+      }
+      return;
     }
     rotaryAssembly(p,spec,isExterior);
     fitModel();
