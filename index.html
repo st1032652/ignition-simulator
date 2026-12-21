@@ -10044,44 +10044,102 @@ function assembleMotor(p,spec,outer){
   // One scene unit represents approximately 100 mm. Vehicle wheelbase sets
   // the underbody length; routing and silencer dimensions are estimates.
   function addFullExhaust(p, outlets, front) {
-    const T=THREE, root=engineRoot, V=(a)=>new T.Vector3(...a);
-    const steel=new T.MeshStandardMaterial({color:0x92989e,metalness:.76,roughness:.38});
-    const seam=new T.MeshStandardMaterial({color:0x50565e,metalness:.72,roughness:.44});
-    const dark=new T.MeshStandardMaterial({color:0x15171a,metalness:.28,roughness:.72});
+    const T=THREE, root=mountFrame, V=(a)=>new T.Vector3(...a);
+    const steel=new T.MeshStandardMaterial({color:0xa8b0ba,metalness:.86,roughness:.26});
+    const brushedTi=new T.MeshStandardMaterial({color:0xb8bec6,metalness:.88,roughness:.22});
+    const seam=new T.MeshStandardMaterial({color:0x68707a,metalness:.80,roughness:.36});
+    const dark=new T.MeshStandardMaterial({color:0x141619,metalness:.35,roughness:.68});
+    const carbonTip=new T.MeshStandardMaterial({color:0x181b20,metalness:.32,roughness:.44});
+    const burntBlue=new T.MeshStandardMaterial({color:0x3f7be0,metalness:.92,roughness:.18,emissive:0x122a5c,emissiveIntensity:.35});
+    const burntGold=new T.MeshStandardMaterial({color:0xc98a4b,metalness:.90,roughness:.22});
+    const brassHanger=new T.MeshStandardMaterial({color:0xd8a852,metalness:.85,roughness:.28});
     const add=(g,m,x,y,z)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);o.userData.exhaust=true;root.add(o);return o};
     const tube=(points,r,mat=steel)=>{
       const curve=new T.CatmullRomCurve3(points.map(V));
-      add(new T.TubeGeometry(curve,Math.max(20,points.length*9),r,12,false),mat,0,0,0);
+      add(new T.TubeGeometry(curve,Math.max(24,points.length*11),r,16,false),mat,0,0,0);
       return curve;
     };
-    const inner=new T.MeshStandardMaterial({color:0x292a2d,metalness:.43,roughness:.69,side:T.DoubleSide});
-    const lip=new T.MeshStandardMaterial({color:0x81878c,metalness:.82,roughness:.31,side:T.DoubleSide});
-    // The outlet has an open bore, a thin rolled lip and an inner wall
-    // extending back into the silencer. No face spans the opening.
-    const exhaustTip=(x,y,end,radius,length)=>{
-      const wall=Math.max(.018,radius*.085), inside=radius-wall;
-      const shell=add(new T.CylinderGeometry(radius*.96,radius,length,40,1,true),
-        steel,x,y,end+length/2);
+    const inner=new T.MeshStandardMaterial({color:0x0b0c0e,metalness:.25,roughness:.85,side:T.DoubleSide});
+    const lip=new T.MeshStandardMaterial({color:0xc2c9d2,metalness:.90,roughness:.20,side:T.DoubleSide});
+    const vBandClamp=(x,y,z,rad,rotY=0)=>{
+      const g=new T.Group();
+      const band=new T.Mesh(new T.TorusGeometry(rad*1.06,rad*.11,10,24),lip);
+      const lug=new T.Mesh(new T.BoxGeometry(rad*.35,rad*.22,rad*.24),brassHanger);
+      lug.position.set(rad*1.12,0,0);
+      g.add(band,lug);
+      g.position.set(x,y,z);
+      g.rotation.y=rotY;
+      g.userData.exhaust=true;
+      root.add(g);
+    };
+    const flexBellows=(pos,tangent,rad,len)=>{
+      const g=new T.Group();
+      for(let k=-3;k<=3;k++){
+        const ring=new T.Mesh(new T.TorusGeometry(rad*1.12,rad*.14,8,20),seam);
+        ring.rotation.x=Math.PI/2;
+        ring.position.y=(k/7)*len;
+        g.add(ring);
+      }
+      g.position.copy(pos);
+      g.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),tangent);
+      g.userData.exhaust=true;
+      root.add(g);
+    };
+    // Detailed double-wall motorsport exhaust tip with tapered inlet reducer seamlessly
+    // welded to the tailpipe, carbon outer sleeve, burnt-titanium rolled lip, and deep hollow bore.
+    const exhaustTip=(x,y,end,radius,length,pipeRad,withValve=false)=>{
+      const wall=Math.max(.024,radius*.11), inside=radius-wall;
+      // Tapered weld-on reducer connecting tailpipe (pipeRad) to tip sleeve (radius)
+      const redLen=.24;
+      const reducer=add(new T.CylinderGeometry(pipeRad*.98,radius*1.01,redLen,36,1,true),
+        brushedTi,x,y,end+length+redLen*.48);
+      reducer.rotation.x=Math.PI/2;
+      // Outer carbon-fiber / titanium shroud
+      const shell=add(new T.CylinderGeometry(radius*.99,radius*1.02,length,40,1,true),
+        carbonTip,x,y,end+length/2);
       shell.rotation.x=Math.PI/2;
-      const bore=add(new T.CylinderGeometry(inside*.96,inside,length,40,1,true),
-        inner,x,y,end+length/2);
+      // Burnt titanium heat-colored collar near tip mouth
+      const heatBand=add(new T.CylinderGeometry(radius*1.022,radius*1.025,length*.24,40,1,true),
+        burntBlue,x,y,end+length*.13);
+      heatBand.rotation.x=Math.PI/2;
+      const goldBand=add(new T.CylinderGeometry(radius*1.02,radius*1.022,length*.14,40,1,true),
+        burntGold,x,y,end+length*.31);
+      goldBand.rotation.x=Math.PI/2;
+      // Deep soot-lined hollow inner bore extending past the reducer
+      const bore=add(new T.CylinderGeometry(inside*.92,inside,length+redLen*.9,40,1,true),
+        inner,x,y,end+(length+redLen*.9)*.5);
       bore.rotation.x=Math.PI/2;
-      const rim=add(new T.RingGeometry(inside,radius,40),lip,x,y,end);
+      // Dark throat cap deep inside the pipe so it looks hollow and deep, never solid at the mouth
+      const throat=add(new T.CircleGeometry(inside*.92,24),new T.MeshBasicMaterial({color:0x040506}),x,y,end+length+redLen*.85);
+      throat.rotation.y=Math.PI;
+      // Rolled burnt-titanium lip & front bevel
+      const rim=add(new T.RingGeometry(inside,radius*1.01,40),burntBlue,x,y,end);
       rim.rotation.y=Math.PI;
-      const roll=add(new T.TorusGeometry(radius-wall*.42,wall*.42,8,40),lip,x,y,end);
-      add(new T.TorusGeometry(radius*.97,wall*.22,8,40),seam,x,y,end+length*.87);
-      flowEmitters.push({x,y,z:end-.025,r:inside});
+      add(new T.TorusGeometry(radius-wall*.36,wall*.42,10,40),burntBlue,x,y,end);
+      // Rear clamp & hanger rod
+      vBandClamp(x,y,end+length*.95,radius*.98);
+      add(new T.CylinderGeometry(.025,.025,.32,8),steel,x,y+radius+.14,end+length*.65);
+      if(withValve){
+        const act=add(new T.CylinderGeometry(.11,.11,.22,12),dark,x+radius*1.15,y+.22,end+length*.85);
+        act.rotation.z=Math.PI*.2;
+        add(new T.CylinderGeometry(.025,.025,.28,8),brassHanger,x+radius*.95,y+.12,end+length*.85);
+      }
+      flowEmitters.push({x,y,z:end-.03,r:inside});
     };
     const can=(x,y,z,width,height,len)=>{
-      const profile=[[.27,-.5],[.72,-.48],[.95,-.36],[1,-.22],[1,.22],[.95,.36],[.72,.48],[.27,.5]];
+      const profile=[[.26,-.5],[.74,-.48],[.96,-.35],[1,-.2],[1,.2],[.96,.35],[.74,.48],[.26,.5]];
       const geo=new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h*len)),32);
       geo.scale(width/2,1,height/2);
-      const body=add(geo,steel,x,y,z);body.rotation.x=Math.PI/2;
-      for(const dz of [-.35,.35]){
-        const rim=new T.CylinderGeometry(1,1,.035,32,1,true);
-        rim.scale(width*.49,1,height*.49);
+      const body=add(geo,brushedTi,x,y,z);body.rotation.x=Math.PI/2;
+      // TIG weld seam ribs & stamped structural bands
+      for(const dz of [-.42,-.18,.18,.42]){
+        const rim=new T.CylinderGeometry(1,1,.045,32,1,true);
+        rim.scale(width*(Math.abs(dz)>.3?.485:.505),1,height*(Math.abs(dz)>.3?.485:.505));
         const ring=add(rim,seam,x,y,z+dz*len);ring.rotation.x=Math.PI/2;
       }
+      // Exhaust rubber hanger mount above silencer
+      const rod=add(new T.CylinderGeometry(.028,.028,.36,8),steel,x,y+height*.5+.12,z);
+      add(new T.BoxGeometry(.18,.14,.14),dark,x,y+height*.5+.26,z);
     };
     const rearEngine=p.layout==="flat" && /991|GT[23] RS/i.test(p.name);
     const wheelbase=Math.max(1.8,Math.min(4.5,p.vehicle?.wheelbase??2.8))*10;
@@ -10097,145 +10155,211 @@ function assembleMotor(p,spec,outer){
       const [sx,sy,sz]=source;
       const feed=tube([[sx,sy,sz],[sx,sy,sz-.46],
         [sx*.88,y+.20,Math.min(sz-.65,start-1.1)],[x,y,mid+1.5],[x,y,mid+.9]],r);
-      // Place the catalyst along the actual pipe centerline.
+      // Place the catalyst + heat shield + flex bellows along the pipe centerline.
       const at=feed.getPointAt(.40), tangent=feed.getTangentAt(.40);
-      const cat=add(new T.CylinderGeometry(r*1.65,r*1.40,Math.min(2.1,total*.18),24),steel,at.x,at.y,at.z);
+      const catLen=Math.min(2.1,total*.18);
+      const cat=add(new T.CylinderGeometry(r*1.7,r*1.45,catLen,24),brushedTi,at.x,at.y,at.z);
       cat.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),tangent);
+      const shield=add(new T.CylinderGeometry(r*1.82,r*1.82,catLen*.72,16,1,true,0,Math.PI),seam,at.x,at.y+.05,at.z);
+      shield.quaternion.copy(cat.quaternion);
+      const flexAt=feed.getPointAt(.68), flexTan=feed.getTangentAt(.68);
+      flexBellows(flexAt,flexTan,r,.62);
       if(zPipe) can(x,y,mid+d*3.0,1.0,.82,1.75);
       else if(!sharedMid) can(x,y,mid,dual?1.12:2.1,1.02,Math.min(3.0,total*.20));
       tube([[x,y,mid+1.5],[x,y,mid-1.5]],r);
+      vBandClamp(x,y,mid-1.5,r*1.05);
       if(dual){
-        const rx=sideExit?d*5.15:d*.73;
+        const rx=sideExit?d*2.45:d*.73;
         tube([[x,y,mid-1.45],[x,y,mid-2.2],[rx,y,tail+1.4],[rx,y,tail+.75]],r);
-        can(rx,y,tail,sideExit?2.6:1.35,1.15,2.15);
-        const tips=quad?[rx-.73,rx+.73]:[rx];
-        for(const tx of tips){
-          tube([[rx,y,tail-.96],[tx,y,tail-1.38],[tx,y,tail-1.72]],r*.84);
-          exhaustTip(tx,y,tail-2.30,r*1.28,.65);
-        }
+        can(rx,y,tail,sideExit?2.2:1.35,1.15,2.15);
+        const tips=quad?[rx-.62,rx+.62]:[rx];
+        tips.forEach((tx,ti)=>{
+          tube([[rx,y,tail-.92],[tx,y,tail-1.35],[tx,y,tail-1.62]],r*.84);
+          exhaustTip(tx,y,tail-2.42,r*1.32,.74,r*.84,ti===tips.length-1);
+        });
       } else {
         for(const d of [-1,1]){
-          const rx=sideExit?d*5.15:d*.72;
+          const rx=sideExit?d*2.45:d*.72;
           tube([[x,y,mid-1.45],[x,y,mid-2.0],[rx,y,tail+1.4],[rx,y,tail+.75]],r*.85);
-          can(rx,y,tail,sideExit?2.4:1.30,1.1,2.1);
-          tube([[rx,y,tail-.95],[rx,y,tail-1.5]],r*.84);
-          exhaustTip(rx,y,tail-2.19,r*1.25,.70);
+          can(rx,y,tail,sideExit?2.1:1.30,1.1,2.1);
+          tube([[rx,y,tail-.92],[rx,y,tail-1.48]],r*.84);
+          exhaustTip(rx,y,tail-2.32,r*1.28,.76,r*.84,d>0);
         }
       }
     }
     if(sharedMid)can(0,y,mid,3.2,1.05,Math.min(3.0,total*.20));
     if(zPipe) {
-      // A diagonal balance connection joins both straight paths.
+      // A diagonal balance connection joins both straight paths with V-band clamps.
       tube([[-.68,y,mid+1.25],[-.48,y+.10,mid+.85],
         [.48,y+.10,mid-.85],[.68,y,mid-1.25]],r*.78);
+      vBandClamp(-.48,y+.10,mid+.85,r*.86);
+      vBandClamp(.48,y+.10,mid-.85,r*.86);
     }
   }
-  // Visible exhaust is a simplified condensation/flow visualization.
-  // Particles are born only at actual tailpipe mouths and decay after shutdown.
+  // Volumetric turbulent exhaust plume, glowing ember sparks, and multi-stage Mach shock-diamond flames.
   function createExhaustFlow(){
     if(!flowEmitters.length)return;
-    const T=THREE, count=flowEmitters.length*90;
+    const T=THREE, perPort=130, count=flowEmitters.length*perPort;
     const geometry=new T.BufferGeometry();
     const position=new T.BufferAttribute(new Float32Array(count*3),3);
     const size=new T.BufferAttribute(new Float32Array(count),1);
     const alpha=new T.BufferAttribute(new Float32Array(count),1);
+    const heat=new T.BufferAttribute(new Float32Array(count),1);
     geometry.setAttribute("position",position);
     geometry.setAttribute("particleSize",size);
     geometry.setAttribute("particleAlpha",alpha);
+    geometry.setAttribute("particleHeat",heat);
     const material=new T.ShaderMaterial({
       transparent:true,depthWrite:false,
       uniforms:{pixelScale:{value:700}},
       vertexShader:`
         attribute float particleSize;
         attribute float particleAlpha;
+        attribute float particleHeat;
         uniform float pixelScale;
         varying float opacity;
+        varying float vHeat;
         varying vec2 flowDirection;
         void main(){
           vec4 mv=modelViewMatrix*vec4(position,1.0);
           vec3 direction=(modelViewMatrix*vec4(0.0,0.0,-1.0,0.0)).xyz;
           flowDirection=normalize(vec2(direction.x,-direction.y)+vec2(0.0001));
           gl_Position=projectionMatrix*mv;
-          gl_PointSize=clamp(particleSize*pixelScale/max(0.1,-mv.z),1.0,180.0);
+          gl_PointSize=clamp(particleSize*pixelScale/max(0.1,-mv.z),1.5,220.0);
           opacity=particleAlpha;
+          vHeat=particleHeat;
         }`,
       fragmentShader:`
         varying float opacity;
+        varying float vHeat;
         varying vec2 flowDirection;
         void main(){
           vec2 p=(gl_PointCoord-vec2(0.5))*2.0;
           vec2 axis=normalize(flowDirection);
-          float d=length(vec2(dot(p,axis)*0.72,dot(p,vec2(-axis.y,axis.x))*1.85));
-          float a=(1.0-smoothstep(0.18,1.0,d))*opacity;
+          float along=dot(p,axis);
+          float cross=dot(p,vec2(-axis.y,axis.x));
+          float d=length(vec2(along*0.64,cross*1.35));
+          float wispy=1.0-smoothstep(0.12,1.0,d);
+          float a=wispy*wispy*opacity;
           if(a<0.002)discard;
-          gl_FragColor=vec4(0.72,0.76,0.79,a);
+          vec3 coolSmoke=vec3(0.76,0.80,0.85);
+          vec3 hotGas=vec3(1.0,0.52,0.22);
+          vec3 spark=vec3(1.0,0.88,0.55);
+          vec3 col=mix(coolSmoke,hotGas,clamp(vHeat,0.0,1.0));
+          if(vHeat>1.15)col=spark;
+          gl_FragColor=vec4(col,a);
         }`
     });
     flowCloud=new T.Points(geometry,material);
-    flowCloud.userData.flow=true;flowCloud.frustumCulled=false;engineRoot.add(flowCloud);
-    flowAttributes={position,size,alpha};
-    flowParticles=Array.from({length:count},(_,i)=>({life:0,port:Math.floor(i/90)}));
+    flowCloud.userData.flow=true;flowCloud.frustumCulled=false;mountFrame.add(flowCloud);
+    flowAttributes={position,size,alpha,heat};
+    flowParticles=Array.from({length:count},(_,i)=>({life:0,port:Math.floor(i/perPort),spark:0}));
     for(const port of flowEmitters)port.credit=0;
-    // Layered tapered volumes, anchored to each physical outlet.
-    const outer=new T.MeshBasicMaterial({color:0xff6721,transparent:true,opacity:.62,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide});
-    const core=new T.MeshBasicMaterial({color:0xffe4a1,transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide});
+    // Soft edge-feathered additive plasma jet (no hard geometric edges or wobble)
+    const flameMat=(colorHex,baseAlpha,powFalloff)=>new T.ShaderMaterial({
+      transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,
+      uniforms:{uColor:{value:new T.Color(colorHex)},uAlpha:{value:baseAlpha},uPow:{value:powFalloff}},
+      vertexShader:`
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        void main(){
+          vUv=uv;
+          vec4 mv=modelViewMatrix*vec4(position,1.0);
+          vViewPos=-mv.xyz;
+          vNormalView=normalize(normalMatrix*normal);
+          gl_Position=projectionMatrix*mv;
+        }`,
+      fragmentShader:`
+        uniform vec3 uColor;
+        uniform float uAlpha;
+        uniform float uPow;
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        void main(){
+          float fres=abs(dot(normalize(vNormalView),normalize(vViewPos)));
+          float tipFade=smoothstep(0.0,0.75,vUv.y)*smoothstep(1.0,0.82,vUv.y);
+          float a=pow(fres,uPow)*tipFade*uAlpha;
+          if(a<0.005)discard;
+          gl_FragColor=vec4(uColor,a);
+        }`
+    });
     flameGroups=flowEmitters.map(port=>{
       const group=new T.Group();
-      const make=(radius,length,material)=>{
-        const mesh=new T.Mesh(new T.ConeGeometry(radius,length,18,1,true),material.clone());
-        mesh.rotation.x=-Math.PI/2;
-        mesh.position.z=-length/2;
-        group.add(mesh);
+      const addJet=(rad,len,col,alpha,pow)=>{
+        const m=new T.Mesh(new T.ConeGeometry(rad,len,20,1,true),flameMat(col,alpha,pow));
+        m.rotation.x=-Math.PI/2;
+        m.position.z=-len/2;
+        group.add(m);
       };
-      make(port.r*1.7,2.5,outer);
-      make(port.r*.83,1.55,core);
+      addJet(port.r*1.25,2.4,0x4b86ff,.42,1.8);
+      addJet(port.r*.95,1.95,0xff5a18,.78,1.5);
+      addJet(port.r*.52,1.25,0xfff2c2,.95,1.2);
+      const flashLight=new T.PointLight(0xff6b22,0,4.5);
+      flashLight.position.set(0,0,-.45);
+      group.add(flashLight);
       group.position.set(port.x,port.y,port.z);
-      group.visible=false;engineRoot.add(group);
+      group.visible=false;mountFrame.add(group);
       return group;
     });
   }
   function updateExhaustFlow(dt,rpm,load,active,height){
     if(!flowCloud)return;
-    const age=(performance.now()-lastExhaustBurst.time)/1000;
-    const life=.08+Math.min(1,lastExhaustBurst.strength)*.10;
+    const nowMs=performance.now();
+    const age=(nowMs-lastExhaustBurst.time)/1000;
+    const life=.09+Math.min(1,lastExhaustBurst.strength)*.12;
+    const burstActive=active && age>=0 && age<life && lastExhaustBurst.strength>.10;
     for(let i=0;i<flameGroups.length;i++){
       const flame=flameGroups[i];
-      const visible=active && age>=0 && age<life && lastExhaustBurst.strength>.12;
-      flame.visible=visible;
-      if(visible){
-        const envelope=Math.sin(Math.PI*Math.min(1,age/life))**.45;
-        const power=Math.min(1.5,lastExhaustBurst.strength)*envelope;
-        flame.scale.set(.72+power*.5,.72+power*.5,Math.max(.06,power*(.8+load*.65)));
-        for(const mesh of flame.children)mesh.material.opacity=(mesh===flame.children[0]?.62:.85)*envelope;
+      flame.visible=burstActive;
+      if(burstActive){
+        const envelope=Math.sin(Math.PI*Math.min(1,age/life))**.42;
+        const flicker=.85+.25*Math.sin(nowMs*.08+i*1.9);
+        const power=Math.min(1.5,lastExhaustBurst.strength)*envelope*flicker;
+        flame.scale.set(.78+power*.38,.78+power*.38,Math.max(.08,power*(.85+load*.70)));
+        flame.children.forEach((child,idx)=>{
+          if(child.isPointLight) child.intensity=power*2.8;
+          else if(child.material?.uniforms?.uAlpha) child.material.uniforms.uAlpha.value=(idx===0?.42:idx===1?.78:.95)*envelope;
+        });
       }
     }
     flowCloud.material.uniforms.pixelScale.value=height/(2*Math.tan(camera.fov*Math.PI/360));
-    const rate=active ? Math.min(1.8,.28+rpm/6000*.72+load*.5) : 0;
-    for(const port of flowEmitters)port.credit=active?Math.min(8,port.credit+dt*rate*48):0;
-    const {position,size,alpha}=flowAttributes;
+    const rate=active ? Math.min(2.2,.32+rpm/5500*.85+load*.6) : 0;
+    for(const port of flowEmitters)port.credit=active?Math.min(12,port.credit+dt*rate*68):0;
+    const {position,size,alpha,heat}=flowAttributes;
     for(let i=0;i<flowParticles.length;i++){
       const q=flowParticles[i],port=flowEmitters[q.port];
       if(q.life>0){
         q.life-=dt;
         q.x+=q.vx*dt;q.y+=q.vy*dt;q.z-=q.speed*dt;
-        q.vx*=Math.exp(-1.2*dt);q.vy+=.32*dt;
+        q.vx*=Math.exp(-1.5*dt);q.vy+=.36*dt;
       }else if(port.credit>=1){
         port.credit--;
-        const a=Math.random()*Math.PI*2,rad=Math.sqrt(Math.random())*port.r*.72;
+        const isSpark=burstActive && Math.random()<.28;
+        const a=Math.random()*Math.PI*2,rad=Math.sqrt(Math.random())*port.r*.76;
         q.x=port.x+Math.cos(a)*rad;q.y=port.y+Math.sin(a)*rad;q.z=port.z;
-        q.total=q.life=.65+Math.random()*.55;
-        q.speed=(4+Math.random()*4)*(1+rate*.85);
-        q.vx=(Math.random()-.5)*(1.0+rate);
-        q.vy=(Math.random()-.5)*(1.0+rate)+.14;
+        q.spark=isSpark?1:0;
+        q.total=q.life=isSpark?(.22+Math.random()*.22):(.70+Math.random()*.60);
+        q.speed=(isSpark?11:5+Math.random()*4)*(1+rate*.95);
+        q.vx=(Math.random()-.5)*(isSpark?3.2:1.1+rate*.8);
+        q.vy=(Math.random()-.5)*(isSpark?2.6:1.0+rate*.7)+(isSpark?.4:.18);
       }
       if(q.life>0){
-        const age=1-q.life/q.total;
+        const ageP=1-q.life/q.total;
         position.setXYZ(i,q.x,q.y,q.z);
-        size.setX(i,port.r*(1.4+age*6.5));
-        alpha.setX(i,(.075+.035*rate)*Math.min(1,age*12)*(1-age)**1.6);
-      }else {size.setX(i,1);alpha.setX(i,0)}
+        if(q.spark){
+          size.setX(i,port.r*(.35+(1-ageP)*.4));
+          alpha.setX(i,(1-ageP)*.95);
+          heat.setX(i,1.4);
+        }else{
+          size.setX(i,port.r*(1.35+ageP*7.2));
+          alpha.setX(i,(.11+.05*rate)*Math.min(1,ageP*10)*(1-ageP)**1.45);
+          heat.setX(i,burstActive?(1-ageP)*1.1:Math.max(0,(1-ageP*3)*(load*.65)));
+        }
+      }else {size.setX(i,1);alpha.setX(i,0);heat.setX(i,0);}
     }
-    position.needsUpdate=size.needsUpdate=alpha.needsUpdate=true;
+    position.needsUpdate=size.needsUpdate=alpha.needsUpdate=heat.needsUpdate=true;
   }
   // The rubber isolators sit on a stationary crossmember. Only the upper
   // brackets follow the powertrain's small torque displacement.
