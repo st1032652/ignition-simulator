@@ -1870,7 +1870,13 @@ class MotorSynth {
     this.motorMount = this.motorMode(Math.min(235, config.body * 1.22), 57);
     this.blockPressure = 0;
     this.blockRelease = this.decay(330);
-    this.blockMode = this.motorMode(165, 125);
+    // Broad mount and bulkhead resonances transmit combustion into the cabin.
+    // Frequencies follow the engine body scale; low Q avoids a sustained tone.
+    const bodyHz = Math.max(85, Math.min(235, config.body * 1.16));
+    this.blockMode = this.acousticMode(bodyHz, bodyHz * .9);
+    this.bulkheadMode = this.acousticMode(bodyHz * 2.35, bodyHz * 1.65);
+    this.cabinBulkhead = 0;
+    this.cabinBulkheadAlpha = 1 - this.decay(1150);
     this.gearboxShell = this.motorMode(Math.sqrt(housingHz * config.body), 115);
     this.freewheel = this.rockTime = this.rockLevel = 0;
     this.rockDuration = config.starter?.shutdownDecay ?? .125;
@@ -2676,10 +2682,12 @@ class MotorSynth {
       const outsideFront = bite*.65+intake * (.24 * frontDetail) +
         mechanical * .27 + gearbox * .16;
       const insideFront = bite + this.intakeCabin * cabinIntakeGain *
-        (.52 + .38 * Math.min(1, charge) + .25 * this.raceWet) +
-        this.cabinMechanical * cabinMechanicalGain * (.62 + .38 * this.raceWet);
+        (.66 + .42 * Math.min(1, charge) + .18 * this.raceWet) +
+        this.cabinMechanical * cabinMechanicalGain * (.72 + .28 * this.raceWet);
       this.blockPressure *= this.blockRelease;
       const blockVibration = this.excite(this.blockMode, this.blockPressure);
+      const bulkheadVibration = this.excite(this.bulkheadMode, this.blockPressure);
+      this.cabinBulkhead += (bulkheadVibration - this.cabinBulkhead) * this.cabinBulkheadAlpha;
       // Short, dense pulses at high firing rates need less gain per event.
       const density = rpm * config.banks.length * this.cyclesPerRpm * this.rate;
       const level = 1.83 / Math.sqrt(1 + density * .0078);
@@ -2777,17 +2785,19 @@ class MotorSynth {
         cabinPath.wall += (tone.ceiling - cabinPath.wall) * cabinAlpha;
         cabinPath.lining += (cabinPath.wall - cabinPath.lining) * cabinAlpha;
         // Low engine orders travel through the mounts even with the tailpipe valve closed.
-        const mountInput = blockVibration * level;
+        const mountInput = (blockVibration + .65 * this.cabinBulkhead) * level;
         cabinPath.structure += (mountInput - cabinPath.structure) * this.structureAlpha;
         const pan=side?1:-1;
         const inGain=Math.sqrt(1+pan*(config.intakePan??0));
         const outGain=Math.sqrt(1+pan*(config.exhaustPan??0));
         const rear=tone.ceiling*outGain;
         const outside=rear+outsideFront*inGain;
-        const roadLeak = config.valveType === 2 ? .48 + .40*this.exhaustValve : .52;
+        // Rear radiation reaches the road cabin weakly. A race cabin has
+        // much less isolation; valve position still affects the rear path.
+        const roadLeak = config.valveType === 2 ? .19 + .16*this.exhaustValve : .26;
         const rearLeak = roadLeak + this.raceWet*(1.16-roadLeak);
         const inside=cabinPath.lining*cabinExhaustGain*rearLeak*outGain +
-          (cabinPath.structure*cabinMechanicalGain*(.30 + .38*Math.min(1,charge)) + insideFront*inGain) *
+          (cabinPath.structure*cabinMechanicalGain*(.66 + .42*Math.min(1,charge)) + insideFront*inGain) *
           (1 - .28*this.cabinCut);
         const bay=(1.85*intake+.86*mechanical+.25*gearbox)*inGain+rear*.18;
         const heard=soloOut?rear:soloIn?intake*inGain*1.85:
