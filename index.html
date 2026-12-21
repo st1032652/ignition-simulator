@@ -1357,7 +1357,7 @@ kbd{
         <div class="temperature-strip" aria-label="引擎溫度">
           <div>水溫 <output id="coolantTemp">24 °C</output></div>
           <div>油溫 <output id="oilTemp">24 °C</output></div>
-          <div class="egt-readout" title="引擎出口排氣氣體溫度"><span>排溫</span> <output id="egtTemp">24 °C</output></div>
+          <div class="egt-readout" title="引擎出口排氣氣體的估計溫度"><span>排溫（氣體）</span> <output id="egtTemp">24 °C</output></div>
         </div>
         <div id="raceBar" hidden><button type="button" id="deploy" class="shift-mode"></button><output id="soc"></output><button type="button" id="wing" class="shift-mode"></button></div><button type="button" id="toggleEngineModel" class="shift-mode engine-model-btn" aria-pressed="false">引擎模型</button><label>儀表 <select id="gaugeTheme"><option value="auto">依車型</option><option value="f80">F80 指針</option><option value="g80">G80 數位</option><option value="f10">F10 M5</option><option value="f90">F90 M5</option><option value="e60">E60 M5</option><option value="f1">F1 賽車</option></select></label>
       </div>
@@ -1373,6 +1373,7 @@ kbd{
               <button type="button" id="emViewMode" aria-pressed="true">切換剖面</button>
               <button type="button" id="emSlow" aria-pressed="false">慢動作</button>
               <button type="button" id="emExpand" aria-pressed="false">放大</button>
+              <button type="button" id="emFocus" aria-pressed="false" title="切換引擎近景與全段排氣視角">聚焦引擎</button>
               <span class="engine-model-hint">拖曳 360° 環視 · 滾輪縮放</span>
               <button type="button" id="emResetCam">重設視角</button>
             </div>
@@ -1380,7 +1381,7 @@ kbd{
               <span id="emLayoutBadge">I6</span>
               <span class="em-rpm"><strong id="emRpm">0</strong> RPM</span>
               <span id="emBoost">0% 油門</span>
-              <span id="emHeat">歧管估計 24 °C</span>
+              <span id="emHeat" title="歧管金屬外壁的估計溫度，升降溫比排氣氣體慢">歧管外壁 24 °C</span>
             </div>
           </div>
         </div>
@@ -3653,48 +3654,6 @@ const stockEngines = [
       shiftTrain:64,shiftTail:22,shiftGap:17,shiftSpread:7,shiftSequence:1}
   }),
   ...(f80Preset ? [withProfileDefaults(f80Preset)] : []),
-  // R35 GT-R VR38DETT. Torque response and acoustic parameters are estimates.
-  stockEngine({
-    id:"r35-gtr-vr38",name:"R35 GT-R · VR38DETT",layout:"v",aspiration:"turbo",artwork:null,
-    cylinders:6,cycle:4,bore:95.5,stroke:88.4,compression:9,idle:850,redline:7100,
-    boostPressure:1.2,boostRpm:3300,boostRise:.23,response:6.8,
-    gears:[4.056,2.301,1.595,1.248,1.001,.796],final:3.7,
-    torque:[[850,185],[1500,310],[2200,465],[2800,580],[3300,633],[5300,633],[6000,600],[6800,592],[7100,540]]
-      .map(([rpm,t])=>[rpm,Number((t/(1+.72*boostAt({idle:850,boostRpm:3300,boostPressure:1.2,aspiration:"turbo"},rpm))).toFixed(3))]),
-    vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.DCT,dctVariant:5,gearboxMode:1,
-      mass:1740,wheelbase:2.78,wheel:2.12,dragArea:.74,grip:11.3,rolling:.15,braking:12,
-      frontWeight:.54,cgHeight:.50,driveLayout:2,frontDrive:.30,engineInertia:.31,
-      launchRpm:3100,clutchTorque:920,shiftCut:.145,thermostatTemp:96,oilStat:108,egtFull:940},
-    audio:{order:[1,2,3,4,5,6],banks:[0,1,0,1,0,1],weights:[1,.98,.97,1,.99,.97],
-      headers:[350,385,420,365,435,400],crossPipe:0,pipes:[.0045,.0047],pipeDiameter:70,
-      twinTurbineModel:1,bankResonance:1,body:112,bodyMix:1.55,rasp:465,raspMix:.52,edge:.15,pulseLength:1.04,decay:72,
-      turbineLoss:.51,turbo:.94,spoolBase:510,spoolSlope:1050,spoolGrain:.08,inductionRush:.38,
-      mufflerHz:3400,closedMufflerHz:1150,independentOutlets:1,valveType:2,valveDefault:1,
-      valveClosed:.62,valveOpen:1.19,blowoff:.38,intake:.83,cabinFilter:1150,cabinExhaustGain:.68,
-      eqBass:2,eqTreble:-2.2},
-    burble:{style:3,threshold:.53,shiftThreshold:.68,force:.66,count:2,chance:.55,shiftChance:.8}
-  }),
-  // Optional R35 large-pipe exhaust approximation; not calibrated against a recording.
-  stockEngine({
-    id:"r35-gtr-vr38-hks-est",name:"R35 GT-R · HKS 風格（估算）",layout:"v",aspiration:"turbo",artwork:null,
-    cylinders:6,cycle:4,bore:95.5,stroke:88.4,compression:9,idle:850,redline:7100,
-    boostPressure:1.2,boostRpm:3300,boostRise:.23,response:6.8,
-    gears:[4.056,2.301,1.595,1.248,1.001,.796],final:3.7,
-    torque:[[850,185],[1500,310],[2200,465],[2800,580],[3300,633],[5300,633],[6000,600],[6800,592],[7100,540]]
-      .map(([rpm,t])=>[rpm,Number((t/(1+.72*boostAt({idle:850,boostRpm:3300,boostPressure:1.2,aspiration:"turbo"},rpm))).toFixed(3))]),
-    vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.DCT,dctVariant:5,gearboxMode:1,
-      mass:1740,wheelbase:2.78,wheel:2.12,dragArea:.74,grip:11.3,rolling:.15,braking:12,
-      frontWeight:.54,cgHeight:.50,driveLayout:2,frontDrive:.30,engineInertia:.31,
-      launchRpm:3100,clutchTorque:920,shiftCut:.145,thermostatTemp:96,oilStat:108,egtFull:940},
-    audio:{order:[1,2,3,4,5,6],banks:[0,1,0,1,0,1],weights:[1,.98,.97,1,.99,.97],
-      headers:[350,385,420,365,435,400],crossPipe:0,pipes:[.0048,.0049],pipeDiameter:85,midStageMs:5,midStageMix:.06,rearStageMs:8,rearStageMix:.07,
-      twinTurbineModel:1,bankResonance:1,body:112,bodyMix:1.55,rasp:465,raspMix:.52,edge:.15,pulseLength:1.04,decay:72,
-      turbineLoss:.51,turbo:.94,spoolBase:510,spoolSlope:1050,spoolGrain:.08,inductionRush:.38,
-      mufflerHz:3400,closedMufflerHz:1150,independentOutlets:1,valveType:2,valveDefault:1,
-      valveClosed:.62,valveOpen:1.19,blowoff:.38,intake:.83,cabinFilter:1150,cabinExhaustGain:.68,
-      eqBass:2,eqTreble:-2.2},
-    burble:{style:3,threshold:.53,shiftThreshold:.68,force:.66,count:2,chance:.55,shiftChance:.8}
-  }),
   // S85B50. Intermediate torque points, acoustics and actuator timings are estimates.
   stockEngine({
     id:"e60-m5-s85", name:"E60 M5 · S85 V10 SMG III", layout:"v", artwork:null,
@@ -5064,8 +5023,6 @@ const stockCarLabels = {
   "f10-m5-s63tu": "F10 M5",
   "f80-m3-competition": "F80 M3 Competition",
   "e60-m5-s85": "E60 M5",
-  "r35-gtr-vr38": "R35 GT-R",
-  "r35-gtr-vr38-hks-est": "R35 GT-R HKS（估算）",
   "f80-550-6mt": "F80 M3 550 PS",
   "g20-m340i-valvetronic": "G20 M340i",
   "9912-gt2rs": "991.2 GT2 RS",
@@ -9372,7 +9329,7 @@ $("applyShiftReference").addEventListener("click", () => {
     $("emSlow").setAttribute("aria-pressed",String(inspectSlow));
   };
   let renderer = null, scene = null, camera = null, engineRoot = null;
-  let modelFrame = null, mountFrame = null, mountRoll = 0, mountPhase = 0;
+  let modelFrame = null, mountFrame = null, mountRoll = 0, mountPhase = 0, focusEngine = false;
   let currentSig = "";
   let currentDefaultDist = 8.4;
   let modelCenter = null;
@@ -10035,105 +9992,82 @@ function assembleMotor(p,spec,outer){
     }
   }
   batch(fixed);batch(drive);
-  if(showExhaust && family==="S85"){
-    // E60 M5 stock-style system: two pipes, one center silencer, two rear cans.
-    // Proportions are visual estimates, not measured OEM dimensions.
-    const eg=new T.Group();root.add(eg);
-    const rear=-front, y=-.72, radiusPipe=.14;
-    const exhaustSteel=metal(0x95999b,.78,.38);
-    const canSteel=metal(0xa7abad,.77,.34);
-    const nearX=head*.71+1.31;
-    const centerX=.43, rearX=1.72;
-    // A single center silencer contains separate paths for both banks.
-    const centerZ=rear-3.45;
-    box(eg,canSteel,0,y,centerZ,1.50,.47,1.15,.18);
-    for(const d of [-1,1]){
-      const x=d*nearX;
-      // Beginning coincides with the end of each engine-side downpipe.
-      pipe(eg,exhaustSteel,radiusPipe,[[x,y,rear-.88],[x,y,rear-1.13],
-        [d*.85,y,rear-1.55],[d*centerX,y,rear-2.1],
-        [d*centerX,y,rear-2.88]],true);
-      // Secondary catalyst on each side before the center silencer.
-      cyl(eg,canSteel,d*centerX,y,rear-2.39,.23,.60,"z",32);
-      hoop(eg,gun,d*centerX,y,rear-2.10,.225,.014);
-      hoop(eg,gun,d*centerX,y,rear-2.68,.225,.014);
-      // Parallel pipes leave the shared center silencer and spread to the rear cans.
-      pipe(eg,exhaustSteel,radiusPipe,[[d*centerX,y,rear-4.01],
-        [d*centerX,y,rear-4.65],[d*.75,y,rear-5.30],
-        [d*1.26,y,rear-5.84],[d*rearX,y,rear-6.08]],true);
-      box(eg,canSteel,d*rearX,y,rear-6.43,1.13,.49,.88,.20);
-      // A rolled seam and mounting brackets make the cans legible in profile.
-      for(const z of [rear-6.09,rear-6.77])
-        box(eg,gun,d*rearX,y,z,1.06,.50,.028,.01);
-      for(const dx of [-.22,.22]){
-        const tipX=d*rearX+dx;
-        pipe(eg,exhaustSteel,.115,[[tipX,y,rear-6.81],[tipX,y,rear-7.15]]);
-        cyl(eg,edge,tipX,y,rear-7.23,.145,.24,"z",32);
-        cyl(eg,dark,tipX,y,rear-7.355,.113,.015,"z",32);
-      }
-      pipe(eg,gun,.035,[[d*rearX,y+.22,rear-6.45],[d*(rearX+.28),y+.45,rear-6.45]],true);
-    }
-    batch(eg);
-  }
-  if(showExhaust && family!=="S85") addFullExhaust(p,destinations,front);
+  if(showExhaust) addFullExhaust(p,destinations,front);
   updateAssembly=(a,f,t)=>{for(const fn of updates)fn(a,f,t)};
   updateAssembly(crankAngle,0,0);
 }
 
   // A complete, always-visible exhaust route. Dimensions are illustrative;
   // bank outlets, turbo positions and vehicle layout determine the routing.
+  // One scene unit represents approximately 100 mm. Vehicle wheelbase sets
+  // the underbody length; routing and silencer dimensions are estimates.
   function addFullExhaust(p, outlets, front) {
     const T=THREE, root=engineRoot, V=(a)=>new T.Vector3(...a);
-    const steel=new T.MeshStandardMaterial({color:0x969ca2,metalness:.78,roughness:.34});
-    const seam=new T.MeshStandardMaterial({color:0x515860,metalness:.73,roughness:.42});
-    const dark=new T.MeshStandardMaterial({color:0x16191d,metalness:.3,roughness:.68});
-    const add=(g,m,x,y,z)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);root.add(o);return o};
-    const tube=(points,r,mat=steel)=>add(new T.TubeGeometry(
-      new T.CatmullRomCurve3(points.map(V)),Math.max(12,points.length*5),r,10,false),mat,0,0,0);
-    const drum=(x,y,z,r,len,mat)=>{const o=add(new T.CylinderGeometry(r,r,len,24),mat,x,y,z);
-      o.rotation.x=Math.PI/2;return o};
-    const silencer=(x,y,z,width,height,len)=>{
-      const profile=[[.30,-.5],[.76,-.48],[.96,-.36],[1,-.22],[1,.22],[.96,.36],[.76,.48],[.30,.5]];
+    const steel=new T.MeshStandardMaterial({color:0x92989e,metalness:.76,roughness:.38});
+    const seam=new T.MeshStandardMaterial({color:0x50565e,metalness:.72,roughness:.44});
+    const dark=new T.MeshStandardMaterial({color:0x15171a,metalness:.28,roughness:.72});
+    const add=(g,m,x,y,z)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);o.userData.exhaust=true;root.add(o);return o};
+    const tube=(points,r,mat=steel)=>{
+      const curve=new T.CatmullRomCurve3(points.map(V));
+      add(new T.TubeGeometry(curve,Math.max(20,points.length*9),r,12,false),mat,0,0,0);
+      return curve;
+    };
+    const drum=(x,y,z,r,len,mat)=>{
+      const o=add(new T.CylinderGeometry(r,r,len,24),mat,x,y,z);
+      o.rotation.x=Math.PI/2;return o;
+    };
+    const can=(x,y,z,width,height,len)=>{
+      const profile=[[.27,-.5],[.72,-.48],[.95,-.36],[1,-.22],[1,.22],[.95,.36],[.72,.48],[.27,.5]];
       const geo=new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h*len)),32);
       geo.scale(width/2,1,height/2);
       const body=add(geo,steel,x,y,z);body.rotation.x=Math.PI/2;
       for(const dz of [-.35,.35]){
-        const rim=new T.CylinderGeometry(1,1,.025,32);
+        const rim=new T.CylinderGeometry(1,1,.035,32);
         rim.scale(width*.49,1,height*.49);
         const ring=add(rim,seam,x,y,z+dz*len);ring.rotation.x=Math.PI/2;
       }
     };
-    const r=Math.max(.085,Math.min(.19,(p.audio?.pipeDiameter??65)/440));
-    const dual=outlets.length>1;
-    const y=-1.53, rear=-front, stretch=Math.max(1.8,Math.min(3.1,front*1.15));
-    const center=rear-stretch, tail=center-stretch*.93;
+    const rearEngine=p.layout==="flat" && /991|GT[23] RS/i.test(p.name);
+    const wheelbase=Math.max(1.8,Math.min(4.5,p.vehicle?.wheelbase??2.8))*10;
+    const start=-front, total=rearEngine?Math.max(7,front+5.8):wheelbase*.90+5.0;
+    const y=rearEngine?-1.65:-1.9, mid=start-total*.46, tail=start-total*.88;
+    const r=Math.max(.16,Math.min(.46,(p.audio?.pipeDiameter??65)/200));
+    const dual=outlets.length>1, sharedMid=dual && /S85|E60/i.test(p.name);
+    const sideExit=!rearEngine, quad=/M[345]/i.test(p.name);
     for(const [i,source] of outlets.entries()){
       const d=dual?(p.layout==="line"?(i?1:-1):(source[0]>=0?1:-1)):1;
-      const x=dual?d*.39:0;
+      const x=dual?d*.68:0;
       const [sx,sy,sz]=source;
-      tube([[sx,sy,sz-.26],[sx,sy-.20,sz-.57],
-        [sx*.70,y+.10,rear-.53],[x,y,center+.46]],r);
-      // Catalytic housing and its joints upstream of the center silencer.
-      const catZ=rear-(stretch-.1)*.56;
-      const catX=sx*.29+x*.71;
-      drum(catX,y+.04,catZ,r*1.65,.48,steel);
-      for(const dz of [-.23,.23])drum(catX,y+.04,catZ+dz,r*1.72,.035,seam);
-      silencer(x,y,center,dual?.64:.91,.39,.88);
-      drum(x,y,center+.44,r*1.12,.11,seam);
-      const rearX=dual?d*.98:0;
-      tube([[x,y,center-.44],[x,y,center-.72],
-        [rearX,y,tail+.49],[rearX,y,tail+.21]],r);
-      silencer(rearX,y,tail,dual?.72:1.03,.43,.77);
-      // Hangers stay attached to the cans.
-      tube([[rearX,y+.17,tail],[rearX+d*.15,y+.38,tail],[rearX+d*.27,y+.41,tail]],.032,seam);
-      const quad=/M[345]|R35|GT-R/i.test(p.name);
-      const tips=dual?(quad?[rearX-.15,rearX+.15]:[rearX]):[-.23,.23];
-      for(const tx of tips){
-        tube([[rearX,y,tail-.38],[tx,y,tail-.53],[tx,y,tail-.72]],r*.85);
-        drum(tx,y,tail-.78,r*1.10,.22,steel);
-        drum(tx,y,tail-.898,r*.88,.016,dark);
+      const feed=tube([[sx,sy,sz-.26],[sx,sy-.3,sz-.8],
+        [sx*.8,y+.20,start-.9],[x,y,mid+1.5],[x,y,mid+.9]],r);
+      // Place the catalyst along the actual pipe centerline.
+      const at=feed.getPointAt(.40), tangent=feed.getTangentAt(.40);
+      const cat=add(new T.CylinderGeometry(r*1.65,r*1.40,Math.min(2.1,total*.18),24),steel,at.x,at.y,at.z);
+      cat.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),tangent);
+      if(!sharedMid) can(x,y,mid,dual?1.12:2.1,1.02,Math.min(3.0,total*.20));
+      tube([[x,y,mid+1.5],[x,y,mid-1.5]],r);
+      if(dual){
+        const rx=sideExit?d*5.15:d*.73;
+        tube([[x,y,mid-1.45],[x,y,mid-2.2],[rx,y,tail+1.4],[rx,y,tail+.75]],r);
+        can(rx,y,tail,sideExit?2.6:1.35,1.15,2.15);
+        const tips=quad?[rx-.73,rx+.73]:[rx];
+        for(const tx of tips){
+          tube([[rx,y,tail-.96],[tx,y,tail-1.38],[tx,y,tail-1.72]],r*.84);
+          drum(tx,y,tail-1.98,r*1.28,.58,steel);
+          drum(tx,y,tail-2.28,r*1.07,.025,dark);
+        }
+      } else {
+        for(const d of [-1,1]){
+          const rx=sideExit?d*5.15:d*.72;
+          tube([[x,y,mid-1.45],[x,y,mid-2.0],[rx,y,tail+1.4],[rx,y,tail+.75]],r*.85);
+          can(rx,y,tail,sideExit?2.4:1.30,1.1,2.1);
+          tube([[rx,y,tail-.95],[rx,y,tail-1.5]],r*.84);
+          drum(rx,y,tail-1.83,r*1.25,.65,steel);
+          drum(rx,y,tail-2.17,r*1.04,.025,dark);
+        }
       }
     }
+    if(sharedMid)can(0,y,mid,3.2,1.05,Math.min(3.0,total*.20));
   }
   // The rubber isolators sit on a stationary crossmember. Only the upper
   // brackets follow the powertrain's small torque displacement.
@@ -10164,7 +10098,12 @@ function assembleMotor(p,spec,outer){
   const fitModel = () => {
     const T=THREE;
     modelFrame.updateMatrixWorld(true);
-    const bounds=new T.Box3().setFromObject(modelFrame);
+    const bounds=new T.Box3();
+    modelFrame.traverse(o=>{
+      if(!o.geometry || (focusEngine && o.userData.exhaust))return;
+      if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+      bounds.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+    });
     if(bounds.isEmpty())return;
     modelCenter=bounds.getCenter(new T.Vector3());
     const {width,height}=modelView.getBoundingClientRect();
@@ -10177,7 +10116,7 @@ function assembleMotor(p,spec,outer){
     let fit=1;
     modelFrame.traverse(o=>{
       const pos=o.geometry?.attributes.position;
-      if(!pos)return;
+      if(!pos || (focusEngine && o.userData.exhaust))return;
       for(let i=0;i<pos.count;i+=pos.count>30000?5:1){
         v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld).sub(modelCenter);
         fit=Math.max(fit,v.dot(dir)+Math.max(Math.abs(v.dot(right))/(aspect*.93),Math.abs(v.dot(up))/margin)/tan);
@@ -10186,6 +10125,12 @@ function assembleMotor(p,spec,outer){
     currentDefaultDist=targetDist=dist=fit*1.025;
     camera.far=Math.max(100,fit*8);camera.updateProjectionMatrix();
   };
+  $("emFocus").addEventListener("click",()=>{
+    focusEngine=!focusEngine;
+    $("emFocus").textContent=focusEngine?"全段視角":"聚焦引擎";
+    $("emFocus").setAttribute("aria-pressed",String(focusEngine));
+    if(renderer && engineRoot){fitModel();lastSceneKey="";}
+  });
   const buildEngine3D = (p) => {
     updateAssembly=null; updateModelHeat=null; turboAngles=[];
     const showingS85Exhaust=showExhaust && engineArchitecture(p).family==="S85";
@@ -10329,7 +10274,7 @@ function rotaryAssembly(p,spec,outer){
     }
 
     const egt=Math.max(0,Number.isFinite(motion.exhaustTemp)?motion.exhaustTemp:24);
-    $("emHeat").textContent=`歧管估計 ${Math.round(egt)} °C`;
+    $("emHeat").textContent=`歧管外壁 ${Math.round(egt)} °C`;
     updateModelHeat?.(egt);
     const rpm = Math.max(0, motion.rpm || 0);
     const isRunning = running || rpm > 40;
