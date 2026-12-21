@@ -1380,7 +1380,7 @@ kbd{
               <span id="emLayoutBadge">I6</span>
               <span class="em-rpm"><strong id="emRpm">0</strong> RPM</span>
               <span id="emBoost">0% 油門</span>
-              <span id="emHeat">排溫 24 °C</span>
+              <span id="emHeat">歧管估計 24 °C</span>
             </div>
           </div>
         </div>
@@ -9469,7 +9469,14 @@ function assembleMotor(p,spec,outer){
   const hotExhaust=metal(0x68625e,.77,.47);
   hotExhaust.emissive.set(0xb52b04);
   hotExhaust.emissiveIntensity=0;
-  updateModelHeat=(temp)=>{const k=Math.max(0,Math.min(1,(temp-480)/420));hotExhaust.emissiveIntensity=.72*k*k;};
+  // exhaustTemp estimates pipe-wall temperature, not exhaust-gas temperature.
+  // Incandescence is faint near 525 °C and increases nonlinearly; scene
+  // exposure, material and actual surface temperatures remain estimates.
+  updateModelHeat=(temp)=>{
+    const k=Math.max(0,Math.min(1,(temp-525)/375));
+    hotExhaust.emissiveIntensity=.45*k*k*k;
+    hotExhaust.emissive.setRGB(1,.035+.10*k,.002);
+  };
   const mesh=(g,geo,mat,x,y,z)=>{const o=new T.Mesh(geo,mat);o.position.set(x,y,z);g.add(o);return o};
   function box(g,m,x,y,z,a,b,c,r=0){
     if(!r)return mesh(g,new T.BoxGeometry(a,b,c),m,x,y,z);
@@ -10181,7 +10188,7 @@ function rotaryAssembly(p,spec,outer){
     }
 
     const egt=Math.max(0,Number.isFinite(motion.exhaustTemp)?motion.exhaustTemp:24);
-    $("emHeat").textContent=`排溫 ${Math.round(egt)} °C`;
+    $("emHeat").textContent=`歧管估計 ${Math.round(egt)} °C`;
     updateModelHeat?.(egt);
     const rpm = Math.max(0, motion.rpm || 0);
     const isRunning = running || rpm > 40;
