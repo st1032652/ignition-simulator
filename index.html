@@ -1373,7 +1373,7 @@ kbd{
               <button type="button" id="emViewMode" aria-pressed="true">切換剖面</button>
               <button type="button" id="emSlow" aria-pressed="false">慢動作</button>
               <button type="button" id="emExpand" aria-pressed="false">放大</button>
-              <button type="button" id="emFocus" aria-pressed="false" title="切換引擎近景與全段排氣視角">聚焦引擎</button>
+              <button type="button" id="emFocus" aria-pressed="true" title="切換引擎近景與全段排氣視角">全段視角</button>
               <span class="engine-model-hint">拖曳 360° 環視 · 滾輪縮放</span>
               <button type="button" id="emResetCam">重設視角</button>
             </div>
@@ -9368,7 +9368,7 @@ $("applyShiftReference").addEventListener("click", () => {
     $("emSlow").setAttribute("aria-pressed",String(inspectSlow));
   };
   let renderer = null, scene = null, camera = null, engineRoot = null;
-  let modelFrame = null, mountFrame = null, mountRoll = 0, mountPhase = 0, focusEngine = false;
+  let modelFrame = null, mountFrame = null, mountRoll = 0, mountPhase = 0, focusEngine = true;
   let flowEmitters=[], flowCloud=null, flowParticles=[], flowAttributes=null;
   let flameGroups=[];
   let currentSig = "";
@@ -10432,8 +10432,8 @@ function assembleMotor(p,spec,outer){
   });
   const buildEngine3D = (p) => {
     updateAssembly=null; updateModelHeat=null; turboAngles=[];
-    const showingS85Exhaust=showExhaust && engineArchitecture(p).family==="S85";
-    yaw=targetYaw=showingS85Exhaust?1.56:showExhaust?1.30:isExterior?DEFAULT_YAW:1.32;
+    const showingS85Exhaust=!focusEngine && showExhaust && engineArchitecture(p).family==="S85";
+    yaw=targetYaw=showingS85Exhaust?1.56:showExhaust && !focusEngine?1.30:isExterior?DEFAULT_YAW:1.32;
     pitch=targetPitch=showingS85Exhaust?.37:isExterior?DEFAULT_PITCH:.14;
     engineRoot.position.set(0,0,0);engineRoot.rotation.set(0,0,0);
     clearGroup(engineRoot);
