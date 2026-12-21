@@ -1959,7 +1959,7 @@ class MotorSynth {
   scheduleExhaustBurst(start, strength, tone, duration, side, crack = 0, openFront = 0, brightness = .5, muffled = false) {
     if (this.beats.length >= 64 || strength <= 0) return;
     const length = Math.max(1, Math.round(this.rate * duration));
-    const width = (tone === 1 ? .00039 : tone === 2 ? .00145 : .00078) *
+    const width = (tone === 3 ? .0011 : tone === 1 ? .00039 : tone === 2 ? .00145 : .00078) *
       this.rate * (.83 + .34 * this.random()) * (1.55 - 1.1 * brightness);
     this.beats.push({start,length,width,strength,tone,side,crack,openFront,brightness,muffled,
       low:0, radiationLow:0, lowAlpha: muffled ? 1 - Math.exp(-2 * Math.PI * 850 / this.rate) : 0,
@@ -2330,9 +2330,10 @@ class MotorSynth {
           if (this.throttle > .32 && this.overrun < .1 && load > .4) this.liftBurn = null;
           else {
             const energy = liftBurn.energy * jitter * (.76 + .27 * this.random());
-            const tone = energy > .82 ? 2 : 0;
+            const wet=Boolean(config.wetBurble);
+            const tone = wet ? 3 : energy > .82 ? 2 : 0;
             this.scheduleExhaustBurst(this.beatClock + Math.ceil(transit), energy,
-              tone, .042 + Math.min(.085,energy * .052), config.banks[event]);
+              tone, wet ? .019 + Math.min(.028,energy*.023) : .042 + Math.min(.085,energy * .052), config.banks[event]);
             liftBurn.energy *= .59 + .24 * this.random();
             liftBurn.at = this.beatClock + this.rate * .001 *
               Math.max(15,liftBurn.gap + liftBurn.spread * (2 * this.random() - 1));
@@ -2430,6 +2431,15 @@ class MotorSynth {
           (1.35 + beat.brightness * (.85 * hiss + .65 * this.flowNoise));
         let wave = beat.strength * (attack + front * (.79 + .39 * beat.crack) + texture * beat.tail *
           Math.min(1, x * 2) * Math.min(1, (beat.length - age) / (this.rate * .002)));
+        if (beat.tone===3) {
+          // Short, irregular low-mid pressure releases for stock overrun.
+          const t=age/this.rate;
+          const f=185+135*Math.min(1,beat.width/(this.rate*.0016));
+          const phase=2*Math.PI*(f*t-1100*t*t);
+          const envelope=Math.min(1,t/.0018)*Math.exp(-t/.009)*
+            Math.min(1,(beat.length-age)/(this.rate*.004));
+          wave=beat.strength*envelope*(.62*Math.sin(phase)+.21*Math.sin(phase*1.71)+.18*hiss);
+        }
         if (beat.muffled) {
           beat.low += (wave - beat.low) * beat.lowAlpha;
           wave = .14 * wave + .86 * beat.low;
@@ -3317,6 +3327,7 @@ const engineFields = {
   "audio.cutGain": [.05, 1, .01],
   "audio.blowoff": [0, 2.5, .01],
   "audio.shiftSound": [0, 2.5, .01],
+  "audio.wetBurble": [0, 1, 1],
   "audio.cabinFilter": [220, 2800, 1],
   "audio.cabinExhaustGain": [0, 2, .01],
   "audio.cabinIntakeGain": [0, 4, .01],
@@ -3673,9 +3684,11 @@ const stockEngines = [
       shiftTrain:64,shiftTail:22,shiftGap:17,shiftSpread:7,shiftSequence:1}
   }),
   ...(f80Preset ? [withProfileDefaults({...f80Preset,
-    // Stock S55: a short, load-dependent DCT bark and sparse overrun.
-    burble:{...f80Preset.burble,style:3,force:.53,count:2,threshold:.48,
-      chance:.48,delay:72,gap:105,spread:26,shiftThreshold:.60,shiftChance:.88,
+    // Stock S55 cabin retains intake and structure with a restrained rear path.
+    audio:{...f80Preset.audio,wetBurble:1,cabinFilter:1080,cabinExhaustGain:.64,
+      cabinIntakeGain:1.65,cabinMechanicalGain:1.18},
+    burble:{...f80Preset.burble,style:3,force:.66,count:3,threshold:.43,
+      chance:.76,delay:58,gap:81,spread:29,shiftThreshold:.60,shiftChance:.88,
       shiftForce:.68,shiftCrack:.28,shiftTone:.64,shiftSequence:1,
       shiftTrain:0,shiftTail:24,shiftDelay:0}
   })] : []),
@@ -7948,6 +7961,7 @@ const fieldGroups = {
   soundFields: [
     ["audio.stereo", "立體聲分離", "%", null, {scale: 100}],
     ["audio.shiftSound", "換檔機械音量", "×"],
+    ["audio.wetBurble", "短促收油爆音", null, null, {options:[[0,"一般"],[1,"短促低頻"]]}],
     ["audio.cabinFilter", "車內排氣高頻截止", "Hz"],
     ["audio.cabinExhaustGain", "車內排氣音量", "×"],
     ["audio.cabinIntakeGain", "車內進氣音量", "×"],
