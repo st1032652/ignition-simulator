@@ -10391,7 +10391,7 @@ function assembleMotor(p,spec,outer){
     const T=THREE;
     modelFrame.updateMatrixWorld(true);
     const bounds=new T.Box3();
-    modelFrame.traverse(o=>{
+    (focusEngine?engineRoot:modelFrame).traverse(o=>{
       if(!o.geometry || o.userData.flow || (focusEngine && o.userData.exhaust))return;
       if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
       bounds.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
@@ -10408,7 +10408,7 @@ function assembleMotor(p,spec,outer){
     const tan=Math.tan(camera.fov*Math.PI/360);
     const margin=width<650?Math.max(.51,1-75/height):.88;
     let fit=1;
-    modelFrame.traverse(o=>{
+    (focusEngine?engineRoot:modelFrame).traverse(o=>{
       const pos=o.geometry?.attributes.position;
       if(!pos || o.userData.flow || (focusEngine && o.userData.exhaust))return;
       for(let i=0;i<pos.count;i+=pos.count>30000?5:1){
