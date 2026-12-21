@@ -1373,7 +1373,6 @@ kbd{
               <button type="button" id="emViewMode" aria-pressed="true">切換剖面</button>
               <button type="button" id="emSlow" aria-pressed="false">慢動作</button>
               <button type="button" id="emExpand" aria-pressed="false">放大</button>
-              <button type="button" id="emZPipe" aria-pressed="false" hidden>Z Pipe</button>
               <button type="button" id="emFocus" aria-pressed="false" title="切換引擎近景與全段排氣視角">聚焦引擎</button>
               <span class="engine-model-hint">拖曳 360° 環視 · 滾輪縮放</span>
               <button type="button" id="emResetCam">重設視角</button>
@@ -3250,7 +3249,7 @@ const engineFields = {
   "vehicle.tractionControl": [0, 1, .01],
   "audio.pulse": [.05, 4, .01],
   "audio.body": [35, 650, 1],
-  "audio.crossPipe": [0, 3, 1],
+  "audio.crossPipe": [0, 4, 1],
   "audio.cycleVariation": [0, .4, .01],
   "audio.intakeHz": [100, 4000, 1],
   "audio.itb": [0, 1, 1],
@@ -3815,15 +3814,10 @@ function formatPowerToWeight(powerKw, massKg) {
   return ratioFormat.format(powerKw * 1000 / wattsPerPS / (massKg / 1000)) + " PS/t";
 }
 
-const zPipeUpgrades=new Set();
-function supportsZPipe(engine){
-  return engine.layout==="line" && !!engine.audio?.twinTurbineModel && /S55|F80/i.test(engine.name);
-}
 function getAudioConfig(engine) {
   const cylinderCapacity = displacement(engine) / engine.cylinders;
   return {
     ...engine.audio,
-    ...(supportsZPipe(engine) && zPipeUpgrades.has(engine.id) ? {crossPipe:4} : {}),
     formula: engine.vehicle.gearboxType === Gearbox.F1,
     cycleDegrees: engine.layout === "rotary" ? 360 : engine.cycle * 180,
     rotary: engine.layout === "rotary",
@@ -7902,7 +7896,7 @@ const fieldGroups = {
     ["audio.alsEnergy","燃爆能量","×"]
   ],
   pipeFields: [
-    ["audio.crossPipe", "排氣匯流", null, null, {options:[[0,"獨立雙管"],[1,"X-pipe"],[2,"H-pipe"],[3,"合流單管"]]}],
+    ["audio.crossPipe", "排氣匯流", null, null, {options:[[0,"獨立雙管"],[1,"X-pipe"],[2,"H-pipe"],[3,"合流單管"],[4,"Z-pipe"]]}],
     ["audio.midStageMs","中段反射延遲","ms","以估計值模擬中段傳遞時間。"],
     ["audio.midStageMix","中段反射強度","%",null,{scale:100}],
     ["audio.rearStageMs","尾段反射延遲","ms","以估計值模擬尾段傳遞時間。"],
@@ -10044,7 +10038,7 @@ function assembleMotor(p,spec,outer){
     const y=rearEngine?-1.65:-1.9, mid=start-total*.46, tail=start-total*.88;
     const r=Math.max(.16,Math.min(.46,(p.audio?.pipeDiameter??65)/200));
     const dual=outlets.length>1, sharedMid=dual && /S85|E60/i.test(p.name);
-    const zPipe=dual && supportsZPipe(p) && zPipeUpgrades.has(p.id);
+    const zPipe=dual && p.audio?.crossPipe===4;
     const sideExit=!rearEngine, quad=/M[345]/i.test(p.name);
     for(const [i,source] of outlets.entries()){
       const d=dual?(p.layout==="line"?(i?1:-1):(source[0]>=0?1:-1)):1;
@@ -10224,13 +10218,6 @@ function assembleMotor(p,spec,outer){
     currentDefaultDist=targetDist=dist=fit*1.025;
     camera.far=Math.max(100,fit*8);camera.updateProjectionMatrix();
   };
-  $("emZPipe").addEventListener("click",()=>{
-    if(!supportsZPipe(engine))return;
-    if(zPipeUpgrades.has(engine.id))zPipeUpgrades.delete(engine.id);
-    else zPipeUpgrades.add(engine.id);
-    audio.post?.({kind:"engine",config:getAudioConfig(engine)});
-    lastSceneKey="";
-  });
   $("emFocus").addEventListener("click",()=>{
     focusEngine=!focusEngine;
     $("emFocus").textContent=focusEngine?"全段視角":"聚焦引擎";
@@ -10367,10 +10354,7 @@ function rotaryAssembly(p,spec,outer){
 
     const p = engine;
     showExhaust=true;
-    const zEnabled=zPipeUpgrades.has(p.id) && supportsZPipe(p);
-    $("emZPipe").hidden=!supportsZPipe(p);
-    $("emZPipe").setAttribute("aria-pressed",String(zEnabled));
-    $("emZPipe").textContent=zEnabled?"Z Pipe · 還原原廠":"改裝 Z Pipe";
+    const zEnabled=p.audio?.crossPipe===4;
     const sig = [zEnabled,
       p.id, p.layout, p.cylinders,p.rotorVolume, Math.round((p.bore || 86) * 10),
       Math.round((p.stroke || 86) * 10), Math.round((p.compression || 10) * 10),
