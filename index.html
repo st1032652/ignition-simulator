@@ -1324,6 +1324,14 @@ kbd{
   .gauge-options .temperature-strip{width:100%;justify-content:space-between}
 }
 
+/* Keep the monitor between the wordmark and the page controls. */
+@media (min-width: 520px) {
+  .top-inner { gap: clamp(10px, 1.6vw, 24px) }
+  .top-inner > .brand, .top-inner > .primary-pages { flex: none }
+  .top-inner > #scope { display:block; flex:1 1 0; width:0; min-width:0; height:34px }
+  .scope.top-monitor { display:flex; height:auto; min-height:34px; padding-block:3px }
+  .top-monitor .sprint-banner { margin-left:auto }
+}
 </style>
 </head>
 <body>
@@ -6312,6 +6320,13 @@ document.addEventListener("visibilitychange", () => {
 
 const tach = $("tach");
 const scope = $("scope");
+const headerMonitor = matchMedia("(min-width: 520px)");
+function placeMonitor() {
+  const anchor = headerMonitor.matches ? document.querySelector(".top-inner > .primary-pages") : $("sprintReadout");
+  anchor.before(scope);
+}
+placeMonitor();
+headerMonitor.addEventListener("change", placeMonitor);
 const tachCtx = tach.getContext("2d");
 const scopeCtx = scope.getContext("2d");
 const rpmText = $("rpm");
