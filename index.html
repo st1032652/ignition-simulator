@@ -10040,9 +10040,22 @@ function assembleMotor(p,spec,outer){
       add(new T.TubeGeometry(curve,Math.max(20,points.length*9),r,12,false),mat,0,0,0);
       return curve;
     };
-    const drum=(x,y,z,r,len,mat)=>{
-      const o=add(new T.CylinderGeometry(r,r,len,24),mat,x,y,z);
-      o.rotation.x=Math.PI/2;return o;
+    const inner=new T.MeshStandardMaterial({color:0x292a2d,metalness:.43,roughness:.69,side:T.DoubleSide});
+    const lip=new T.MeshStandardMaterial({color:0x81878c,metalness:.82,roughness:.31,side:T.DoubleSide});
+    // The outlet has an open bore, a thin rolled lip and an inner wall
+    // extending back into the silencer. No face spans the opening.
+    const exhaustTip=(x,y,end,radius,length)=>{
+      const wall=Math.max(.018,radius*.085), inside=radius-wall;
+      const shell=add(new T.CylinderGeometry(radius*.96,radius,length,40,1,true),
+        steel,x,y,end+length/2);
+      shell.rotation.x=Math.PI/2;
+      const bore=add(new T.CylinderGeometry(inside*.96,inside,length,40,1,true),
+        inner,x,y,end+length/2);
+      bore.rotation.x=Math.PI/2;
+      const rim=add(new T.RingGeometry(inside,radius,40),lip,x,y,end);
+      rim.rotation.y=Math.PI;
+      const roll=add(new T.TorusGeometry(radius-wall*.42,wall*.42,8,40),lip,x,y,end);
+      flowEmitters.push({x,y,z:end-.025,r:inside});
     };
     const can=(x,y,z,width,height,len)=>{
       const profile=[[.27,-.5],[.72,-.48],[.95,-.36],[1,-.22],[1,.22],[.95,.36],[.72,.48],[.27,.5]];
@@ -10050,7 +10063,7 @@ function assembleMotor(p,spec,outer){
       geo.scale(width/2,1,height/2);
       const body=add(geo,steel,x,y,z);body.rotation.x=Math.PI/2;
       for(const dz of [-.35,.35]){
-        const rim=new T.CylinderGeometry(1,1,.035,32);
+        const rim=new T.CylinderGeometry(1,1,.035,32,1,true);
         rim.scale(width*.49,1,height*.49);
         const ring=add(rim,seam,x,y,z+dz*len);ring.rotation.x=Math.PI/2;
       }
@@ -10083,10 +10096,7 @@ function assembleMotor(p,spec,outer){
         const tips=quad?[rx-.73,rx+.73]:[rx];
         for(const tx of tips){
           tube([[rx,y,tail-.96],[tx,y,tail-1.38],[tx,y,tail-1.72]],r*.84);
-          const tip=add(new T.CylinderGeometry(r*1.28,r*1.28,.58,24,1,true),steel,tx,y,tail-1.98);
-          tip.rotation.x=Math.PI/2;
-          const bore=drum(tx,y,tail-2.08,r*1.06,.015,dark);
-          flowEmitters.push({x:tx,y,z:tail-2.30,r:r*1.07});
+          exhaustTip(tx,y,tail-2.30,r*1.28,.65);
         }
       } else {
         for(const d of [-1,1]){
@@ -10094,10 +10104,7 @@ function assembleMotor(p,spec,outer){
           tube([[x,y,mid-1.45],[x,y,mid-2.0],[rx,y,tail+1.4],[rx,y,tail+.75]],r*.85);
           can(rx,y,tail,sideExit?2.4:1.30,1.1,2.1);
           tube([[rx,y,tail-.95],[rx,y,tail-1.5]],r*.84);
-          const tip=add(new T.CylinderGeometry(r*1.25,r*1.25,.65,24,1,true),steel,rx,y,tail-1.83);
-          tip.rotation.x=Math.PI/2;
-          drum(rx,y,tail-2.00,r*1.03,.015,dark);
-          flowEmitters.push({x:rx,y,z:tail-2.19,r:r*1.04});
+          exhaustTip(rx,y,tail-2.19,r*1.25,.70);
         }
       }
     }
