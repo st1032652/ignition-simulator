@@ -1222,6 +1222,19 @@ kbd{
   box-shadow:0 0 0 1px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(255,255,255,.06);
 }
 .engine-model-view.is-orbiting{cursor:grabbing}
+
+@media(max-width:740px){
+ #engineModelView.expanded .engine-model-hud{bottom:calc(178px + env(safe-area-inset-bottom))}
+ #driverControls.model-expanded-controls{position:fixed!important;z-index:10001!important;bottom:0!important;left:0!important;right:0!important;width:auto!important;display:grid!important;grid-template-columns:minmax(68px,1fr) minmax(120px,1.7fr) minmax(68px,1fr)!important;grid-template-rows:150px!important;gap:8px!important;padding:8px 10px calc(8px + env(safe-area-inset-bottom))!important;background:rgba(10,12,15,.85)!important;border:0!important;}
+ #driverControls.model-expanded-controls .driver-heading,#driverControls.model-expanded-controls .ignition-controls,#driverControls.model-expanded-controls .clutch-control,#driverControls.model-expanded-controls .drive-selectors,#driverControls.model-expanded-controls #mSetup,#driverControls.model-expanded-controls #openF80Computer{display:none!important}
+ #driverControls.model-expanded-controls .pedal-levels{display:contents!important}
+ #driverControls.model-expanded-controls .pedal-level{grid-row:1!important;min-height:0!important;height:150px!important}
+ #driverControls.model-expanded-controls .pedal-level:first-child{grid-column:3!important}
+ #driverControls.model-expanded-controls .pedal-level:last-child{grid-column:1!important}
+ #driverControls.model-expanded-controls .driving-controls{grid-column:2!important;grid-row:1!important;display:grid!important;grid-template-columns:1fr 1fr!important;align-self:end!important;gap:6px!important}
+ #driverControls.model-expanded-controls .shifter{min-width:0!important;min-height:56px!important}
+}
+
 #engineModelView.expanded{position:fixed;inset:0;z-index:9999;border-radius:0;background:radial-gradient(ellipse at 50% 40%,#303640,#0a0c10 72%)}
 #engineModelView.expanded .engine-model-top-hud{top:max(10px,env(safe-area-inset-top))}
 #engineModelView.expanded .engine-model-hud{bottom:max(10px,env(safe-area-inset-bottom))}
@@ -9259,9 +9272,18 @@ $("applyShiftReference").addEventListener("click", () => {
 
   const anchor=document.createComment("engine viewport");
   modelView.before(anchor);
+  const driver=$('driverControls'), driverAnchor=document.createComment('driver controls');
+  driver.before(driverAnchor);
+  function syncExpandedControls(){
+    const on=modelView.classList.contains('expanded') && matchMedia('(max-width:740px)').matches;
+    if(on){document.body.append(driver);driver.classList.add('model-expanded-controls');}
+    else {driver.classList.remove('model-expanded-controls');driverAnchor.after(driver);}
+  }
+  addEventListener('resize',syncExpandedControls);
   function expand(on){
     if(on)document.body.append(modelView);else anchor.after(modelView);
     modelView.classList.toggle("expanded",on);
+    syncExpandedControls();
     $("emExpand").textContent=on?"縮小":"放大";
     $("emExpand").setAttribute("aria-pressed",String(on));
   }
