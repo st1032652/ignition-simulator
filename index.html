@@ -9632,7 +9632,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
   const T=THREE,length=curve.getLength();
   if(length<.04)return;
   // Pre-sample each duct. Dots use a single GPU point draw per segment.
-  const n=Math.max(1,Math.floor(length/2.3)),capacity=Math.ceil(length*26)+2;
+  const n=Math.max(1,Math.floor(length/2.3)),capacity=Math.ceil(length*78)+2;
   const markers=new T.InstancedMesh(new T.ConeGeometry(Math.min(.063,r*.39),Math.min(length*.48,.19,r*1.12),8),
     new T.MeshBasicMaterial({color}),n);
   markers.frustumCulled=false;markers.userData.gas=true;
@@ -9670,7 +9670,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     }
     markers.instanceMatrix.needsUpdate=true;
     const lift=event<0?1:Math.sin(phase)**2;
-    const count=Math.min(capacity,Math.ceil(length*(4+22*density)*lift));
+    const count=Math.min(capacity,Math.ceil(length*(3+72*density**1.35)*lift));
     for(let j=0;j<count;j++){
       const t=((j*.61803399+travel/length)%1)*steps,k=Math.min(steps-1,Math.floor(t));
       pos.lerpVectors(samples[k],samples[k+1],t-k);
@@ -11420,8 +11420,8 @@ function rotaryAssembly(p,spec,outer){
 
       updateAssembly?.(crankAngle,firingIntensity,throttle);
       if(!isExterior){
-        if(rpm>0)gasTravel+=dt*(.85+Math.min(2,rpm/2800)+throttle)*(inspectSlow&&!trial ? .45 : 1);
-        const density=trial ? throttle : Math.min(1,.48*rpm/Math.max(1,p.redline||7000)+.52*throttle);
+        if(rpm>0)gasTravel+=dt*(.55+Math.min(4.5,rpm/1400)+4*throttle**2)*(inspectSlow&&!trial ? .45 : 1);
+        const density=trial ? throttle : Math.min(1,.38*rpm/Math.max(1,p.redline||7000)+.62*throttle);
         for(const animate of gasPaths)animate(gasTravel,crankAngle,density);
       }
       for (const ru of rotaryUnits) {
