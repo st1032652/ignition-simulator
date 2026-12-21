@@ -1380,6 +1380,7 @@ kbd{
               <span id="emLayoutBadge">I6</span>
               <span class="em-rpm"><strong id="emRpm">0</strong> RPM</span>
               <span id="emBoost">0% 油門</span>
+              <span id="emHeat">排溫 24 °C</span>
             </div>
           </div>
         </div>
@@ -9453,7 +9454,7 @@ function engineArchitecture(p) {
     itb:!!a.itb||family==="S85",valves:p.cycle===2?0:m.valvesPerCylinder??4,
     cooler:m.cooler??(family==="S55"?"top":family==="B58"||family==="S58"?"integrated":"external")};
 }
-let updateAssembly=null, inspectSlow=false, showExhaust=false;
+let updateAssembly=null, updateModelHeat=null, inspectSlow=false, showExhaust=false;
 function assembleMotor(p,spec,outer){
   const T=THREE, PI=Math.PI, tau=2*PI, V=(...v)=>new T.Vector3(...v);
   const {rows,family,turbos,hot,flat,w,itb,valves,cooler}=spec;
@@ -9465,6 +9466,10 @@ function assembleMotor(p,spec,outer){
     rubber=metal(0x101215,.07,.63),carbon=metal(0x212429,.24,.39), iron=metal(0x68625e,.77,.47),
     bronze=metal(0xb88755,.75,.33), copper=metal(0xac552a,.76,.34), dark=metal(0x090b0f,.1,.77),
     blue=metal(0x276db6,.41,.3), red=metal(0x952124,.48,.32);
+  const hotExhaust=metal(0x68625e,.77,.47);
+  hotExhaust.emissive.set(0xb52b04);
+  hotExhaust.emissiveIntensity=0;
+  updateModelHeat=(temp)=>{const k=Math.max(0,Math.min(1,(temp-480)/420));hotExhaust.emissiveIntensity=.72*k*k;};
   const mesh=(g,geo,mat,x,y,z)=>{const o=new T.Mesh(geo,mat);o.position.set(x,y,z);g.add(o);return o};
   function box(g,m,x,y,z,a,b,c,r=0){
     if(!r)return mesh(g,new T.BoxGeometry(a,b,c),m,x,y,z);
@@ -9832,7 +9837,7 @@ function assembleMotor(p,spec,outer){
     const i=outlets===1?0:hot?rowEvent(port)%2:inline?Number(port.id>Math.ceil(p.cylinders/2)):Number(port.b>=rows.length/2);
     const to=destinations[i],from=port.point,sign=port.sign;
     const delta=p.audio.headers[port.event??rowEvent(port)]/1000;
-    pipe(fixed,iron,Math.min(.153,radius*.31),[from,[from[0]+sign*(.23+delta*.34),from[1]-.14,from[2]],
+    pipe(fixed,hotExhaust,Math.min(.153,radius*.31),[from,[from[0]+sign*(.23+delta*.34),from[1]-.14,from[2]],
       [to[0]+sign*.16,to[1]+.59,from[2]*.42+to[2]*.58], [to[0],to[1]+.24,to[2]-.14]],true);
   }
   function rowEvent(port){return p.audio.order.indexOf(port.id)}
@@ -9887,7 +9892,7 @@ function assembleMotor(p,spec,outer){
     if(outer || (showExhaust && family==="S85")){
       const endX=x+d*(hot?.15:.31);
       const outletY=flat?-1.46:-.72;
-      pipe(fixed,iron,Math.min(.24,p.audio.pipeDiameter/335),[[x,y+(turbos?0:.24),z-(turbos?.31:.14)],
+      pipe(fixed,hotExhaust,Math.min(.24,p.audio.pipeDiameter/335),[[x,y+(turbos?0:.24),z-(turbos?.31:.14)],
         [endX,y-.17,z-.62],[endX,outletY,z-.97],[endX,outletY,-front-.89]],true);
       cyl(fixed,iron,endX,outletY,-front-.52,.26,.68,"z");
       hoop(fixed,edge,endX,outletY,-front-.88,.204,.029);
@@ -10043,7 +10048,7 @@ function assembleMotor(p,spec,outer){
     camera.far=Math.max(100,fit*8);camera.updateProjectionMatrix();
   };
   const buildEngine3D = (p) => {
-    updateAssembly=null; turboAngles=[];
+    updateAssembly=null; updateModelHeat=null; turboAngles=[];
     const showingS85Exhaust=showExhaust && engineArchitecture(p).family==="S85";
     yaw=targetYaw=showingS85Exhaust?1.56:isExterior?DEFAULT_YAW:1.32;
     pitch=targetPitch=showingS85Exhaust?.37:isExterior?DEFAULT_PITCH:.14;
@@ -10175,6 +10180,9 @@ function rotaryAssembly(p,spec,outer){
       currentSig = sig;
     }
 
+    const egt=Math.max(0,Number.isFinite(motion.exhaustTemp)?motion.exhaustTemp:24);
+    $("emHeat").textContent=`排溫 ${Math.round(egt)} °C`;
+    updateModelHeat?.(egt);
     const rpm = Math.max(0, motion.rpm || 0);
     const isRunning = running || rpm > 40;
     const visualRpm = inspectSlow ? rpm/40 : rpm;
@@ -10250,7 +10258,7 @@ function rotaryAssembly(p,spec,outer){
         });
       }
 
-      const sceneKey=[sig,w,h,yaw.toFixed(4),pitch.toFixed(4),dist.toFixed(4),inspectSlow].join("|");
+      const sceneKey=[sig,w,h,yaw.toFixed(4),pitch.toFixed(4),dist.toFixed(4),inspectSlow,Math.round(egt)].join("|");
       if(isRunning || sceneKey!==lastSceneKey || lastRunning){
         renderer.render(scene, camera);
         lastSceneKey=sceneKey;
