@@ -1390,7 +1390,7 @@ kbd{
           </div>
           <div class="engine-model-view" id="engineModelView" hidden>
             <canvas id="engineModelCanvas" role="img" aria-label="即時 3D 引擎運作模型"></canvas>
-            <span id="sectionRate" hidden style="position:absolute;top:44px;left:8px;background:#141a23e8;color:#9de5ff;padding:4px 8px;border-radius:6px;pointer-events:none;font-size:12px">剖面慢放 · 180 RPM</span><div id="gasKey" hidden><b style="color:#66dcff">吸氣</b> → <b id="chargeKey" style="color:#7df9a0">增壓 → </b>汽缸 → <b style="color:#ff9656">廢氣 → 尾管</b></div>
+            <div id="gasKey" hidden><b style="color:#66dcff">吸氣</b> → <b id="chargeKey" style="color:#7df9a0">增壓 → </b>汽缸 → <b style="color:#ff9656">廢氣 → 尾管</b></div>
             <div class="engine-model-top-hud">
               <button type="button" id="emViewMode" aria-pressed="true">切換剖面</button>
               <button type="button" id="emSlow" aria-pressed="false">慢動作</button>
@@ -11357,14 +11357,7 @@ function rotaryAssembly(p,spec,outer){
     updateModelHeat?.(egt);
     const rpm = trial?22:Math.max(0, motion.rpm || 0);
     const isRunning = running || rpm > 40;
-    // Display motion below the sampling limit in section view.
-    // Engine physics and audio continue at the actual RPM.
-    const visualRpm = trial?rpm:inspectSlow ? Math.min(rpm/40,30) :
-      !isExterior ? Math.min(rpm,180) : rpm;
-    const slowedSection=!isExterior&&!trial&&!inspectSlow&&rpm>180;
-    $("emRpm").title=slowedSection?"剖面動作以 180 RPM 慢放，數值顯示實際轉速":"實際轉速";
-    $("gasKey").hidden=isExterior;
-    $("sectionRate").hidden=!slowedSection;
+    const visualRpm = trial?rpm:inspectSlow ? Math.min(rpm/40,30) : rpm;
     crankAngle += (visualRpm / 60) * Math.PI * 2 * dt;
 
     const throttle = trial?$("trialFlow").valueAsNumber/100:motion.throttleBody || 0;
