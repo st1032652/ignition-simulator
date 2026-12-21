@@ -10243,10 +10243,9 @@ function assembleMotor(p,spec,outer){
           float a=wispy*wispy*opacity;
           if(a<0.002)discard;
           vec3 coolSmoke=vec3(0.76,0.80,0.85);
-          vec3 hotGas=vec3(1.0,0.52,0.22);
           vec3 spark=vec3(1.0,0.88,0.55);
-          vec3 col=mix(coolSmoke,hotGas,clamp(vHeat,0.0,1.0));
-          if(vHeat>1.15)col=spark;
+          // Normal exhaust is nearly transparent. Only actual sparks glow.
+          vec3 col=vHeat>1.15?spark:coolSmoke;
           gl_FragColor=vec4(col,a);
         }`
     });
@@ -10354,8 +10353,9 @@ function assembleMotor(p,spec,outer){
           heat.setX(i,1.4);
         }else{
           size.setX(i,port.r*(1.35+ageP*7.2));
-          alpha.setX(i,(.11+.05*rate)*Math.min(1,ageP*10)*(1-ageP)**1.45);
-          heat.setX(i,burstActive?(1-ageP)*1.1:Math.max(0,(1-ageP*3)*(load*.65)));
+          const condensation=.32+.68*Math.exp(-Math.max(0,rpm-800)/2200);
+          alpha.setX(i,(.07+.025*rate)*condensation*Math.min(1,ageP*10)*(1-ageP)**1.45);
+          heat.setX(i,0);
         }
       }else {size.setX(i,1);alpha.setX(i,0);heat.setX(i,0);}
     }
