@@ -10092,12 +10092,23 @@ function assembleMotor(p,spec,outer){
       new T.CatmullRomCurve3(points.map(V)),Math.max(12,points.length*5),r,10,false),mat,0,0,0);
     const drum=(x,y,z,r,len,mat)=>{const o=add(new T.CylinderGeometry(r,r,len,24),mat,x,y,z);
       o.rotation.x=Math.PI/2;return o};
+    const silencer=(x,y,z,width,height,len)=>{
+      const profile=[[.30,-.5],[.76,-.48],[.96,-.36],[1,-.22],[1,.22],[.96,.36],[.76,.48],[.30,.5]];
+      const geo=new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h*len)),32);
+      geo.scale(width/2,1,height/2);
+      const body=add(geo,steel,x,y,z);body.rotation.x=Math.PI/2;
+      for(const dz of [-.35,.35]){
+        const rim=new T.CylinderGeometry(1,1,.025,32);
+        rim.scale(width*.49,1,height*.49);
+        const ring=add(rim,seam,x,y,z+dz*len);ring.rotation.x=Math.PI/2;
+      }
+    };
     const r=Math.max(.085,Math.min(.19,(p.audio?.pipeDiameter??65)/440));
     const dual=outlets.length>1;
     const y=-1.53, rear=-front, stretch=Math.max(1.8,Math.min(3.1,front*1.15));
     const center=rear-stretch, tail=center-stretch*.93;
     for(const [i,source] of outlets.entries()){
-      const d=dual?(i? -1:1):1;
+      const d=dual?(p.layout==="line"?(i?1:-1):(source[0]>=0?1:-1)):1;
       const x=dual?d*.39:0;
       const [sx,sy,sz]=source;
       tube([[sx,sy,sz-.26],[sx,sy-.20,sz-.57],
@@ -10107,13 +10118,12 @@ function assembleMotor(p,spec,outer){
       const catX=sx*.29+x*.71;
       drum(catX,y+.04,catZ,r*1.65,.48,steel);
       for(const dz of [-.23,.23])drum(catX,y+.04,catZ+dz,r*1.72,.035,seam);
-      const mid=add(new T.BoxGeometry(dual?.64:.83,.39,.88),steel,x,y,center);
+      silencer(x,y,center,dual?.64:.91,.39,.88);
       drum(x,y,center+.44,r*1.12,.11,seam);
       const rearX=dual?d*.98:0;
       tube([[x,y,center-.44],[x,y,center-.72],
         [rearX,y,tail+.49],[rearX,y,tail+.21]],r);
-      add(new T.BoxGeometry(dual?.72:1.03,.43,.77),steel,rearX,y,tail);
-      for(const dz of [-.37,.37])add(new T.BoxGeometry(dual?.73:1.04,.44,.028),seam,rearX,y,tail+dz);
+      silencer(rearX,y,tail,dual?.72:1.03,.43,.77);
       // Hangers stay attached to the cans.
       tube([[rearX,y+.17,tail],[rearX+d*.15,y+.38,tail],[rearX+d*.27,y+.41,tail]],.032,seam);
       const quad=/M[345]|R35|GT-R/i.test(p.name);
