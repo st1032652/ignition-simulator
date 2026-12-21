@@ -1373,6 +1373,7 @@ kbd{
               <button type="button" id="emViewMode" aria-pressed="true">切換剖面</button>
               <button type="button" id="emSlow" aria-pressed="false">慢動作</button>
               <button type="button" id="emExpand" aria-pressed="false">放大</button>
+              <button type="button" id="emZPipe" aria-pressed="false" hidden>Z Pipe</button>
               <button type="button" id="emFocus" aria-pressed="false" title="切換引擎近景與全段排氣視角">聚焦引擎</button>
               <span class="engine-model-hint">拖曳 360° 環視 · 滾輪縮放</span>
               <button type="button" id="emResetCam">重設視角</button>
@@ -2503,7 +2504,10 @@ class MotorSynth {
       }
       const difference = banks[1].delay[position] - banks[0].delay[position];
       this.crossLow += (difference - this.crossLow) * this.crossAlpha;
-      const cross = config.crossPipe === 1 ? difference * .34 - .16 * this.crossLow :
+      const zDifference=config.crossPipe===4
+        ? this.delayed(banks[1].delay,this.rate*.00032)-this.delayed(banks[0].delay,this.rate*.00032) : 0;
+      const cross = config.crossPipe === 4 ? .40*zDifference :
+        config.crossPipe === 1 ? difference * .34 - .16 * this.crossLow :
         config.crossPipe === 2 ? this.crossLow * .39 : config.crossPipe === 3 ? difference * .5 : 0;
       for (let side = 0; side < 2; side++) {
         const bank = banks[side];
@@ -3811,10 +3815,15 @@ function formatPowerToWeight(powerKw, massKg) {
   return ratioFormat.format(powerKw * 1000 / wattsPerPS / (massKg / 1000)) + " PS/t";
 }
 
+const zPipeUpgrades=new Set();
+function supportsZPipe(engine){
+  return engine.layout==="line" && !!engine.audio?.twinTurbineModel && /S55|F80/i.test(engine.name);
+}
 function getAudioConfig(engine) {
   const cylinderCapacity = displacement(engine) / engine.cylinders;
   return {
     ...engine.audio,
+    ...(supportsZPipe(engine) && zPipeUpgrades.has(engine.id) ? {crossPipe:4} : {}),
     formula: engine.vehicle.gearboxType === Gearbox.F1,
     cycleDegrees: engine.layout === "rotary" ? 360 : engine.cycle * 180,
     rotary: engine.layout === "rotary",
@@ -9330,6 +9339,7 @@ $("applyShiftReference").addEventListener("click", () => {
   };
   let renderer = null, scene = null, camera = null, engineRoot = null;
   let modelFrame = null, mountFrame = null, mountRoll = 0, mountPhase = 0, focusEngine = false;
+  let flowEmitters=[], flowCloud=null, flowParticles=[], flowAttributes=null;
   let currentSig = "";
   let currentDefaultDist = 8.4;
   let modelCenter = null;
@@ -9855,6 +9865,11 @@ function assembleMotor(p,spec,outer){
       [to[0]+sign*.16,to[1]+.59,from[2]*.42+to[2]*.58], [to[0],to[1]+.24,to[2]-.14]],true);
   }
   function rowEvent(port){return p.audio.order.indexOf(port.id)}
+  const exhaustExit=(i,[x,y,z])=>{
+    const d=x>0?1:-1;
+    return [inline && outlets===2 ? (i? .68:-.68) : x+d*(hot?.15:.31),
+      flat?-1.46:-.72,-front-1.10];
+  };
   if(outer)for(const [i,[x,y,z]] of destinations.entries()){
     const d=x>0?1:-1;
     if(turbos){
@@ -9904,13 +9919,9 @@ function assembleMotor(p,spec,outer){
       for(let k=-2;k<=2;k++)box(fixed,gun,intakeX,y+1.35,z+.76+k*.125,.58,.055,.039);
     }
     if(outer || (showExhaust && family==="S85")){
-      const endX=x+d*(hot?.15:.31);
-      const outletY=flat?-1.46:-.72;
-      pipe(fixed,hotExhaust,Math.min(.24,p.audio.pipeDiameter/335),[[x,y+(turbos?0:.24),z-(turbos?.31:.14)],
-        [endX,y-.17,z-.62],[endX,outletY,z-.97],[endX,outletY,-front-.89]],true);
-      cyl(fixed,iron,endX,outletY,-front-.52,.26,.68,"z");
-      hoop(fixed,edge,endX,outletY,-front-.88,.204,.029);
-      if(!(showExhaust && family==="S85"))cyl(fixed,dark,endX,outletY,-front-.91,.18,.03,"z");
+      const [endX,outletY,endZ]=exhaustExit(i,[x,y,z]);
+      pipe(fixed,hotExhaust,(p.audio.pipeDiameter??65)/200,[[x,y+(turbos?0:.24),z-(turbos?.31:.14)],
+        [endX,y-.17,z-.62],[endX,outletY,z-.97],[endX,outletY,endZ]],true);
     }
   }
   if(outer && family==="S85"){
@@ -9992,7 +10003,7 @@ function assembleMotor(p,spec,outer){
     }
   }
   batch(fixed);batch(drive);
-  if(showExhaust) addFullExhaust(p,destinations,front);
+  if(showExhaust) addFullExhaust(p,outer ? destinations.map((v,i)=>exhaustExit(i,v)) : destinations,front);
   updateAssembly=(a,f,t)=>{for(const fn of updates)fn(a,f,t)};
   updateAssembly(crankAngle,0,0);
 }
@@ -10033,18 +10044,20 @@ function assembleMotor(p,spec,outer){
     const y=rearEngine?-1.65:-1.9, mid=start-total*.46, tail=start-total*.88;
     const r=Math.max(.16,Math.min(.46,(p.audio?.pipeDiameter??65)/200));
     const dual=outlets.length>1, sharedMid=dual && /S85|E60/i.test(p.name);
+    const zPipe=dual && supportsZPipe(p) && zPipeUpgrades.has(p.id);
     const sideExit=!rearEngine, quad=/M[345]/i.test(p.name);
     for(const [i,source] of outlets.entries()){
       const d=dual?(p.layout==="line"?(i?1:-1):(source[0]>=0?1:-1)):1;
       const x=dual?d*.68:0;
       const [sx,sy,sz]=source;
-      const feed=tube([[sx,sy,sz-.26],[sx,sy-.3,sz-.8],
-        [sx*.8,y+.20,start-.9],[x,y,mid+1.5],[x,y,mid+.9]],r);
+      const feed=tube([[sx,sy,sz],[sx,sy,sz-.46],
+        [sx*.88,y+.20,Math.min(sz-.65,start-1.1)],[x,y,mid+1.5],[x,y,mid+.9]],r);
       // Place the catalyst along the actual pipe centerline.
       const at=feed.getPointAt(.40), tangent=feed.getTangentAt(.40);
       const cat=add(new T.CylinderGeometry(r*1.65,r*1.40,Math.min(2.1,total*.18),24),steel,at.x,at.y,at.z);
       cat.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),tangent);
-      if(!sharedMid) can(x,y,mid,dual?1.12:2.1,1.02,Math.min(3.0,total*.20));
+      if(zPipe) can(x,y,mid+d*3.0,1.0,.82,1.75);
+      else if(!sharedMid) can(x,y,mid,dual?1.12:2.1,1.02,Math.min(3.0,total*.20));
       tube([[x,y,mid+1.5],[x,y,mid-1.5]],r);
       if(dual){
         const rx=sideExit?d*5.15:d*.73;
@@ -10053,8 +10066,10 @@ function assembleMotor(p,spec,outer){
         const tips=quad?[rx-.73,rx+.73]:[rx];
         for(const tx of tips){
           tube([[rx,y,tail-.96],[tx,y,tail-1.38],[tx,y,tail-1.72]],r*.84);
-          drum(tx,y,tail-1.98,r*1.28,.58,steel);
-          drum(tx,y,tail-2.28,r*1.07,.025,dark);
+          const tip=add(new T.CylinderGeometry(r*1.28,r*1.28,.58,24,1,true),steel,tx,y,tail-1.98);
+          tip.rotation.x=Math.PI/2;
+          const bore=drum(tx,y,tail-2.08,r*1.06,.015,dark);
+          flowEmitters.push({x:tx,y,z:tail-2.30,r:r*1.07});
         }
       } else {
         for(const d of [-1,1]){
@@ -10062,12 +10077,90 @@ function assembleMotor(p,spec,outer){
           tube([[x,y,mid-1.45],[x,y,mid-2.0],[rx,y,tail+1.4],[rx,y,tail+.75]],r*.85);
           can(rx,y,tail,sideExit?2.4:1.30,1.1,2.1);
           tube([[rx,y,tail-.95],[rx,y,tail-1.5]],r*.84);
-          drum(rx,y,tail-1.83,r*1.25,.65,steel);
-          drum(rx,y,tail-2.17,r*1.04,.025,dark);
+          const tip=add(new T.CylinderGeometry(r*1.25,r*1.25,.65,24,1,true),steel,rx,y,tail-1.83);
+          tip.rotation.x=Math.PI/2;
+          drum(rx,y,tail-2.00,r*1.03,.015,dark);
+          flowEmitters.push({x:rx,y,z:tail-2.19,r:r*1.04});
         }
       }
     }
     if(sharedMid)can(0,y,mid,3.2,1.05,Math.min(3.0,total*.20));
+    if(zPipe) {
+      // A diagonal balance connection joins both straight paths.
+      tube([[-.68,y,mid+1.25],[-.48,y+.10,mid+.85],
+        [.48,y+.10,mid-.85],[.68,y,mid-1.25]],r*.78);
+    }
+  }
+  // Visible exhaust is a simplified condensation/flow visualization.
+  // Particles are born only at actual tailpipe mouths and decay after shutdown.
+  function createExhaustFlow(){
+    if(!flowEmitters.length)return;
+    const T=THREE, count=flowEmitters.length*90;
+    const geometry=new T.BufferGeometry();
+    const position=new T.BufferAttribute(new Float32Array(count*3),3);
+    const size=new T.BufferAttribute(new Float32Array(count),1);
+    const alpha=new T.BufferAttribute(new Float32Array(count),1);
+    geometry.setAttribute("position",position);
+    geometry.setAttribute("particleSize",size);
+    geometry.setAttribute("particleAlpha",alpha);
+    const material=new T.ShaderMaterial({
+      transparent:true,depthWrite:false,
+      uniforms:{pixelScale:{value:700}},
+      vertexShader:`
+        attribute float particleSize;
+        attribute float particleAlpha;
+        uniform float pixelScale;
+        varying float opacity;
+        void main(){
+          vec4 mv=modelViewMatrix*vec4(position,1.0);
+          gl_Position=projectionMatrix*mv;
+          gl_PointSize=clamp(particleSize*pixelScale/max(0.1,-mv.z),1.0,180.0);
+          opacity=particleAlpha;
+        }`,
+      fragmentShader:`
+        varying float opacity;
+        void main(){
+          float d=length(gl_PointCoord-vec2(0.5))*2.0;
+          float a=(1.0-smoothstep(0.18,1.0,d))*opacity;
+          if(a<0.002)discard;
+          gl_FragColor=vec4(0.72,0.76,0.79,a);
+        }`
+    });
+    flowCloud=new T.Points(geometry,material);
+    flowCloud.userData.flow=true;flowCloud.frustumCulled=false;engineRoot.add(flowCloud);
+    flowAttributes={position,size,alpha};
+    flowParticles=Array.from({length:count},(_,i)=>({life:0,port:Math.floor(i/90)}));
+    for(const port of flowEmitters)port.credit=0;
+  }
+  function updateExhaustFlow(dt,rpm,load,active,height){
+    if(!flowCloud)return;
+    flowCloud.material.uniforms.pixelScale.value=height/(2*Math.tan(camera.fov*Math.PI/360));
+    const rate=active ? Math.min(1.8,.28+rpm/6000*.72+load*.5) : 0;
+    for(const port of flowEmitters)port.credit=active?Math.min(8,port.credit+dt*rate*48):0;
+    const {position,size,alpha}=flowAttributes;
+    for(let i=0;i<flowParticles.length;i++){
+      const q=flowParticles[i],port=flowEmitters[q.port];
+      if(q.life>0){
+        q.life-=dt;
+        q.x+=q.vx*dt;q.y+=q.vy*dt;q.z-=q.speed*dt;
+        q.vx*=Math.exp(-1.2*dt);q.vy+=.32*dt;
+      }else if(port.credit>=1){
+        port.credit--;
+        const a=Math.random()*Math.PI*2,rad=Math.sqrt(Math.random())*port.r*.72;
+        q.x=port.x+Math.cos(a)*rad;q.y=port.y+Math.sin(a)*rad;q.z=port.z;
+        q.total=q.life=.65+Math.random()*.55;
+        q.speed=(4+Math.random()*4)*(1+rate*.85);
+        q.vx=(Math.random()-.5)*(1.0+rate);
+        q.vy=(Math.random()-.5)*(1.0+rate)+.14;
+      }
+      if(q.life>0){
+        const age=1-q.life/q.total;
+        position.setXYZ(i,q.x,q.y,q.z);
+        size.setX(i,port.r*(1.4+age*6.5));
+        alpha.setX(i,(.13+.055*rate)*Math.min(1,age*12)*(1-age)**1.6);
+      }else {size.setX(i,1);alpha.setX(i,0)}
+    }
+    position.needsUpdate=size.needsUpdate=alpha.needsUpdate=true;
   }
   // The rubber isolators sit on a stationary crossmember. Only the upper
   // brackets follow the powertrain's small torque displacement.
@@ -10100,10 +10193,12 @@ function assembleMotor(p,spec,outer){
     modelFrame.updateMatrixWorld(true);
     const bounds=new T.Box3();
     modelFrame.traverse(o=>{
-      if(!o.geometry || (focusEngine && o.userData.exhaust))return;
+      if(!o.geometry || o.userData.flow || (focusEngine && o.userData.exhaust))return;
       if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
       bounds.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
     });
+    if(!focusEngine)for(const port of flowEmitters)
+      bounds.expandByPoint(new T.Vector3(port.x,port.y,port.z-5));
     if(bounds.isEmpty())return;
     modelCenter=bounds.getCenter(new T.Vector3());
     const {width,height}=modelView.getBoundingClientRect();
@@ -10116,15 +10211,26 @@ function assembleMotor(p,spec,outer){
     let fit=1;
     modelFrame.traverse(o=>{
       const pos=o.geometry?.attributes.position;
-      if(!pos || (focusEngine && o.userData.exhaust))return;
+      if(!pos || o.userData.flow || (focusEngine && o.userData.exhaust))return;
       for(let i=0;i<pos.count;i+=pos.count>30000?5:1){
         v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld).sub(modelCenter);
         fit=Math.max(fit,v.dot(dir)+Math.max(Math.abs(v.dot(right))/(aspect*.93),Math.abs(v.dot(up))/margin)/tan);
       }
     });
+    if(!focusEngine)for(const port of flowEmitters){
+      v.set(port.x,port.y,port.z-5).sub(modelCenter);
+      fit=Math.max(fit,v.dot(dir)+Math.max(Math.abs(v.dot(right))/(aspect*.93),Math.abs(v.dot(up))/margin)/tan);
+    }
     currentDefaultDist=targetDist=dist=fit*1.025;
     camera.far=Math.max(100,fit*8);camera.updateProjectionMatrix();
   };
+  $("emZPipe").addEventListener("click",()=>{
+    if(!supportsZPipe(engine))return;
+    if(zPipeUpgrades.has(engine.id))zPipeUpgrades.delete(engine.id);
+    else zPipeUpgrades.add(engine.id);
+    audio.post?.({kind:"engine",config:getAudioConfig(engine)});
+    lastSceneKey="";
+  });
   $("emFocus").addEventListener("click",()=>{
     focusEngine=!focusEngine;
     $("emFocus").textContent=focusEngine?"全段視角":"聚焦引擎";
@@ -10139,6 +10245,7 @@ function assembleMotor(p,spec,outer){
     engineRoot.position.set(0,0,0);engineRoot.rotation.set(0,0,0);
     clearGroup(engineRoot);
     clearGroup(mountFrame);
+    flowEmitters=[]; flowCloud=null; flowParticles=[]; flowAttributes=null;
     mountRoll=0; mountPhase=0;
 
     rotaryUnits = [];
@@ -10154,6 +10261,7 @@ function assembleMotor(p,spec,outer){
       const count=Math.max(...spec.rows.map(b=>b.cylinders.length));
       const length=count*pitch+(spec.w?pitch*.5+.2:spec.rows.length>1?.28:.12);
       addEngineMounts(.86+radius/2,length,-1.29);
+      createExhaustFlow();
       fitModel();
       return;
     }
@@ -10161,6 +10269,7 @@ function assembleMotor(p,spec,outer){
     const scale=Math.cbrt(p.rotorVolume/654);
     addEngineMounts(1.1*scale,p.cylinders*.94*scale,-1.1*scale);
     if(showExhaust) addFullExhaust(p,[[1.62*scale,-.43,0]],p.cylinders*.94*scale/2);
+    createExhaustFlow();
     fitModel();
   };
 // Eccentric shaft, epitrochoid housings and independent rotor phases.
@@ -10258,7 +10367,11 @@ function rotaryAssembly(p,spec,outer){
 
     const p = engine;
     showExhaust=true;
-    const sig = [
+    const zEnabled=zPipeUpgrades.has(p.id) && supportsZPipe(p);
+    $("emZPipe").hidden=!supportsZPipe(p);
+    $("emZPipe").setAttribute("aria-pressed",String(zEnabled));
+    $("emZPipe").textContent=zEnabled?"Z Pipe · 還原原廠":"改裝 Z Pipe";
+    const sig = [zEnabled,
       p.id, p.layout, p.cylinders,p.rotorVolume, Math.round((p.bore || 86) * 10),
       Math.round((p.stroke || 86) * 10), Math.round((p.compression || 10) * 10),
       p.aspiration, Math.round((p.boostPressure || 0) * 100),
@@ -10334,6 +10447,7 @@ function rotaryAssembly(p,spec,outer){
         engineRoot.position.y=Math.cos(mountPhase)*tremor*.12;
       }
 
+      updateExhaustFlow(Math.min(.05,dt),rpm,throttle,running && rpm>100 && (!startup || startup.caught),h);
       if (crankPulley) crankPulley.rotation.z = -crankAngle;
 
       updateAssembly?.(crankAngle,firingIntensity,throttle);
@@ -10355,7 +10469,7 @@ function rotaryAssembly(p,spec,outer){
       }
 
       const sceneKey=[sig,w,h,yaw.toFixed(4),pitch.toFixed(4),dist.toFixed(4),inspectSlow,Math.round(egt)].join("|");
-      if(isRunning || sceneKey!==lastSceneKey || lastRunning){
+      if(isRunning || sceneKey!==lastSceneKey || lastRunning || flowParticles.some(q=>q.life>0)){
         renderer.render(scene, camera);
         lastSceneKey=sceneKey;
       }
