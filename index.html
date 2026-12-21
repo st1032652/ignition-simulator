@@ -9684,6 +9684,7 @@ function assembleMotor(p,spec,outer){
       for(const h of [deck,deck-R*2-crown*2])hoop(bank,edge,0,h,z,radius,.016,"y");
       const gas=new T.MeshBasicMaterial({transparent:true,depthWrite:false});
       const chamber=cyl(unit,gas,0,0,0,radius*.958,1);
+      chamber.visible=!outer;
       cyl(bank,edge,0,deck+.17,z,.043,.30,"y",10);
       cyl(bank,carbon,0,deck+.37,z,.067,.16);
       const mechanisms=[];
@@ -9716,8 +9717,8 @@ function assembleMotor(p,spec,outer){
         const h=Math.max(.01,deck-py-crown);
         chamber.scale.y=h;chamber.position.y=deck-h*.5;
         const burn=ph<PI?fire*Math.exp(-ph*1.06):0;
-        gas.color.setHex(burn>.5?0xffedac:ph<PI?0xff6317:ph<2*PI?0x995d40:0x50b7fa);
-        gas.opacity=fire?Math.min(.96,.115+burn):0;
+        gas.color.setHex(burn>.5?0xffedac:0xff6317);
+        gas.opacity=!outer && fire && ph<PI ? Math.min(.85,burn) : 0;
       });
     }
   }
@@ -10621,7 +10622,7 @@ function rotaryAssembly(p,spec,outer){
       camera.lookAt(center);
 
       if (combLight) {
-        combLight.intensity = isRunning ? (0.4 + firingIntensity * 1.8) * (0.7 + 0.3 * Math.sin(crankAngle * 2)) : 0;
+        combLight.intensity = 0;
       }
 
       // Mount compliance follows mean torque. A bounded, low-frequency
