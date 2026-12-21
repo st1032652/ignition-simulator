@@ -2174,7 +2174,7 @@ class MotorSynth {
     if (this.delayScale === null) this.delayScale = delayScale;
     const diameter = config.pipeDiameter ?? 65;
     const pipeLoss = config.pipeDamping ?? .28;
-    const feedback = (config.pipeFeedback ?? .34) * (1 - .35 * pipeLoss);
+    const feedback = (config.pipeFeedback ?? .34) * (1 - .35 * pipeLoss) * (turbo && config.twinTurbineModel ? .65 : 1);
     const reflectionRatio = config.reflectionRatio ?? 2.35;
     const bodyFrequency = starter?.shutdownPitch ?? 82;
     for (let i = 0; i < left.length; i++) {
@@ -2549,8 +2549,9 @@ class MotorSynth {
         const pressureFront = transmitted * (1.68 + .36 * charge);
         const chamberResponse = chest * (6.6 + 1.4 * load - 3.5 * sharpness) * (config.bodyMix ?? 1);
         bank.fundamental = (pressureFront + chamberResponse) * balance;
-        bank.formant = (ring * (1.65 + .30 * sharpness) + edge * (1.22 - .54 * sharpness) +
-          shell * config.edge * (2.45 + 2.0 * sharpness + 1.5 * tip)) * (config.raspMix ?? 1) * balance;
+        const twinResonance = turbo && config.twinTurbineModel ? .55 : 1;
+        bank.formant = (ring * (1.65 + .30 * sharpness) * twinResonance + edge * (1.22 - .54 * sharpness) +
+          shell * config.edge * (2.45 + 2.0 * sharpness + 1.5 * tip) * twinResonance) * (config.raspMix ?? 1) * balance;
       }
       this.position = position + 1 === this.memoryLength ? 0 : position + 1;
       let starterSound = 0;
@@ -3653,6 +3654,48 @@ const stockEngines = [
       shiftTrain:64,shiftTail:22,shiftGap:17,shiftSpread:7,shiftSequence:1}
   }),
   ...(f80Preset ? [withProfileDefaults(f80Preset)] : []),
+  // R35 GT-R VR38DETT. Torque response and acoustic parameters are estimates.
+  stockEngine({
+    id:"r35-gtr-vr38",name:"R35 GT-R · VR38DETT",layout:"v",aspiration:"turbo",artwork:null,
+    cylinders:6,cycle:4,bore:95.5,stroke:88.4,compression:9,idle:850,redline:7100,
+    boostPressure:1.2,boostRpm:3300,boostRise:.23,response:6.8,
+    gears:[4.056,2.301,1.595,1.248,1.001,.796],final:3.7,
+    torque:[[850,185],[1500,310],[2200,465],[2800,580],[3300,633],[5300,633],[6000,600],[6800,592],[7100,540]]
+      .map(([rpm,t])=>[rpm,Number((t/(1+.72*boostAt({idle:850,boostRpm:3300,boostPressure:1.2,aspiration:"turbo"},rpm))).toFixed(3))]),
+    vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.DCT,dctVariant:5,gearboxMode:1,
+      mass:1740,wheelbase:2.78,wheel:2.12,dragArea:.74,grip:11.3,rolling:.15,braking:12,
+      frontWeight:.54,cgHeight:.50,driveLayout:2,frontDrive:.30,engineInertia:.31,
+      launchRpm:3100,clutchTorque:920,shiftCut:.145,thermostatTemp:96,oilStat:108,egtFull:940},
+    audio:{order:[1,2,3,4,5,6],banks:[0,1,0,1,0,1],weights:[1,.98,.97,1,.99,.97],
+      headers:[350,385,420,365,435,400],crossPipe:0,pipes:[.0045,.0047],pipeDiameter:70,
+      twinTurbineModel:1,bankResonance:1,body:112,bodyMix:1.55,rasp:465,raspMix:.52,edge:.15,pulseLength:1.04,decay:72,
+      turbineLoss:.51,turbo:.94,spoolBase:510,spoolSlope:1050,spoolGrain:.08,inductionRush:.38,
+      mufflerHz:3400,closedMufflerHz:1150,independentOutlets:1,valveType:2,valveDefault:1,
+      valveClosed:.62,valveOpen:1.19,blowoff:.38,intake:.83,cabinFilter:1150,cabinExhaustGain:.68,
+      eqBass:2,eqTreble:-2.2},
+    burble:{style:3,threshold:.53,shiftThreshold:.68,force:.66,count:2,chance:.55,shiftChance:.8}
+  }),
+  // Optional R35 large-pipe exhaust approximation; not calibrated against a recording.
+  stockEngine({
+    id:"r35-gtr-vr38-hks-est",name:"R35 GT-R · HKS 風格（估算）",layout:"v",aspiration:"turbo",artwork:null,
+    cylinders:6,cycle:4,bore:95.5,stroke:88.4,compression:9,idle:850,redline:7100,
+    boostPressure:1.2,boostRpm:3300,boostRise:.23,response:6.8,
+    gears:[4.056,2.301,1.595,1.248,1.001,.796],final:3.7,
+    torque:[[850,185],[1500,310],[2200,465],[2800,580],[3300,633],[5300,633],[6000,600],[6800,592],[7100,540]]
+      .map(([rpm,t])=>[rpm,Number((t/(1+.72*boostAt({idle:850,boostRpm:3300,boostPressure:1.2,aspiration:"turbo"},rpm))).toFixed(3))]),
+    vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.DCT,dctVariant:5,gearboxMode:1,
+      mass:1740,wheelbase:2.78,wheel:2.12,dragArea:.74,grip:11.3,rolling:.15,braking:12,
+      frontWeight:.54,cgHeight:.50,driveLayout:2,frontDrive:.30,engineInertia:.31,
+      launchRpm:3100,clutchTorque:920,shiftCut:.145,thermostatTemp:96,oilStat:108,egtFull:940},
+    audio:{order:[1,2,3,4,5,6],banks:[0,1,0,1,0,1],weights:[1,.98,.97,1,.99,.97],
+      headers:[350,385,420,365,435,400],crossPipe:0,pipes:[.0048,.0049],pipeDiameter:85,midStageMs:5,midStageMix:.06,rearStageMs:8,rearStageMix:.07,
+      twinTurbineModel:1,bankResonance:1,body:112,bodyMix:1.55,rasp:465,raspMix:.52,edge:.15,pulseLength:1.04,decay:72,
+      turbineLoss:.51,turbo:.94,spoolBase:510,spoolSlope:1050,spoolGrain:.08,inductionRush:.38,
+      mufflerHz:3400,closedMufflerHz:1150,independentOutlets:1,valveType:2,valveDefault:1,
+      valveClosed:.62,valveOpen:1.19,blowoff:.38,intake:.83,cabinFilter:1150,cabinExhaustGain:.68,
+      eqBass:2,eqTreble:-2.2},
+    burble:{style:3,threshold:.53,shiftThreshold:.68,force:.66,count:2,chance:.55,shiftChance:.8}
+  }),
   // S85B50. Intermediate torque points, acoustics and actuator timings are estimates.
   stockEngine({
     id:"e60-m5-s85", name:"E60 M5 · S85 V10 SMG III", layout:"v", artwork:null,
@@ -5022,6 +5065,8 @@ const stockCarLabels = {
   "f10-m5-s63tu": "F10 M5",
   "f80-m3-competition": "F80 M3 Competition",
   "e60-m5-s85": "E60 M5",
+  "r35-gtr-vr38": "R35 GT-R",
+  "r35-gtr-vr38-hks-est": "R35 GT-R HKS（估算）",
   "f80-550-6mt": "F80 M3 550 PS",
   "g20-m340i-valvetronic": "G20 M340i",
   "9912-gt2rs": "991.2 GT2 RS",
