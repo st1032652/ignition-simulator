@@ -1967,6 +1967,20 @@ class MotorSynth {
     buffer[start] += pressure * (1 - fraction);
     buffer[start + 1 === this.memoryLength ? 0 : start + 1] += pressure * fraction;
   }
+  // Feed a short cluster of late port pulses through the existing turbine,
+  // collector and muffler. Keep the timing tied to the six-cylinder cadence.
+  s55Release(bank, transit, rpm, energy, shift) {
+    const spacing = this.rate * 20 / Math.max(1600, rpm);
+    const width = spacing * (.24 + .06 * Math.min(1, energy));
+    const strength = energy * (shift ? .43 : .32);
+    for (let i = 0; i < (shift ? 3 : 2); i++) {
+      const delay = transit + i * spacing * (.92 + .09 * energy);
+      const pressure = strength * (.52 ** i);
+      this.deposit(bank.events, delay, pressure * .35);
+      this.deposit(bank.events, delay + width, pressure * .65);
+      this.deposit(bank.events, delay + 2.4 * width, -pressure * .34);
+    }
+  }
   scheduleExhaustBurst(start, strength, tone, duration, side, crack = 0, openFront = 0, brightness = .5, muffled = false) {
     if (this.beats.length >= 64 || strength <= 0) return;
     const length = Math.max(1, Math.round(this.rate * duration));
@@ -2321,7 +2335,10 @@ class MotorSynth {
           const start = this.beatClock + Math.ceil(transit);
           const side = config.banks[event];
           const tone = shiftBurn.crack > .4 ? 0 : 1;
-          if (shiftBurn.trainFrames > 0) {
+          if (config.stockS55 && !shiftBurn.trainFrames) {
+            this.s55Release(bank, transit, rpm, energy, true);
+            this.shiftBurn = null;
+          } else if (shiftBurn.trainFrames > 0) {
             shiftBurn.firstFrame ??= this.beatClock;
             const progress = (this.beatClock - shiftBurn.firstFrame) / shiftBurn.trainFrames;
             if (progress >= 1) {
@@ -2345,7 +2362,8 @@ class MotorSynth {
             const energy = liftBurn.energy * jitter * (.76 + .27 * this.random());
             const wet=Boolean(config.wetBurble);
             const tone = wet ? 3 : energy > .82 ? 2 : 0;
-            this.scheduleExhaustBurst(this.beatClock + Math.ceil(transit), energy,
+            if (config.stockS55 && wet) this.s55Release(bank, transit, rpm, energy, false);
+            else this.scheduleExhaustBurst(this.beatClock + Math.ceil(transit), energy,
               tone, wet ? .019 + Math.min(.028,energy*.023) : .042 + Math.min(.085,energy * .052), config.banks[event]);
             liftBurn.energy *= .59 + .24 * this.random();
             liftBurn.at = this.beatClock + this.rate * .001 *
@@ -3706,11 +3724,12 @@ const stockEngines = [
   }),
   ...(f80Preset ? [withProfileDefaults({...f80Preset,
     // Stock S55 cabin retains intake and structure with a restrained rear path.
-    audio:{...f80Preset.audio,wetBurble:1,cabinFilter:1080,cabinExhaustGain:.64,
-      cabinIntakeGain:1.65,cabinMechanicalGain:1.18},
-    burble:{...f80Preset.burble,style:3,force:.66,count:3,threshold:.43,
-      chance:.76,delay:58,gap:81,spread:29,shiftThreshold:.60,shiftChance:.88,
-      shiftForce:.68,shiftCrack:.28,shiftTone:.64,shiftSequence:1,
+    audio:{...f80Preset.audio,wetBurble:1,cabinFilter:860,cabinExhaustGain:.38,
+      shiftSound:.23,edge:.23,raspMix:.90,exhaustWhoosh:.23,
+      cabinIntakeGain:1.35,cabinMechanicalGain:1.24},
+    burble:{...f80Preset.burble,style:3,force:.55,count:2,threshold:.43,
+      chance:.58,delay:46,gap:66,spread:25,shiftThreshold:.63,shiftChance:.68,
+      shiftForce:.54,shiftCrack:.12,shiftTone:.42,shiftSequence:1,
       shiftTrain:0,shiftTail:24,shiftDelay:0}
   })] : []),
   // S85B50. Intermediate torque points, acoustics and actuator timings are estimates.
@@ -3874,6 +3893,7 @@ function getAudioConfig(engine) {
   const cylinderCapacity = displacement(engine) / engine.cylinders;
   return {
     ...engine.audio,
+    stockS55: engine.id === "f80-m3-competition",
     formula: engine.vehicle.gearboxType === Gearbox.F1,
     cycleDegrees: engine.layout === "rotary" ? 360 : engine.cycle * 180,
     rotary: engine.layout === "rotary",
