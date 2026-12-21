@@ -1243,7 +1243,7 @@ kbd{
 #engineModelView .engine-model-hint{margin-left:auto}
 #engineModelView .engine-model-top-hud button{min-height:32px;white-space:nowrap}
 #engineModelView #emSlow[aria-pressed=true]{background:#983f1d}
-@media(max-width:740px){#engineModelView .engine-model-top-hud button{padding:4px 7px;font-size:10px}#engineModelView .engine-model-hint{display:none}}
+@media(max-width:740px){#engineModelView .engine-model-top-hud{flex-wrap:wrap}#engineModelView .engine-model-top-hud button{padding:4px 7px;font-size:10px}#engineModelView .engine-model-hint{display:none}}
 .engine-model-top-hud{
   position:absolute;
   inset:10px 10px auto 10px;
@@ -1372,6 +1372,7 @@ kbd{
             <div class="engine-model-top-hud">
               <button type="button" id="emViewMode" aria-pressed="true">切換剖面</button>
               <button type="button" id="emSlow" aria-pressed="false">慢動作</button>
+              <button type="button" id="emExhaust" aria-pressed="false" hidden>排氣系統</button>
               <button type="button" id="emExpand" aria-pressed="false">放大</button>
               <span class="engine-model-hint">拖曳 360° 環視 · 滾輪縮放</span>
               <button type="button" id="emResetCam">重設視角</button>
@@ -9289,6 +9290,7 @@ $("applyShiftReference").addEventListener("click", () => {
   }
   $("emExpand").onclick=()=>expand(!modelView.classList.contains("expanded"));
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modelView.classList.contains("expanded"))expand(false)});
+  $("emExhaust").onclick=()=>{showExhaust=!showExhaust;$("emExhaust").setAttribute("aria-pressed",String(showExhaust));currentSig="";};
   $("emSlow").onclick=()=>{
     inspectSlow=!inspectSlow;
     $("emSlow").textContent=inspectSlow?"慢放 1/40":"慢動作";
@@ -9423,7 +9425,7 @@ function engineArchitecture(p) {
     itb:!!a.itb||family==="S85",valves:p.cycle===2?0:m.valvesPerCylinder??4,
     cooler:m.cooler??(family==="S55"?"top":family==="B58"||family==="S58"?"integrated":"external")};
 }
-let updateAssembly=null, inspectSlow=false;
+let updateAssembly=null, inspectSlow=false, showExhaust=false;
 function assembleMotor(p,spec,outer){
   const T=THREE, PI=Math.PI, tau=2*PI, V=(...v)=>new T.Vector3(...v);
   const {rows,family,turbos,hot,flat,w,itb,valves,cooler}=spec;
@@ -9889,6 +9891,27 @@ function assembleMotor(p,spec,outer){
     }
   }
   batch(fixed);batch(drive);
+  if(outer && showExhaust && family==="S85"){
+    // Visual approximation of the two-bank exhaust downstream of the collectors.
+    const eg=new T.Group();root.add(eg);
+    const rear=-front, y=-.72;
+    for(const d of [-1,1]){
+      const x=d*(head*.71+1.31);
+      pipe(eg,iron,.18,[[x,y,rear-.72],[x,y,rear-1.05],[d*.55,y,rear-1.8],[d*.55,y,rear-3.25],[d*.75,y,rear-4.5]],true);
+      cyl(eg,alloy,d*.55,y,rear-2.0,.27,.72,"z");
+      cyl(eg,alloy,d*.55,y,rear-3.0,.24,.55,"z");
+      box(eg,alloy,d*.75,y,rear-4.65,1.0,.48,.88,.16);
+      for(const t of [-1,1]){
+        const tipX=d*.75+t*.22;
+        pipe(eg,iron,.11,[[d*.75,y,rear-5.0],[tipX,y,rear-5.35]],true);
+        cyl(eg,edge,tipX,y,rear-5.42,.14,.20,"z");
+        cyl(eg,dark,tipX,y,rear-5.53,.11,.02,"z");
+      }
+    }
+    pipe(eg,iron,.13,[[-.55,y,rear-2.42],[0,y,rear-2.65],[.55,y,rear-2.9]]);
+    pipe(eg,iron,.13,[[.55,y+.03,rear-2.42],[0,y+.03,rear-2.65],[-.55,y+.03,rear-2.9]]);
+    batch(eg);
+  }
   updateAssembly=(a,f,t)=>{for(const fn of updates)fn(a,f,t)};
   updateAssembly(crankAngle,0,0);
 }
@@ -10033,6 +10056,7 @@ function rotaryAssembly(p,spec,outer){
     if (!renderer) initThree();
 
     const p = engine;
+    $("emExhaust").hidden=engineArchitecture(p).family!=="S85" || !isExterior;
     const sig = [
       p.id, p.layout, p.cylinders,p.rotorVolume, Math.round((p.bore || 86) * 10),
       Math.round((p.stroke || 86) * 10), Math.round((p.compression || 10) * 10),
