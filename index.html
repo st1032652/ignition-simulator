@@ -1528,6 +1528,9 @@ kbd{
     <div class="builder-scroll" id="builderScroll">
       <section class="builder-section" id="geometry" aria-label="引擎本體">
         <div class="form-grid" id="geometryFields"></div>
+        <h3>引擎安裝與中尾段</h3>
+        <p class="field-hint">調整 3D 外觀。管徑與 X、H、Z 管沿用排氣設定。儲存後可在引擎模型切換全段視角。</p>
+        <div class="form-grid" id="installationFields"></div>
         <p class="field-hint">缸徑、行程與汽缸數決定排氣量。汪克爾使用每轉子排量。增壓採簡化模型，峰值功率和扭力會按曲線估算。</p>
       </section>
       <section class="builder-section" id="gearbox" aria-label="變速箱" hidden>
@@ -4029,9 +4032,37 @@ function inspectEngine(candidate) {
   return issues;
 }
 
+const modelChoices={
+  position:["引擎位置",{front:"前置",mid:"中置",rear:"後置"}],
+  orientation:["曲軸方向",{long:"縱置",reverse:"反向縱置",left:"橫置 · 皮帶朝左",right:"橫置 · 皮帶朝右"}],
+  roll:["引擎傾角",{"0":"直立","-30":"左傾 30°","30":"右傾 30°","-90":"左側放","90":"右側放","180":"倒放 180°"}],
+  exhaustKit:["中尾段總成",{g80:"G80 M3",f90:"F90 M5",f10:"F10 M5",e60:"E60 M5",f80:"F80 M3",tuned:"F80 550 PS",b58:"G20 M340i",gt2:"991.2 GT2 RS",gt3:"991.2 GT3 RS"}],
+  rearCan:["尾段消音器",{split:"左右分筒",shared:"橫置共用",straight:"直通"}],
+  tips:["尾管出口",{single:"單邊單出",pair:"左右雙出",quad:"左右四出",center:"中置雙出"}],
+  resonator:["中段配置",{can:"消音筒",straight:"直管"}],
+  cooler:["增壓冷卻器",{top:"頂置",integrated:"整合進氣歧管",external:"外掛"}],
+  valvesPerCylinder:["每缸氣門",{"2":"2","3":"3","4":"4","5":"5"}]
+};
+function populateInstallation(){
+  const host=$("installationFields");
+  const note=document.createElement("small");
+  note.textContent="指定總成時套用整套管路。另選中段、尾段或出口時改用自由配管。尺寸為估算。";
+  note.style.gridColumn="1 / -1";host.append(note);
+  for(const [key,[title,options]] of Object.entries(modelChoices)){
+    const label=document.createElement("label"),box=document.createElement("div"),control=document.createElement("select");
+    label.className="builder-field";box.className="field-box";
+    control.id="install-"+key;
+    control.add(new Option("依車型",""));
+    for(const [value,name] of Object.entries(options))control.add(new Option(name,value));
+    label.append(title,box);box.append(control);host.append(label);
+  }
+}
 // Optional model dimensions survive import, editing, export and local storage.
 function modelOptions(p) {
   const m=p.model??{},o={};
+  for(const [key,[,options]] of Object.entries(modelChoices)){
+    if(Object.prototype.hasOwnProperty.call(options,m[key]))o[key]=["roll","valvesPerCylinder"].includes(key)?Number(m[key]):String(m[key]);
+  }
   if(inRange(m.bankAngle,10,170))o.bankAngle=m.bankAngle;
   if(inRange(m.rodLength,p.stroke*.65,p.stroke*3))o.rodLength=m.rodLength;
   if([2,3,4,5].includes(m.valvesPerCylinder))o.valvesPerCylinder=m.valvesPerCylinder;
@@ -8682,9 +8713,16 @@ function editPattern(key, rows) {
   add.onclick=()=>insert([Math.min(3000,(list.lastElementChild?.firstElementChild.valueAsNumber ?? -90)+90),1,0,60]);
 }
 let editorModel;
+populateInstallation();
 function draftFromForm() {
   resizeFiring();
-  const candidate = {model:editorModel,vehicle: {}, audio: {pipes: []}, burble: {}, starter: {}};
+  const model={...editorModel};
+  for(const key of Object.keys(modelChoices)){
+    const value=$("install-"+key).value;
+    if(value==="")delete model[key];
+    else model[key]=["roll","valvesPerCylinder"].includes(key)?Number(value):value;
+  }
+  const candidate = {model:Object.keys(model).length?model:undefined,vehicle: {}, audio: {pipes: []}, burble: {}, starter: {}};
   for (const [key, {control, scale, pipe}] of fields) {
     const raw = control.value;
     if (pipe !== undefined) {
@@ -8771,6 +8809,7 @@ function updateEditMode(source) {
 
 function fillEditor(source, name = source.name) {
   editorModel=modelOptions(source);
+  for(const key of Object.keys(modelChoices))$("install-"+key).value=editorModel?.[key]??"";
   source = withProfileDefaults(source);
   for (const [key, {control, scale, pipe}] of fields) {
     const value = key === "name" ? name : pipe === undefined ? getPath(source, key) : source.audio.pipes[pipe];
@@ -9421,10 +9460,11 @@ $("applyShiftReference").addEventListener("click", () => {
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modelView.classList.contains("expanded"))expand(false)});
   $("emSlow").onclick=()=>{
     inspectSlow=!inspectSlow;
-    $("emSlow").textContent=inspectSlow?"慢放 1/40":"慢動作";
+    $("emSlow").textContent=inspectSlow?"慢放中":"慢動作";
     $("emSlow").setAttribute("aria-pressed",String(inspectSlow));
   };
   let renderer = null, scene = null, camera = null, engineRoot = null;
+  let installation, supportFrame;
   let modelFrame = null, mountFrame = null, mountRoll = 0, mountPhase = 0, focusEngine = true;
   let flowEmitters=[], flowCloud=null, flowParticles=[], flowAttributes=null;
   let flameGroups=[];
@@ -9494,7 +9534,9 @@ $("applyShiftReference").addEventListener("click", () => {
       scene.add(modelFrame);
       engineRoot = new THREE.Group();
       mountFrame = new THREE.Group();
-      modelFrame.add(engineRoot, mountFrame);
+      installation=new THREE.Group();supportFrame=new THREE.Group();
+      installation.add(engineRoot,supportFrame);
+      modelFrame.add(installation,mountFrame);
       return true;
     } catch {
       renderer = null;
@@ -9808,7 +9850,7 @@ function assembleMotor(p,spec,outer){
       // Resolve the flame front along the view ray inside the cylindrical bore.
       const gas=new T.ShaderMaterial({
         transparent:true,depthWrite:false,
-        uniforms:{phase:{value:0},power:{value:0},aspect:{value:1},seed:{value:c.id*2.17}},
+        uniforms:{four:{value:p.cycle===4?1:0},sideSign:{value:out},phase:{value:0},power:{value:0},aspect:{value:1},seed:{value:c.id*2.17}},
         vertexShader:`
           varying vec3 localPos,eye;
           void main(){
@@ -9821,17 +9863,26 @@ function assembleMotor(p,spec,outer){
           }`,
         fragmentShader:`
           varying vec3 localPos,eye;
-          uniform float phase,power,aspect,seed;
+          uniform float phase,power,aspect,seed,four,sideSign;
           void main(){
             vec3 dir=normalize(eye);
             float radial=dot(dir.xz,dir.xz),b=dot(localPos.xz,dir.xz);
             float wall=(-b+sqrt(max(0.,b*b+radial*(1.-dot(localPos.xz,localPos.xz)))))/max(.00001,radial);
             float cap=(.5-sign(dir.y)*localPos.y)/max(.00001,abs(dir.y));
             float span=min(wall,cap);
-            float glow=0.,core=0.;
+            float glow=0.,core=0.,stream=0.;
+            float stage=phase/3.14159265;
+            float fresh=smoothstep(1.92,2.19,stage);
+            float density=smoothstep(3.,4.,stage);
+            float port=mix(1.,-1.,fresh)*sideSign;
+            float direction=mix(-1.,1.,fresh);
             for(int j=0;j<7;j++){
               vec3 q=localPos+dir*span*(float(j)+.5)/7.;
-              q.y=(q.y-.5)*aspect;
+              float depth=.5-q.y;
+              float axis=q.x-port*(.57-.55*depth);
+              float flow=sin(depth*13.-direction*phase*8.+seed+q.z*3.);
+              stream+=exp(-5.*axis*axis-3.*q.z*q.z)*(.66+.34*flow);
+              q.y=-depth*aspect;
               float ripple=sin(q.x*12.+seed+phase*9.)*sin(q.z*15.-phase*7.)*sin(q.y*10.+seed);
               float dist=length(q)+.066*ripple;
               float front=.075+phase*1.62;
@@ -9842,6 +9893,16 @@ function assembleMotor(p,spec,outer){
             vec3 col=mix(vec3(1.,.17,.022),vec3(1.,.67,.10),f*(1.-smoothstep(.38,1.7,phase)));
             col=mix(col,vec3(1.,.96,.76),min(1.,core*.29));
             float alpha=(f*.78+core*.085)*power*(1.-smoothstep(.53,2.58,phase))*smoothstep(.0,.26,span);
+            if(four>.5){
+              float jet=stream/7.*abs(sin(phase));
+              vec3 charge=mix(vec3(.11,.50,.95),vec3(.42,.87,1.),density);
+              vec3 spent=mix(vec3(.96,.37,.10),vec3(.62,.60,.56),smoothstep(.5,1.28,stage));
+              float hot=smoothstep(.0,.33,stage)*step(.001,power)*(1.-fresh);
+              vec3 base=mix(charge,spent,hot)+vec3(.29)*jet;
+              float opacity=(.23+.23*density+.42*jet)*smoothstep(.0,.34,span);
+              col=mix(base,col,smoothstep(.0,.4,alpha));
+              alpha=max(alpha,opacity);
+            }
             gl_FragColor=vec4(col,min(.94,alpha));
           }`
       });
@@ -9890,7 +9951,12 @@ function assembleMotor(p,spec,outer){
         const h=Math.max(.001,deck-py-crown-.017);
         chamber.scale.set(radius*.965,h,radius*.965);
         chamber.position.y=deck-.006-h*.5;
-        chamber.visible=fire>.003 && ph<2.58;
+        chamber.visible=p.cycle===4 ? a>0 : fire>.003 && ph<2.58;
+        if(c.id===1 && p.cycle===4 && a>0 && inspectSlow){
+          const stage=Math.floor(ph/PI);
+          const label=stage===0?(fire>.003?(ph<.17?"點火":ph<1.04?"燃燒":"膨脹"):"斷油膨脹"):["","排氣","進氣","壓縮"][stage];
+          badgeEl.textContent="1 缸 · "+label+" "+Math.floor((ph/PI*180+360)%720)+"°";
+        }
         gas.uniforms.phase.value=ph;
         gas.uniforms.power.value=Math.sqrt(fire);
         gas.uniforms.aspect.value=h/(radius*.965);
@@ -10421,7 +10487,7 @@ function assembleMotor(p,spec,outer){
       flowEmitters.push({x,y,z:end-.03,r:inside});
     };
     const can=(x,y,z,width,height,len)=>{
-      const profile=[[.26,-.5],[.74,-.48],[.96,-.35],[1,-.2],[1,.2],[.96,.35],[.74,.48],[.26,.5]];
+      const profile=[[0,-.5],[.26,-.5],[.74,-.48],[.96,-.35],[1,-.2],[1,.2],[.96,.35],[.74,.48],[.26,.5],[0,.5]];
       const geo=new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h*len)),32);
       geo.scale(width/2,1,height/2);
       const body=add(geo,brushedTi,x,y,z);body.rotation.x=Math.PI/2;
@@ -10435,59 +10501,213 @@ function assembleMotor(p,spec,outer){
       const rod=add(new T.CylinderGeometry(.028,.028,.36,8),steel,x,y+height*.5+.12,z);
       add(new T.BoxGeometry(.18,.14,.14),dark,x,y+height*.5+.26,z);
     };
-    const rearEngine=p.layout==="flat" && /991|GT[23] RS/i.test(p.name);
+    // Packaging estimates, in 100 mm units. Layout overrides survive a renamed preset.
+    const model=p.model||{},name=({tuned:"f80-550",b58:"340i"})[model.exhaustKit]||model.exhaustKit||p.id+" "+p.name;
+    const [position,canType,tipType,track,midLength,rearLength]=
+      /gt3|GT3/i.test(name)?["rear","shared","center",.59,1.10,1.42]:
+      /gt2|GT2/i.test(name)?["rear","split","pair",3.2,1.24,1.56]:
+      /f90|F90/i.test(name)?["front","split","quad",3.46,2.68,2.72]:
+      /f10|F10/i.test(name)?["front","split","quad",3.22,3.14,2.51]:
+      /e60|S85/i.test(name)?["front","split","quad",3.31,3.48,2.29]:
+      /g80|S58/i.test(name)?["front","shared","quad",3.01,2.41,2.37]:
+      /f80|S55/i.test(name)?["front","shared","quad",2.86,2.83,2.12]:
+      /340i|B58/i.test(name)?["front","shared","pair",3.63,2.32,2.18]:
+      [p.layout==="flat"?"rear":"front","split","pair",2.9,2.45,2.1];
+    const placement=model.position??position, rear=model.rearCan??canType,tips=model.tips??tipType;
+    const sources=outlets.map(point=>V(point).applyMatrix4(installation.matrix)).sort((a,b)=>a.x-b.x||a.z-b.z);
     const wheelbase=Math.max(1.8,Math.min(4.5,p.vehicle?.wheelbase??2.8))*10;
-    const start=-front, total=rearEngine?Math.max(7,front+5.8):wheelbase*.90+5.0;
-    const y=rearEngine?-1.65:-1.9, mid=start-total*.46, tail=start-total*.88;
+    const start=Math.min(-front,...sources.map(v=>v.z));
+    const total=placement==="rear"?9.6:placement==="mid"?Math.max(13,wheelbase*.52):wheelbase*.90+5;
     const r=Math.max(.16,Math.min(.46,(p.audio?.pipeDiameter??65)/200));
-    const dual=outlets.length>1, sharedMid=dual && /S85|E60/i.test(p.name);
-    const zPipe=dual && p.audio?.crossPipe===4;
-    const sideExit=!rearEngine, quad=/M[345]/i.test(p.name);
-    for(const [i,source] of outlets.entries()){
-      const d=dual?(p.layout==="line"?(i?1:-1):(source[0]>=0?1:-1)):1;
-      const x=dual?d*.68:0;
-      const [sx,sy,sz]=source;
-      const feed=tube([[sx,sy,sz],[sx,sy,sz-.46],
-        [sx*.88,y+.20,Math.min(sz-.65,start-1.1)],[x,y,mid+1.5],[x,y,mid+.9]],r);
-      // Place the catalyst + heat shield + flex bellows along the pipe centerline.
-      const at=feed.getPointAt(.40), tangent=feed.getTangentAt(.40);
-      const catLen=Math.min(2.1,total*.18);
-      const cat=add(new T.CylinderGeometry(r*1.7,r*1.45,catLen,24),brushedTi,at.x,at.y,at.z);
-      cat.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),tangent);
-      const shield=add(new T.CylinderGeometry(r*1.82,r*1.82,catLen*.72,16,1,true,0,Math.PI),seam,at.x,at.y+.05,at.z);
-      shield.quaternion.copy(cat.quaternion);
-      const flexAt=feed.getPointAt(.68), flexTan=feed.getTangentAt(.68);
-      flexBellows(flexAt,flexTan,r,.62);
-      if(zPipe) can(x,y,mid+d*3.0,1.0,.82,1.75);
-      else if(!sharedMid) can(x,y,mid,dual?1.12:2.1,1.02,Math.min(3.0,total*.20));
-      tube([[x,y,mid+1.5],[x,y,mid-1.5]],r);
-      vBandClamp(x,y,mid-1.5,r*1.05);
-      if(dual){
-        const rx=sideExit?d*2.45:d*.73;
-        tube([[x,y,mid-1.45],[x,y,mid-2.2],[rx,y,tail+1.4],[rx,y,tail+.75]],r);
-        can(rx,y,tail,sideExit?2.2:1.35,1.15,2.15);
-        const tips=quad?[rx-.62,rx+.62]:[rx];
-        tips.forEach((tx,ti)=>{
-          tube([[rx,y,tail-.92],[tx,y,tail-1.35],[tx,y,tail-1.62]],r*.84);
-          exhaustTip(tx,y,tail-2.42,r*1.32,.74,r*.84,ti===tips.length-1);
-        });
-      } else {
-        for(const d of [-1,1]){
-          const rx=sideExit?d*2.45:d*.72;
-          tube([[x,y,mid-1.45],[x,y,mid-2.0],[rx,y,tail+1.4],[rx,y,tail+.75]],r*.85);
-          can(rx,y,tail,sideExit?2.1:1.30,1.1,2.1);
-          tube([[rx,y,tail-.92],[rx,y,tail-1.48]],r*.84);
-          exhaustTip(rx,y,tail-2.32,r*1.28,.76,r*.84,d>0);
-        }
+    const low=new T.Box3().setFromObject(installation,true).min.y;
+    const y=Math.min(-1.94,low-.45), mid=start-total*.49,tail=start-total;
+    const dual=sources.length===2, cross=dual?p.audio.crossPipe:0;
+    const gap=Math.max(.72,1.95*r),join=mid+1.15,split=mid-1.15;
+    const sides=dual?[-1,1]:[0];
+    const compact=placement==="rear",canLen=compact?1.45:rearLength;
+    const canZ=tail+canLen*.5;
+    const spacing=tips==="center"?Math.max(.59,r*1.49):tips==="single"?0:Math.max(2.37,track);
+    const tubeRadius=r*.86;
+    const sensor=(x,z)=>{
+      add(new T.CylinderGeometry(.082,.098,.19,6),seam,x,y+r+.058,z);
+      add(new T.CylinderGeometry(.046,.046,.16,12),brassHanger,x,y+r+.2,z);
+      tube([[x,y+r+.26,z],[x+.105,y+r+.33,z-.14],[x+.22,y+r+.14,z-.38],[x+.16,y+.08,z-.52]],.021,dark);
+      add(new T.BoxGeometry(.14,.11,.18),dark,x+.16,y+.08,z-.52);
+    };
+    for(const [i,source] of sources.entries()){
+      const d=sides[i],x=d*gap;
+      const tangent=new T.Vector3(0,0,-1).transformDirection(installation.matrix);
+      const lead=source.clone().addScaledVector(tangent,.48);
+      const bend=lead.clone();bend.y=y;bend.z=Math.min(start-.52,lead.z-.27);
+      const z0=start-(compact?1.68:2.3);
+      tube([source.toArray(),lead.toArray(),bend.toArray(),[x,y,z0],[x,y,join]],r);
+      const length=Math.min(1.82,(z0-join)*.48),z=z0-length*.57;
+      const axis=V([0,0,-1]);
+      const cat=add(new T.CylinderGeometry(r*1.5,r*1.32,length,32),brushedTi,x,y,z);
+      cat.quaternion.setFromUnitVectors(V([0,1,0]),axis);
+      const guard=add(new T.CylinderGeometry(r*1.62,r*1.62,length*.77,24,1,true,Math.PI*.5,Math.PI),seam,x,y,z);
+      guard.quaternion.copy(cat.quaternion);
+      for(const sign of [-1,1])vBandClamp(x,y,z+sign*length*.46,r*1.41);
+      if(!compact)sensor(x,z+length*.5+.125);
+      flexBellows(V([x,y,join+(z0-join)*.18]),axis,r,compact?.43:.72);
+      if(cross===3){
+        tube([[x,y,join],[x*.78,y,mid+.74],[0,y,mid+.39]],r);
+      }else if(cross===1){
+        tube([[x,y,join],[x*.84,y,mid+.76],[0,y,mid],[-x*.84,y,mid-.76],[-x,y,split]],r);
+      }else tube([[x,y,join],[x,y,split]],r);
+    }
+    if(cross===2||cross===4){
+      const dz=cross===4?.76:0;
+      tube([[-gap,y,mid+dz],[gap,y,mid-dz]],r*.77);
+      for(const d of [-1,1])vBandClamp(d*gap*.49,y,mid-d*dz*.49,r*.77,Math.atan2(gap,-dz));
+    }
+    const merged=cross===3;
+    const lanes=merged?[0]:sides;
+    // Individual underbody assemblies. Coordinates are local to the rear axle
+    // end of the route, with positive Z toward the engine. Only fabrication
+    // primitives are shared. Edited systems use the configurable builder below.
+    const available=(merged?mid+.39:split)-tail;
+    const routeStart=position==="rear"?3.56:16;
+    const fitZ=z=>z<0?z:z*available/routeStart;
+    const factor=available/routeStart;
+    const oval=(x,z,w,h,len)=>can(x,y,tail+fitZ(z),w,h,len*factor);
+    const path=(d,points,rad=r)=>tube(points.map(([x,z,h=0])=>[d*x,y+h,tail+fitZ(z)]),rad);
+    const feed=(d,points)=>path(d,[[lanes.length===1?0:gap,routeStart],...points]);
+    function pressed(x,z,h,outline){
+      const s=new T.Shape();
+      outline.forEach(([a,b],i)=>i?s.lineTo(a,b*factor):s.moveTo(a,b*factor));
+      s.closePath();
+      const body=new T.ExtrudeGeometry(s,{depth:h-.14,bevelSize:.068,bevelThickness:.07,bevelSegments:4});
+      body.rotateX(-Math.PI/2);
+      add(body,brushedTi,x,y-h/2+.07,tail+fitZ(z));
+      const edge=new T.ExtrudeGeometry(s,{depth:.042,bevelSize:.095,bevelThickness:.018,bevelSegments:2});
+      edge.rotateX(-Math.PI/2);
+      add(edge,seam,x,y-.021,tail+fitZ(z));
+      for(const a of [-.44,.44]){
+        add(new T.CylinderGeometry(.04,.04,.34,10),steel,x+a,y+h/2+.11,tail+fitZ(z));
+        add(new T.BoxGeometry(.22,.16,.2),dark,x+a,y+h/2+.26,tail+fitZ(z));
       }
     }
-    if(sharedMid)can(0,y,mid,3.2,1.05,Math.min(3.0,total*.20));
-    if(zPipe) {
-      // A diagonal balance connection joins both straight paths with V-band clamps.
-      tube([[-.68,y,mid+1.25],[-.48,y+.10,mid+.85],
-        [.48,y+.10,mid-.85],[.68,y,mid-1.25]],r*.78);
-      vBandClamp(-.48,y+.10,mid+.85,r*.86);
-      vBandClamp(.48,y+.10,mid-.85,r*.86);
+    function exitPipe(d,x,z,tx,tz,rad,valve){
+      path(d,[[x,z],[x*.45+tx*.55,(z+tz+1)*.5],[tx,tz+1.18],[tx,tz+.95]],tubeRadius);
+      exhaustTip(d*tx,y,tail+tz,rad,.73,tubeRadius,valve&&!!p.audio.valveType);
+    }
+    const pair=fn=>{fn(-1);fn(1)};
+    const systems={
+      e60(){
+        pressed(0,routeStart-2,.99,[[-1.34,1.42],[-.98,1.68],[.98,1.68],[1.34,1.42],[1.34,-1.24],[.85,-1.72],[-.85,-1.72],[-1.34,-1.24]]);
+        pair(d=>{
+          feed(d,[[gap,routeStart-4],[1.12,8.4],[2.88,6.1,.32],[3.31,4.6,.4],[3.31,2.45]]);
+          oval(d*3.31,1.35,2.46,1.47,2.94);
+          exitPipe(d,3.06,.35,2.74,-1.66,.43,false);
+          exitPipe(d,3.56,.35,3.88,-1.61,.43,true);
+        });
+      },
+      f10(){
+        pair(d=>{
+          feed(d,[[gap,11.2],[1.64,8.6],[3.22,6.4,.57],[3.45,4.3,.24],[3.22,2.54]]);
+          oval(d*gap,12.57,1.28,1.19,3.06);
+          pressed(d*3.22,1.52,1.34,[[-1.19,1.04],[-.88,1.4],[.59,1.4],[1.18,.78],[1.18,-1.14],[.9,-1.38],[-1.19,-1.38]]);
+          exitPipe(d,2.8,.32,2.63,-1.57,.48,false);
+          exitPipe(d,3.63,.32,3.81,-1.46,.48,true);
+        });
+      },
+      f90(){
+        pressed(0,12.2,1.14,[[-1.46,1.1],[0,1.48],[1.46,1.1],[1.46,-.78],[.94,-1.26],[-.94,-1.26],[-1.46,-.78]]);
+        pair(d=>{
+          feed(d,[[gap,10.43],[1.52,9,.12],[3.9,7.22,.56],[4.06,5.32,.37],[3.12,2.87]]);
+          pressed(d*3.46,1.68,1.54,[[-1.26,1.16],[-.8,1.55],[.94,1.55],[1.36,.74],[1.36,-1.04],[.87,-1.5],[-1.26,-1.5]]);
+          exitPipe(d,2.94,.38,2.82,-1.8,.51,false);
+          exitPipe(d,4,.38,4.1,-1.61,.51,true);
+        });
+      },
+      g80(){
+        pressed(0,1.35,1.42,[[-4.12,.64],[-3.41,1.29],[-1.2,1.29],[0,.93],[1.2,1.29],[3.41,1.29],[4.12,.64],[4.12,-.88],[3.7,-1.29],[-3.7,-1.29],[-4.12,-.88]]);
+        pair(d=>{
+          feed(d,[[gap,11.6],[1.28,8.1],[2.45,6.66,.43],[2.6,4.57,.37],[1.87,2.21]]);
+          oval(d*gap,12.92,1.28,1.02,2.32);
+          exitPipe(d,2.24,.24,2.41,-1.62,.49,false);
+          exitPipe(d,3.57,.24,3.61,-1.48,.49,true);
+        });
+      },
+      f80(){
+        pressed(0,1.25,1.21,[[-3.94,.61],[-2.45,1.03],[2.45,1.03],[3.94,.61],[3.94,-.82],[2.7,-1.12],[-2.7,-1.12],[-3.94,-.82]]);
+        pressed(0,11.77,.96,[[-1.24,1.24],[1.24,1.24],[1.24,-.94],[.8,-1.43],[-.8,-1.43],[-1.24,-.94]]);
+        pair(d=>{
+          feed(d,[[gap,9.12],[1.07,6.2,.28],[2.18,4.4,.38],[2.91,1.72]]);
+          exitPipe(d,2.09,.38,2.29,-1.52,.43,false);
+          exitPipe(d,3.46,.38,3.43,-1.4,.43,true);
+        });
+      },
+      tuned(){
+        pair(d=>{
+          feed(d,[[gap,10.3],[1.64,7.14,.49],[3.16,4.52,.36],[3.16,2.6],[2.81,1.93]]);
+          oval(d*2.81,1.25,1.82,1.34,2.06);
+          path(d,[[3.16,3.46,.17],[4.05,2.25],[4.06,.8],[3.58,-.4]],tubeRadius);
+          exitPipe(d,2.54,.47,2.39,-1.82,.52,false);
+          exitPipe(d,3.58,-.4,3.58,-1.84,.52,true);
+        });
+      },
+      b58(){
+        if(lanes.length===1)path(1,[[0,routeStart],[0,10.7],[.55,7.6,.35],[.55,4.43,.48],[-1.13,1.86]],r*1.22);
+        else pair(d=>feed(d,[[gap,8],[1.18,5,.36],[1.34,1.97]]));
+        oval(0,12.26,lanes.length===1?1.54:2.8,1.24,2.62);
+        pressed(0,1.16,1.31,[[-3.62,.85],[-1.31,1.17],[2.66,1.17],[3.62,.35],[3.62,-.97],[-3.62,-.97]]);
+        pair(d=>exitPipe(d,3.21,.45,3.63,-1.53,.54,true));
+      },
+      gt2(){
+        pair(d=>{
+          feed(d,[[1.64,3.14],[3.24,2.93,.22],[3.56,1.84]]);
+          oval(d*3.56,1.18,1.9,1.53,2.3);
+          exitPipe(d,3.56,.34,3.2,-1.7,.55,true);
+        });
+      },
+      gt3(){
+        pair(d=>{
+          feed(d,[[1.79,3.51],[3.67,3.16],[4.12,2.32],[3.59,1.46],[2.31,1.18]]);
+          oval(d*4.09,2.34,1.51,1.17,2.1);
+          exitPipe(d,.81,.48,.59,-1.57,.5,true);
+        });
+        pressed(0,1.24,1.44,[[-2.76,.55],[-2.13,.93],[2.13,.93],[2.76,.55],[2.76,-.55],[1.92,-.96],[-1.92,-.96],[-2.76,-.55]]);
+      }
+    };
+    const variant=model.exhaustKit||(/f80-550/i.test(name)?"tuned":/340i/i.test(name)?"b58":name.toLowerCase().match(/e60|f10|f90|g80|f80|gt2|gt3/)?.[0]);
+    if(Object.hasOwn(systems,variant) && !model.rearCan && !model.tips && !model.resonator){
+      systems[variant]();
+      return;
+    }
+    const branches=tips==="single"?[-1]:[-1,1];
+    const spread=tips==="single"?2.6:spacing;
+    const rearWidth=tips==="center"?1.27:2.23;
+    const rearX=d=>d*(tips==="center"?1.03:spread);
+    const midEnd=compact?split-.72:split-Math.min(midLength+1.16,total*.19);
+    const midStart=merged?mid+.39:split;
+    for(const d of lanes){
+      const x=d*gap,rad=merged?r*1.25:r;
+      tube([[x,y,midStart],[x,y,midEnd]],rad);
+      if(model.resonator!=="straight" && !(compact && model.resonator===undefined)){
+        const len=Math.min(midLength,(midStart-midEnd)*.83);
+        if(!d||!/e60/i.test(name))can(x,y,(midStart+midEnd)/2,d?gap*1.79:1.94,.99,len);
+        else if(d<0)can(0,y,(midStart+midEnd)/2,3.2,1.05,len);
+      }
+      vBandClamp(x,y,midEnd,rad);
+    }
+    if(tips==="single" && lanes.length===2){
+      for(const d of lanes)tube([[d*gap,y,midEnd],[d*gap*.65,y,midEnd-.38],[0,y,midEnd-.81]],r);
+    }
+    if(rear==="shared")can(tips==="single"?-spread:0,y,canZ,tips==="single"?2.48:2*spread+2.04,1.25,canLen);
+    for(const d of branches){
+      const rx=rearX(d),sx=lanes.length===1||tips==="single"?0:d*gap;
+      const sz=midEnd-(tips==="single"&&lanes.length===2?.81:0);
+      const end=rear==="straight"?canZ:tail+canLen*.84;
+      tube([[sx,y,sz],[sx,y,sz+(end-sz)*.23],[rx,y,sz+(end-sz)*.79],[rx,y,end]],r);
+      if(rear==="split")can(rx,y,canZ,rearWidth,1.12,canLen);
+      const ends=tips==="quad"?[rx-.625,rx+.625]:[d*spread];
+      for(const [j,tx] of ends.entries()){
+        const tz=tail-1.74;
+        tube([[rx,y,rear==="straight"?canZ:tail+.22],[tx,y,tail-.46],[tx,y,tz+.93]],tubeRadius);
+        exhaustTip(tx,y,tz,Math.min(.56,r*1.33),.73,tubeRadius,!!p.audio.valveType&&j===ends.length-1);
+      }
     }
   }
   // Volumetric turbulent exhaust plume, glowing ember sparks, and multi-stage Mach shock-diamond flames.
@@ -10665,13 +10885,13 @@ function assembleMotor(p,spec,outer){
       const o=new T.Mesh(geometry,material);o.position.set(x,y,z);parent.add(o);return o;
     };
     const x=halfWidth+.25, z=-length*.08, top=bottom+.48, base=bottom-.15;
-    add(mountFrame,new T.BoxGeometry(x*2+.56,.13,.48),metal,0,base-.065,z);
+    add(supportFrame,new T.BoxGeometry(x*2+.56,.13,.48),metal,0,base-.065,z);
     for(const d of [-1,1]){
-      add(mountFrame,new T.CylinderGeometry(.19,.24,.38,20),rubber,d*x,base+.19,z);
+      add(supportFrame,new T.CylinderGeometry(.19,.24,.38,20),rubber,d*x,base+.19,z);
       for(const y of [base+.025,base+.39])
-        add(mountFrame,new T.CylinderGeometry(.24,.24,.045,20),cap,d*x,y,z);
+        add(supportFrame,new T.CylinderGeometry(.24,.24,.045,20),cap,d*x,y,z);
       for(const dz of [-.16,.16])
-        add(mountFrame,new T.CylinderGeometry(.037,.037,.045,6),cap,d*x,base+.027,z+dz);
+        add(supportFrame,new T.CylinderGeometry(.037,.037,.045,6),cap,d*x,base+.027,z+dz);
       const start=new T.Vector3(d*(halfWidth-.16),bottom+.82,z);
       const end=new T.Vector3(d*x,base+.43,z);
       const delta=end.clone().sub(start);
@@ -10731,6 +10951,11 @@ function assembleMotor(p,spec,outer){
     engineRoot.position.set(0,0,0);engineRoot.rotation.set(0,0,0);
     clearGroup(engineRoot);
     clearGroup(mountFrame);
+    clearGroup(supportFrame);
+    const m=p.model||{};
+    const azimuth={long:0,reverse:Math.PI,left:-Math.PI/2,right:Math.PI/2};
+    installation.rotation.set(0,azimuth[m.orientation]??0,-(m.roll??0)*Math.PI/180,"YXZ");
+    installation.updateMatrix();
     flowEmitters=[]; flowCloud=null; flowParticles=[]; flowAttributes=null; flameGroups=[];
     mountRoll=0; mountPhase=0;
 
@@ -10861,7 +11086,7 @@ function rotaryAssembly(p,spec,outer){
       p.audio && p.audio.itb ? 1 : 0,
       Math.round((p.audio && p.audio.pipeDiameter) || 60),
       p.audio && p.audio.twinTurbineModel ? 1 : 0,
-      p.name,p.cycle,JSON.stringify(p.model),p.audio.order.join(","),p.audio.banks.join(","),p.audio.angles.join(","),p.audio.headers.join(","),isExterior ? 1 : 0,showExhaust ? 1 : 0
+      p.name,p.cycle,p.vehicle?.wheelbase,p.audio.crossPipe,p.audio.valveType,JSON.stringify(p.model),p.audio.order.join(","),p.audio.banks.join(","),p.audio.angles.join(","),p.audio.headers.join(","),isExterior ? 1 : 0,showExhaust ? 1 : 0
     ].join("|");
 
     if (renderer && sig !== currentSig) {
@@ -10874,7 +11099,7 @@ function rotaryAssembly(p,spec,outer){
     updateModelHeat?.(egt);
     const rpm = Math.max(0, motion.rpm || 0);
     const isRunning = running || rpm > 40;
-    const visualRpm = inspectSlow ? rpm/40 : rpm;
+    const visualRpm = inspectSlow ? Math.min(rpm/40,30) : rpm;
     crankAngle += (visualRpm / 60) * Math.PI * 2 * dt;
 
     const throttle = motion.throttleBody || 0;
@@ -10948,7 +11173,7 @@ function rotaryAssembly(p,spec,outer){
       if(turboWheels.length){
         turboWheels.forEach((tw,i)=>{
           const shaft=turboWheels.length===1?Math.sqrt(boostNorm):(i?motion.turboSpeedB:motion.turboSpeedA)??Math.sqrt(boostNorm);
-          turboAngles[i]=((turboAngles[i]||0)+shaft*14*Math.PI*2*dt/(inspectSlow?40:1))%(Math.PI*2);
+          turboAngles[i]=((turboAngles[i]||0)+shaft*14*Math.PI*2*dt*(rpm>0?visualRpm/rpm:0))%(Math.PI*2);
           tw.rotation.z=-turboAngles[i];
         });
       }
