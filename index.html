@@ -9684,10 +9684,23 @@ function assembleMotor(p,spec,outer){
       const plen=group(fixed,bx,by,0);
       if(!singlePlenum||i===0){
         const casing=family==="VR38"||cooler==="integrated"||p.aspiration==="super"?alloy:carbon;
-        box(plen,casing,0,0,0,width,.67,length*.89,.18);
-        box(plen,gun,0,-.035,0,width+.035,.039,length*.87,.015);
-        for(let k=0;k<row.cylinders.length*2;k++)
-          box(plen,casing,0,.036,(k+.5-row.cylinders.length)*pitch*.41,width+.04,.675,.046,.017);
+        if(family==="S85"){
+          // S85 has two long composite air collectors feeding ten throttles.
+          box(plen,carbon,0,0,0,width,.59,length*.87,.23);
+          box(plen,rubber,0,.23,-length*.015,width*.88,.18,length*.75,.085);
+          for(let k=0;k<5;k++){
+            const z=(k-2)*pitch*.79;
+            box(plen,gun,0,.325,z,width*.74,.024,.035,.01);
+          }
+          cyl(plen,rubber,0,0,length*.46,.25,.24,"z");
+          hoop(plen,edge,0,0,length*.59,.246,.018);
+          pipe(fixed,rubber,.225,[[bx,by,length*.57],[bx,by-.03,length*.72],[bx+sign*.24,by-.25,length*.88]],true);
+        }else{
+          box(plen,casing,0,0,0,width,.67,length*.89,.18);
+          box(plen,gun,0,-.035,0,width+.035,.039,length*.87,.015);
+          for(let k=0;k<row.cylinders.length*2;k++)
+            box(plen,casing,0,.036,(k+.5-row.cylinders.length)*pitch*.41,width+.04,.675,.046,.017);
+        }
         if(p.aspiration==="super"){
           for(const d of [-1,1]){
             cyl(plen,gun,d*.32,0,length*.44,.25,.25,"z");
