@@ -2549,8 +2549,9 @@ class MotorSynth {
         const pressureFront = transmitted * (1.68 + .36 * charge);
         const chamberResponse = chest * (6.6 + 1.4 * load - 3.5 * sharpness) * (config.bodyMix ?? 1);
         bank.fundamental = (pressureFront + chamberResponse) * balance;
-        bank.formant = (ring * (1.65 + .30 * sharpness) + edge * (1.22 - .54 * sharpness) +
-          shell * config.edge * (2.45 + 2.0 * sharpness + 1.5 * tip)) * (config.raspMix ?? 1) * balance;
+        const resonanceGain = config.resonanceGain ?? 1;
+        bank.formant = (ring * (1.65 + .30 * sharpness) * resonanceGain + edge * (1.22 - .54 * sharpness) +
+          shell * config.edge * (2.45 + 2.0 * sharpness + 1.5 * tip) * resonanceGain) * (config.raspMix ?? 1) * balance;
       }
       this.position = position + 1 === this.memoryLength ? 0 : position + 1;
       let starterSound = 0;
@@ -3286,6 +3287,7 @@ const engineFields = {
   "audio.twinTurbineModel": [0, 1, 1],
   "audio.softCut": [0, 1, 1],
   "audio.launchCut": [0, 1, .01],
+  "audio.resonanceGain": [0, 2, .01],
   "audio.rasp": [120, 4500, 1],
   "audio.decay": [12, 250, 1],
   "audio.edge": [0, 1.5, .01],
@@ -3427,7 +3429,7 @@ const extraAudio = {
   runnerLength:310, runnerDiameter:44, filterHz:9500, intakeBass:0, intakeMid:0, intakeTreble:0,
   intakePan:-.14, exhaustPan:.06, spoolBase:590, spoolSlope:1100, spoolGrain:.34, inductionRush:.48,
   bovType:0, bovPressure:.14, bovLiftRate:2, bovDuration:.32, flutterHz:13, flutterCount:6, flutterDecay:.29,
-  midStageMs:5, midStageMix:0, rearStageMs:8, rearStageMix:0,
+  midStageMs:5, midStageMix:0, rearStageMs:8, rearStageMix:0, resonanceGain:1,
   exhaustFlow:.32, mufflerHz:8400, closedMufflerHz:0, opf:0, opfHz:1450, exhaustWhoosh:.42, wastegate:0, gateThreshold:.94,
   diffuser:0,diffuserFlow:.72,diffuserThreshold:.48,diffuserBurn:1,diffuserDuty:.62,
   antiLag:0, alsHz:16, alsEnergy:.7, alsDuration:.48,
@@ -3664,7 +3666,7 @@ const stockEngines = [
         sportPlus:{name:"P400",shiftBias:0,downBias:0,traction:1,throttleExponent:1.1,pedalLimit:.79}},driveProfiles:["comfort","sport","sportPlus"]},
     starter:{crankRpm:212,pitch:405,crankTime:.62,flare:840,coldIdle:420,settle:1.25},
     burble:{force:.2,count:2,chance:.32,threshold:.61,shift:0},
-    audio:{midStageMs:5,midStageMix:.06,rearStageMs:8,rearStageMix:.07,order:[1,6,5,10,2,7,3,8,4,9],banks:[0,1,0,1,0,1,0,1,0,1],
+    audio:{resonanceGain:.50,midStageMs:5,midStageMix:.06,rearStageMs:8,rearStageMix:.07,order:[1,6,5,10,2,7,3,8,4,9],banks:[0,1,0,1,0,1,0,1,0,1],
       angles:[0,90,144,234,288,378,432,522,576,666],
       headers:[480,490,460,471,455,468,431,445,448,458],weights:[1,.98,.97,1,.99,.96,.98,1,.97,.99],
       itb:1,intakeHz:840,intake:1.04,body:157,rasp:970,decay:95,pipes:[.0052,.00532],
@@ -7891,6 +7893,7 @@ const fieldGroups = {
   ],
   pipeFields: [
     ["audio.crossPipe", "排氣匯流", null, null, {options:[[0,"獨立雙管"],[1,"X-pipe"],[2,"H-pipe"],[3,"合流單管"]]}],
+    ["audio.resonanceGain","排氣共鳴強度","%",null,{scale:100}],
     ["audio.midStageMs","中段反射延遲","ms","以估計值模擬中段傳遞時間。"],
     ["audio.midStageMix","中段反射強度","%",null,{scale:100}],
     ["audio.rearStageMs","尾段反射延遲","ms","以估計值模擬尾段傳遞時間。"],
