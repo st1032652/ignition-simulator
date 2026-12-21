@@ -9372,6 +9372,7 @@ $("applyShiftReference").addEventListener("click", () => {
     $("emSlow").setAttribute("aria-pressed",String(inspectSlow));
   };
   let renderer = null, scene = null, camera = null, engineRoot = null;
+  let modelFrame = null, mountFrame = null, mountRoll = 0, mountPhase = 0;
   let currentSig = "";
   let currentDefaultDist = 8.4;
   let modelCenter = null;
@@ -9434,8 +9435,11 @@ $("applyShiftReference").addEventListener("click", () => {
       combLight.position.set(0, 1.1, 0);
       scene.add(combLight);
 
+      modelFrame = new THREE.Group();
+      scene.add(modelFrame);
       engineRoot = new THREE.Group();
-      scene.add(engineRoot);
+      mountFrame = new THREE.Group();
+      modelFrame.add(engineRoot, mountFrame);
       return true;
     } catch {
       renderer = null;
@@ -10071,14 +10075,86 @@ function assembleMotor(p,spec,outer){
     }
     batch(eg);
   }
+  if(showExhaust && family!=="S85") addFullExhaust(p,destinations,front);
   updateAssembly=(a,f,t)=>{for(const fn of updates)fn(a,f,t)};
   updateAssembly(crankAngle,0,0);
 }
 
+  // A complete, always-visible exhaust route. Dimensions are illustrative;
+  // bank outlets, turbo positions and vehicle layout determine the routing.
+  function addFullExhaust(p, outlets, front) {
+    const T=THREE, root=engineRoot, V=(a)=>new T.Vector3(...a);
+    const steel=new T.MeshStandardMaterial({color:0x969ca2,metalness:.78,roughness:.34});
+    const seam=new T.MeshStandardMaterial({color:0x515860,metalness:.73,roughness:.42});
+    const dark=new T.MeshStandardMaterial({color:0x16191d,metalness:.3,roughness:.68});
+    const add=(g,m,x,y,z)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);root.add(o);return o};
+    const tube=(points,r,mat=steel)=>add(new T.TubeGeometry(
+      new T.CatmullRomCurve3(points.map(V)),Math.max(12,points.length*5),r,10,false),mat,0,0,0);
+    const drum=(x,y,z,r,len,mat)=>{const o=add(new T.CylinderGeometry(r,r,len,24),mat,x,y,z);
+      o.rotation.x=Math.PI/2;return o};
+    const r=Math.max(.085,Math.min(.19,(p.audio?.pipeDiameter??65)/440));
+    const dual=outlets.length>1;
+    const y=-1.53, rear=-front, stretch=Math.max(1.8,Math.min(3.1,front*1.15));
+    const center=rear-stretch, tail=center-stretch*.93;
+    for(const [i,source] of outlets.entries()){
+      const d=dual?(i? -1:1):1;
+      const x=dual?d*.39:0;
+      const [sx,sy,sz]=source;
+      tube([[sx,sy,sz-.26],[sx,sy-.20,sz-.57],
+        [sx*.70,y+.10,rear-.53],[x,y,center+.46]],r);
+      // Catalytic housing and its joints upstream of the center silencer.
+      const catZ=rear-(stretch-.1)*.56;
+      const catX=sx*.29+x*.71;
+      drum(catX,y+.04,catZ,r*1.65,.48,steel);
+      for(const dz of [-.23,.23])drum(catX,y+.04,catZ+dz,r*1.72,.035,seam);
+      const mid=add(new T.BoxGeometry(dual?.64:.83,.39,.88),steel,x,y,center);
+      drum(x,y,center+.44,r*1.12,.11,seam);
+      const rearX=dual?d*.98:0;
+      tube([[x,y,center-.44],[x,y,center-.72],
+        [rearX,y,tail+.49],[rearX,y,tail+.21]],r);
+      add(new T.BoxGeometry(dual?.72:1.03,.43,.77),steel,rearX,y,tail);
+      for(const dz of [-.37,.37])add(new T.BoxGeometry(dual?.73:1.04,.44,.028),seam,rearX,y,tail+dz);
+      // Hangers stay attached to the cans.
+      tube([[rearX,y+.17,tail],[rearX+d*.15,y+.38,tail],[rearX+d*.27,y+.41,tail]],.032,seam);
+      const quad=/M[345]|R35|GT-R/i.test(p.name);
+      const tips=dual?(quad?[rearX-.15,rearX+.15]:[rearX]):[-.23,.23];
+      for(const tx of tips){
+        tube([[rearX,y,tail-.38],[tx,y,tail-.53],[tx,y,tail-.72]],r*.85);
+        drum(tx,y,tail-.78,r*1.10,.22,steel);
+        drum(tx,y,tail-.898,r*.88,.016,dark);
+      }
+    }
+  }
+  // The rubber isolators sit on a stationary crossmember. Only the upper
+  // brackets follow the powertrain's small torque displacement.
+  function addEngineMounts(halfWidth, length, bottom) {
+    const T=THREE, metal=new T.MeshStandardMaterial({color:0x697078,metalness:.72,roughness:.38});
+    const rubber=new T.MeshStandardMaterial({color:0x181a1d,metalness:.04,roughness:.78});
+    const cap=new T.MeshStandardMaterial({color:0xb4bbc3,metalness:.8,roughness:.28});
+    const add=(parent,geometry,material,x,y,z)=>{
+      const o=new T.Mesh(geometry,material);o.position.set(x,y,z);parent.add(o);return o;
+    };
+    const x=halfWidth+.25, z=-length*.08, top=bottom+.48, base=bottom-.15;
+    add(mountFrame,new T.BoxGeometry(x*2+.56,.13,.48),metal,0,base-.065,z);
+    for(const d of [-1,1]){
+      add(mountFrame,new T.CylinderGeometry(.19,.24,.38,20),rubber,d*x,base+.19,z);
+      for(const y of [base+.025,base+.39])
+        add(mountFrame,new T.CylinderGeometry(.24,.24,.045,20),cap,d*x,y,z);
+      for(const dz of [-.16,.16])
+        add(mountFrame,new T.CylinderGeometry(.037,.037,.045,6),cap,d*x,base+.027,z+dz);
+      const start=new T.Vector3(d*(halfWidth-.16),bottom+.82,z);
+      const end=new T.Vector3(d*x,base+.43,z);
+      const delta=end.clone().sub(start);
+      const bracket=add(engineRoot,new T.BoxGeometry(delta.length()+.12,.12,.28),metal,
+        (start.x+end.x)/2,(start.y+end.y)/2,z);
+      bracket.quaternion.setFromUnitVectors(new T.Vector3(1,0,0),delta.normalize());
+      add(engineRoot,new T.CylinderGeometry(.065,.065,.14,6),cap,d*x,base+.43,z);
+    }
+  }
   const fitModel = () => {
     const T=THREE;
-    engineRoot.updateMatrixWorld(true);
-    const bounds=new T.Box3().setFromObject(engineRoot);
+    modelFrame.updateMatrixWorld(true);
+    const bounds=new T.Box3().setFromObject(modelFrame);
     if(bounds.isEmpty())return;
     modelCenter=bounds.getCenter(new T.Vector3());
     const {width,height}=modelView.getBoundingClientRect();
@@ -10089,7 +10165,7 @@ function assembleMotor(p,spec,outer){
     const tan=Math.tan(camera.fov*Math.PI/360);
     const margin=width<650?Math.max(.51,1-75/height):.88;
     let fit=1;
-    engineRoot.traverse(o=>{
+    modelFrame.traverse(o=>{
       const pos=o.geometry?.attributes.position;
       if(!pos)return;
       for(let i=0;i<pos.count;i+=pos.count>30000?5:1){
@@ -10103,11 +10179,12 @@ function assembleMotor(p,spec,outer){
   const buildEngine3D = (p) => {
     updateAssembly=null; updateModelHeat=null; turboAngles=[];
     const showingS85Exhaust=showExhaust && engineArchitecture(p).family==="S85";
-    yaw=targetYaw=showingS85Exhaust?1.56:isExterior?DEFAULT_YAW:1.32;
+    yaw=targetYaw=showingS85Exhaust?1.56:showExhaust?1.30:isExterior?DEFAULT_YAW:1.32;
     pitch=targetPitch=showingS85Exhaust?.37:isExterior?DEFAULT_PITCH:.14;
     engineRoot.position.set(0,0,0);engineRoot.rotation.set(0,0,0);
     clearGroup(engineRoot);
-
+    clearGroup(mountFrame);
+    mountRoll=0; mountPhase=0;
 
     rotaryUnits = [];
     turboWheels = [];
@@ -10117,10 +10194,18 @@ function assembleMotor(p,spec,outer){
     const spec=engineArchitecture(p);
     if(!spec.rotary){
       assembleMotor(p,spec,isExterior);
+      const radius=p.bore/200;
+      const pitch=(radius*2.16+.028)*(spec.w?1.86:1);
+      const count=Math.max(...spec.rows.map(b=>b.cylinders.length));
+      const length=count*pitch+(spec.w?pitch*.5+.2:spec.rows.length>1?.28:.12);
+      addEngineMounts(.86+radius/2,length,-1.29);
       fitModel();
       return;
     }
     rotaryAssembly(p,spec,isExterior);
+    const scale=Math.cbrt(p.rotorVolume/654);
+    addEngineMounts(1.1*scale,p.cylinders*.94*scale,-1.1*scale);
+    if(showExhaust) addFullExhaust(p,[[1.62*scale,-.43,0]],p.cylinders*.94*scale/2);
     fitModel();
   };
 // Eccentric shaft, epitrochoid housings and independent rotor phases.
@@ -10217,7 +10302,7 @@ function rotaryAssembly(p,spec,outer){
     if (!renderer) initThree();
 
     const p = engine;
-    showExhaust=engineArchitecture(p).family==="S85";
+    showExhaust=true;
     const sig = [
       p.id, p.layout, p.cylinders,p.rotorVolume, Math.round((p.bore || 86) * 10),
       Math.round((p.stroke || 86) * 10), Math.round((p.compression || 10) * 10),
@@ -10282,13 +10367,16 @@ function rotaryAssembly(p,spec,outer){
         combLight.intensity = isRunning ? (0.4 + firingIntensity * 1.8) * (0.7 + 0.3 * Math.sin(crankAngle * 2)) : 0;
       }
 
-      // Realistic Engine-Mount Torque Roll & Rev Micro-Vibration
+      // Mount compliance follows mean torque. A bounded, low-frequency
+      // displacement avoids aliasing crank-frequency motion at display rates.
       if (engineRoot) {
-        const vibAmp = isRunning ? (0.004 + (1 - Math.min(1, rpm / 2200)) * 0.006 + throttle * 0.008) : 0;
-        const torqueRoll = isRunning ? throttle * 0.065 + (curBoost > 0 ? curBoost * 0.015 : 0) : 0;
-        engineRoot.rotation.z = torqueRoll + Math.sin(crankAngle * 2.1) * vibAmp;
-        engineRoot.position.x = Math.cos(crankAngle * 3.7) * vibAmp * 0.4;
-        engineRoot.position.y = Math.sin(crankAngle * 4.3) * vibAmp * 0.3;
+        const torque=isRunning ? Math.min(.026,throttle*.019+Math.max(0,curBoost)*.003) : 0;
+        mountRoll+=(torque-mountRoll)*(1-Math.exp(-7*dt));
+        mountPhase=(mountPhase+2*Math.PI*(7+Math.min(4,rpm/1800))*dt)%(2*Math.PI);
+        const tremor=isRunning ? .00022*(.65+.35*throttle) : 0;
+        engineRoot.rotation.z=mountRoll+Math.sin(mountPhase)*tremor;
+        engineRoot.position.x=Math.sin(mountPhase)*tremor*.18;
+        engineRoot.position.y=Math.cos(mountPhase)*tremor*.12;
       }
 
       if (crankPulley) crankPulley.rotation.z = -crankAngle;
