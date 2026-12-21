@@ -2603,22 +2603,22 @@ class MotorSynth {
       }
       const boostRpm=Math.min(1.8,rpm/6500);
       this.spool+=(boostBar-this.spool)*this.spoolSmoothing;
-      const whineHz=supercharged ? 290+boostRpm*1590 :
-        (config.spoolBase??590)+(config.spoolSlope??1100)*this.spool;
-      let twinWhine=0;
+      // Shaft speed remains part of boost and turbine pressure dynamics.
+      // Do not synthesize continuous sinusoidal turbo tones.
       if (turbo && config.twinTurbineModel) {
         for (let side=0;side<2;side++) {
           const fallback=Math.sqrt(Math.max(0,boostBar)/Math.max(.01,config.boostPressure??2));
           const speed=Math.max(0,Math.min(1.15,(side?targets.turboSpeedB:targets.turboSpeedA)??fallback));
           this.twinSpeed[side]+=(speed-this.twinSpeed[side])*this.twinSpeedAlpha;
-          const w=this.twinSpeed[side];
-          const hz=((config.spoolBase??590)+(config.spoolSlope??1100)*w*w)*(side?1.013:.991);
-          this.twinPhase[side]=(this.twinPhase[side]+Math.min(.43,hz*(1+this.air*boostTexture*.20)/this.rate))%1;
-          twinWhine+=w*w*Math.sin(2*Math.PI*this.twinPhase[side])*.5;
         }
       }
-      this.turboPhase+=Math.min(.43,whineHz*(1+this.air*boostTexture*.31)/this.rate);
-      if (this.turboPhase >= 1) this.turboPhase -= 1;
+      // A mechanically driven supercharger retains its distinct tonal component.
+      let superTone=0;
+      if (supercharged) {
+        this.turboPhase+=(290+Math.min(1.8,rpm/6500)*1590)/this.rate;
+        if (this.turboPhase>=1) this.turboPhase-=1;
+        superTone=Math.sin(2*Math.PI*this.turboPhase);
+      }
       this.intakePulse *= this.inletDecay;
       const suction = this.intakePulse * (1 + .56 * this.flowNoise);
       const airbox = this.excite(this.airbox, suction);
@@ -2627,7 +2627,7 @@ class MotorSynth {
         this.air*(.008+charge*.072+tip*.12)+this.spool*(
         // Twin-turbo induction retains its airflow texture, without the added
         // synthetic narrow-band rotor tone that sounds like an electric motor.
-        config.turbo*((turbo && config.twinTurbineModel ? 0 : Math.sin(2*Math.PI*this.turboPhase))*(supercharged?.054:(config.valveType ? .0025 : .0045))+
+        config.turbo*(superTone*.054+
         (this.flowNoise-this.air)*boostTexture*.15)+(config.inductionRush??0)*charge*(this.flowNoise+.12*hiss)*.14))
         +releaseAir;
       this.intakeLP+=(rawIn-this.intakeLP)*this.intakeAlpha;
@@ -2641,10 +2641,9 @@ class MotorSynth {
       const mechanical = (config.mechanical ?? 0) * (valveTick * 1.45 + tickInput * .32);
       this.gearSpeed += (shaft * gearRatio - this.gearSpeed) * this.loadSmoothing;
       this.gearLoad += (gearLoad - this.gearLoad) * this.loadSmoothing;
-      this.gearPhase += Math.min(5000, this.gearSpeed * (config.gearPitch ?? 24)) / this.rate;
-      if (this.gearPhase >= 1) this.gearPhase -= 1;
-      const meshPhase = this.gearPhase * 2 * Math.PI;
-      const mesh = Math.sin(meshPhase) * .11 + Math.sin(2 * meshPhase) * .025 + .029 * hiss;
+      // Loaded gears contribute short, broadband contact texture. Avoid a
+      // phase-locked oscillator that reads as a continuously running motor.
+      const mesh = .029 * (hiss - this.flowNoise);
       this.gearMesh += (mesh - this.gearMesh) * this.gearMeshAlpha;
       const gearbox = (config.gearWhine ?? 0) * this.gearLoad * Math.min(1, this.gearSpeed / 11) * this.gearMesh;
       this.cabinMechanical += (mechanical + gearbox - this.cabinMechanical) * this.cabinMechanicalAlpha;
