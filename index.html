@@ -1372,7 +1372,6 @@ kbd{
             <div class="engine-model-top-hud">
               <button type="button" id="emViewMode" aria-pressed="true">切換剖面</button>
               <button type="button" id="emSlow" aria-pressed="false">慢動作</button>
-              <button type="button" id="emExhaust" aria-pressed="false" hidden>排氣系統</button>
               <button type="button" id="emExpand" aria-pressed="false">放大</button>
               <span class="engine-model-hint">拖曳 360° 環視 · 滾輪縮放</span>
               <button type="button" id="emResetCam">重設視角</button>
@@ -9320,13 +9319,6 @@ $("applyShiftReference").addEventListener("click", () => {
   }
   $("emExpand").onclick=()=>expand(!modelView.classList.contains("expanded"));
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modelView.classList.contains("expanded"))expand(false)});
-  let exhaustSavedView=null, restoreExhaustView=false;
-  $("emExhaust").onclick=()=>{
-    if(!showExhaust)exhaustSavedView={yaw:targetYaw,pitch:targetPitch,dist:targetDist};
-    else restoreExhaustView=true;
-    showExhaust=!showExhaust;
-    $("emExhaust").setAttribute("aria-pressed",String(showExhaust));currentSig="";
-  };
   $("emSlow").onclick=()=>{
     inspectSlow=!inspectSlow;
     $("emSlow").textContent=inspectSlow?"慢放 1/40":"慢動作";
@@ -9892,7 +9884,7 @@ function assembleMotor(p,spec,outer){
       box(fixed,carbon,intakeX,y+1.08,z+.76,.75,.55,.92,.12);
       for(let k=-2;k<=2;k++)box(fixed,gun,intakeX,y+1.35,z+.76+k*.125,.58,.055,.039);
     }
-    if(outer){
+    if(outer || (showExhaust && family==="S85")){
       const endX=x+d*(hot?.15:.31);
       const outletY=flat?-1.46:-.72;
       pipe(fixed,iron,Math.min(.24,p.audio.pipeDiameter/335),[[x,y+(turbos?0:.24),z-(turbos?.31:.14)],
@@ -9981,7 +9973,7 @@ function assembleMotor(p,spec,outer){
     }
   }
   batch(fixed);batch(drive);
-  if(outer && showExhaust && family==="S85"){
+  if(showExhaust && family==="S85"){
     // E60 M5 stock-style system: two pipes, one center silencer, two rear cans.
     // Proportions are visual estimates, not measured OEM dimensions.
     const eg=new T.Group();root.add(eg);
@@ -10052,7 +10044,7 @@ function assembleMotor(p,spec,outer){
   };
   const buildEngine3D = (p) => {
     updateAssembly=null; turboAngles=[];
-    const showingS85Exhaust=showExhaust && isExterior && engineArchitecture(p).family==="S85";
+    const showingS85Exhaust=showExhaust && engineArchitecture(p).family==="S85";
     yaw=targetYaw=showingS85Exhaust?1.56:isExterior?DEFAULT_YAW:1.32;
     pitch=targetPitch=showingS85Exhaust?.37:isExterior?DEFAULT_PITCH:.14;
     engineRoot.position.set(0,0,0);engineRoot.rotation.set(0,0,0);
@@ -10068,11 +10060,6 @@ function assembleMotor(p,spec,outer){
     if(!spec.rotary){
       assembleMotor(p,spec,isExterior);
       fitModel();
-      if(restoreExhaustView && exhaustSavedView){
-        yaw=targetYaw=exhaustSavedView.yaw;pitch=targetPitch=exhaustSavedView.pitch;
-        dist=targetDist=exhaustSavedView.dist;
-        exhaustSavedView=null;restoreExhaustView=false;
-      }
       return;
     }
     rotaryAssembly(p,spec,isExterior);
@@ -10172,7 +10159,7 @@ function rotaryAssembly(p,spec,outer){
     if (!renderer) initThree();
 
     const p = engine;
-    $("emExhaust").hidden=engineArchitecture(p).family!=="S85" || !isExterior;
+    showExhaust=engineArchitecture(p).family==="S85";
     const sig = [
       p.id, p.layout, p.cylinders,p.rotorVolume, Math.round((p.bore || 86) * 10),
       Math.round((p.stroke || 86) * 10), Math.round((p.compression || 10) * 10),
