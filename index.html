@@ -10736,7 +10736,9 @@ function assembleMotor(p,spec,outer){
     const delta=(p.audio.headers?.[port.event]??320)/1000;
 
     const elbow=world(rows[port.b],sign*(side+.25+delta*.42),deck+.16,port.z);
-    const outlet=[to[0],to[1]+.24,to[2]-.14],n=port.id%3;
+    // The turbine inlet meets the top of the hot volute. The collector
+    // flange is shared with the downpipe in both exterior and section views.
+    const outlet=turbos?[to[0],to[1]+.34,to[2]-.195]:[to[0],to[1]+.24,to[2]-.14],n=port.id%3;
     const path=crossedBank
       ? [from,elbow,[sign*.55,head+.78+(port.event%3)*.13,port.z*.75],[-sign*.55,head+.78+(port.event%3)*.13,port.z*.35+to[2]*.65],[to[0]-sign*.24,to[1]+.62,to[2]-.18],outlet]
       : kit.manifold==="tight"?[from,elbow,outlet]:
@@ -10842,11 +10844,13 @@ function assembleMotor(p,spec,outer){
     }
     if(showExhaust){
       const [endX,outletY,endZ]=exhaustExit(i,[x,y,z]);
-      const down=[[x,y+(outer&&turbos?0:.24),z-.30],
-        [x,y-.17,z-.72],[inline?1.55+i*.76:endX,outletY,Math.max(-front-.23,z-1.15)],
-        [inline?1.55+i*.76:endX,outletY,-front-.45],[endX,outletY,endZ]];
+      const startY=turbos?y:y+.24;
+      const outletZ=turbos?z-.35:z-.30;
+      const down=[[x,startY,outletZ],
+        [x,y-.17,z-.72],[endX,outletY,Math.max(-front-.23,z-1.15)],
+        [endX,outletY,-front-.45],[endX,outletY,endZ]];
       if(outer)pipe(fixed,sectionPipe,(p.audio.pipeDiameter??65)/200,down,true);
-      else flow(spent,(p.audio.pipeDiameter??65)/200,[[x,y+.24,z-.14],...down]);
+      else flow(spent,(p.audio.pipeDiameter??65)/200,[[x,turbos?y:y+.24,turbos?z-.28:z-.14],...down]);
     }
   }
   if(outer && family==="S85"){
