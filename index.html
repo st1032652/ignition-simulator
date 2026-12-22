@@ -2418,6 +2418,14 @@ class MotorSynth {
     const delayScale = Math.sqrt(673 / (temperature + 273));
     if (this.delayScale === null) this.delayScale = delayScale;
     const diameter = config.pipeDiameter ?? 65;
+    // Plane-wave pressure reflection at an area discontinuity.
+    const areaMid=diameter*diameter;
+    const areaFront=(config.exhaustBoreFront??diameter)**2;
+    const areaRear=(config.exhaustBoreRear??diameter)**2;
+    const areaTip=(config.exhaustBoreTip??diameter)**2;
+    const frontReflection=(areaFront-areaMid)/(areaFront+areaMid);
+    const rearReflection=(areaMid-areaRear)/(areaMid+areaRear);
+    const tipReflection=(areaRear-areaTip)/(areaRear+areaTip);
     const pipeLoss = config.pipeDamping ?? .28;
     const feedback = (config.pipeFeedback ?? .34) * (1 - .35 * pipeLoss) * (turbo && config.twinTurbineModel ? .65 : 1);
     const reflectionRatio = config.reflectionRatio ?? 2.35;
@@ -2851,7 +2859,8 @@ class MotorSynth {
         bank.wall += (direct - bank.wall) * this.pipeAlpha;
         const damping = Math.min(.94, pipeLoss * (65 / diameter) * (1 + config.pipes[side] * 45));
         const transmitted = direct + (bank.wall - direct) * damping;
-        const reflected = transmitted - bank.returnPressure * reflection * .64 + late * returnWave * .62;
+        const reflected = transmitted - bank.returnPressure * reflection * .64 + late * returnWave * .62
+          + direct*frontReflection*.45 + late*rearReflection*.45 + returning*tipReflection*.35;
         // Pressure radiated at the outlet also follows changes in flow. This
         // path keeps the edge of a pressure front between resonant peaks.
         bank.radiation += (transmitted - bank.radiation) * this.outletAlpha;
@@ -3756,6 +3765,11 @@ const engineFields = {
   "audio.bodyMix": [0, 3, .01],
   "audio.raspMix": [0, 3, .01],
   "audio.pipeDiameter": [25, 160, 1],
+  "audio.modelWallThickness": [.6, 4, .1],
+  "audio.modelFrontDiameter": [25, 120, 1],
+  "audio.modelMidDiameter": [25, 120, 1],
+  "audio.modelRearDiameter": [25, 120, 1],
+  "audio.modelTipDiameter": [35, 160, 1],
   "audio.pipeDamping": [0, 1, .01],
   "audio.pipeFeedback": [0, .78, .01],
   "audio.pipeReflection": [0, .95, .01],
@@ -3900,6 +3914,29 @@ function completeBurble(settings) {
     shiftChance: settings?.chance ?? burbleDefaults.chance, ...settings};
 }
 
+// Nominal outside diameters in mm, per branch. Packaging estimates where
+// factory drawings do not specify pipe OD. Tips are separate from tubing.
+const exhaustSizePresets = {
+  g80:[55,60,60,98], f90:[60,65,65,102], f10:[60,63,63,96],
+  f80:[55,60,60,90], tuned:[60,65,65,100], e60:[52,60,60,80],
+  b58:[60,65,65,94], gt2:[65,70,70,100], gt3:[60,65,65,90],
+  gtr:[65,70,70,105]
+};
+function exhaustSizeDefaults(engine) {
+  const id=String(engine?.id??"").toLowerCase();
+  const kit=engine?.model?.exhaustKit;
+  const key=kit || (id.includes("550")?"tuned":id.includes("340")?"b58":
+    id.includes("g80")?"g80":id.includes("f90")?"f90":id.includes("f10")?"f10":
+    id.includes("f80")?"f80":id.includes("e60")?"e60":
+    id.includes("gt2")?"gt2":id.includes("gt3")?"gt3":id.includes("r35")?"gtr":"");
+  const d=exhaustSizePresets[key]??[50,60,60,90];
+  return {modelFrontDiameter:d[0],modelMidDiameter:d[1],modelRearDiameter:d[2],modelTipDiameter:d[3],modelWallThickness:1.5};
+}
+
+function withExhaustAcoustics(audio) {
+  const inner=Math.max(1.5,(audio.modelMidDiameter??65)-2*(audio.modelWallThickness??1.5));
+  return {...audio,pipeDiameter:Math.round(inner)};
+}
 function withProfileDefaults(engine) {
   if (!engine || typeof engine !== "object" || Array.isArray(engine)) return engine;
   const editableGroup = (section) => section && typeof section === "object" && !Array.isArray(section);
@@ -3932,7 +3969,7 @@ function withProfileDefaults(engine) {
   }
   return {
     rotorVolume: 654, ...engine,
-    audio: editableGroup(engine.audio) ? {...extraAudio, headers: Array.isArray(engine.audio.order) ? engine.audio.order.map(() => 420) : [], ...engine.audio} : engine.audio,
+    audio: editableGroup(engine.audio) ? withExhaustAcoustics({...extraAudio, ...exhaustSizeDefaults(engine), headers: Array.isArray(engine.audio.order) ? engine.audio.order.map(() => 420) : [], ...engine.audio}) : engine.audio,
     vehicle: migrated,
     burble: engine.burble === undefined || editableGroup(engine.burble) ? completeBurble(engine.burble) : engine.burble,
     starter: engine.starter === undefined || editableGroup(engine.starter)
@@ -3945,12 +3982,13 @@ function stockEngine(input) {
   const bankCount = input.audio.banks.length;
   const cylinderIds = input.audio.order ?? Array.from({length: bankCount}, (_, index) => index + 1);
   const audio = {
-    ...baseAudio, headers: cylinderIds.map(() => 420), ...input.audio, order: cylinderIds,
+    ...baseAudio, ...exhaustSizeDefaults(input), headers: cylinderIds.map(() => 420), ...input.audio, order: cylinderIds,
     angles: input.audio.angles ?? Array.from({length: bankCount}, (_, index) => index * (input.cycle ?? 4) * 180 / bankCount)
   };
   return {
     rotorVolume: 654, cycle: 4, cylinders: bankCount, aspiration: "na",
-    compression: 12, boostPressure: 0, boostRpm: 3000, boostRise: .30, ...input, audio,
+    compression: 12, boostPressure: 0, boostRpm: 3000, boostRise: .30, ...input,
+    audio:withExhaustAcoustics(audio),
     vehicle: {...baseVehicle, ...input.vehicle},
     starter: {...starterDefaults, ...input.starter},
     burble: completeBurble(input.burble)
@@ -4281,7 +4319,10 @@ function formatPowerToWeight(powerKw, massKg) {
 function getAudioConfig(engine) {
   const cylinderCapacity = displacement(engine) / engine.cylinders;
   return {
-    ...engine.audio,
+    ...withExhaustAcoustics(engine.audio),
+    exhaustBoreFront:Math.max(1.5,(engine.audio.modelFrontDiameter??65)-2*(engine.audio.modelWallThickness??1.5)),
+    exhaustBoreRear:Math.max(1.5,(engine.audio.modelRearDiameter??65)-2*(engine.audio.modelWallThickness??1.5)),
+    exhaustBoreTip:Math.max(1.5,(engine.audio.modelTipDiameter??90)-2*(engine.audio.modelWallThickness??1.5)),
     bankResonance: engine.audio.bankResonance ?? (engine.layout === "v" ? 1 : 0),
     vEngine: engine.layout === "v" ? 1 : 0,
     v6Character: engine.layout === "v" && engine.cylinders === 6 ? 1 : 0,
@@ -8641,7 +8682,11 @@ const fieldGroups = {
     ["audio.opf","OPF 濾音量","%","0% 模擬無 OPF，100% 套用完整濾音。與排氣閥門獨立。", {scale:100}],
     ["audio.opfHz","OPF 高頻截止","Hz"],
     ["audio.exhaustPan","排氣左右定位","%","負值偏左，正值偏右。",{scale:100}],
-    ["audio.pipeDiameter", "排氣管內徑", "mm"],
+    ["audio.modelFrontDiameter", "模型頭段外徑", "mm", "每支管的外徑。"],
+    ["audio.modelMidDiameter", "模型中段外徑", "mm"],
+    ["audio.modelRearDiameter", "模型尾段外徑", "mm"],
+    ["audio.modelTipDiameter", "模型尾嘴外徑", "mm"],
+    ["audio.modelWallThickness", "排氣管壁厚", "mm", "中段聲學內徑由外徑減去兩倍壁厚計算。"],
     ["audio.pipeDamping", "管壁高頻衰減", "%", null, {scale: 100}],
     ["audio.pipeFeedback", "往返反射比例", "%", null, {scale: 100}],
     ["audio.pipes.0", "排氣 A 傳遞延遲", "ms", null, {pipe: 0, scale: 1000, range: [.0001, .018, .0001]}],
@@ -9344,6 +9389,7 @@ function draftFromForm() {
       setPath(candidate, key, value);
     }
   }
+  candidate.audio.pipeDiameter=withExhaustAcoustics(candidate.audio).pipeDiameter;
   for (const key of patternKeys) candidate.burble[key] = [...$(key).children].map(row =>
     [...row.querySelectorAll("input,select")].map(el => el.type==="number" ? el.valueAsNumber : Number(el.value)));
   candidate.vehicle.quickTuneFields = quickTuneChecks.filter(({checkbox}) => checkbox.checked).map(({checkbox}) => checkbox.value);
@@ -11792,7 +11838,7 @@ function assembleMotor(p,spec,outer){
       ]:[[x,startY,outletZ],
         [x,y-.17,z-.72],[endX,outletY,Math.max(-front-.23,z-1.15)],
         [endX,outletY,-front-.45],[endX,outletY,endZ]];
-      const bore=clamp((p.audio.pipeDiameter??65)/200,.16,.46);
+      const bore=clamp((p.audio.modelFrontDiameter??exhaustSizeDefaults(p).modelFrontDiameter)/200,.125,.6);
       if(outer){
         heatSources.push({parent:root,point:V(...down[Math.min(2,down.length-1)]),radius:bore*1.7,kind:"downpipe"});
         pipe(fixed,hotDownpipe,bore,down);
@@ -12061,7 +12107,7 @@ function assembleMotor(p,spec,outer){
     const brassHanger=new T.MeshStandardMaterial({color:0xd8a852,metalness:.85,roughness:.28});
     if(!isExterior)for(const m of [steel,brushedTi,seam,weldGold]){m.transparent=true;m.opacity=.36;m.depthWrite=false}
     const add=(g,m,x,y,z)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);o.userData.exhaust=true;root.add(o);return o};
-    const tube=(points,r,mat=steel)=>{
+    const tube=(points,r,mat=steel,endRadius=r)=>{
       const curve=new T.CatmullRomCurve3(points.map(V));
       if(!isExterior){
         const bridge=points.length===2&&points[0][0]*points[1][0]<0;
@@ -12098,6 +12144,21 @@ function assembleMotor(p,spec,outer){
           colors.needsUpdate=true;
         }});
         mat=material;
+      }
+      if(Math.abs(endRadius-r)>.0001){
+        const pos=geometry.getAttribute("position"),segments=geometry.parameters.tubularSegments;
+        const radial=geometry.parameters.radialSegments;
+        for(let j=0;j<=segments;j++){
+          const t=j/segments, center=curve.getPointAt(t);
+          const blend=clamp((t-.72)/.28,0,1);
+          const k=1+(endRadius/r-1)*blend*blend*(3-2*blend);
+          for(let n=0;n<=radial;n++){
+            const idx=j*(radial+1)+n;
+            pos.setXYZ(idx,center.x+(pos.getX(idx)-center.x)*k,
+              center.y+(pos.getY(idx)-center.y)*k,center.z+(pos.getZ(idx)-center.z)*k);
+          }
+        }
+        pos.needsUpdate=true;geometry.computeVertexNormals();
       }
       add(geometry,mat,0,0,0);
       if(isExterior && points.length>=3){
@@ -12139,7 +12200,8 @@ function assembleMotor(p,spec,outer){
     // Detailed double-wall motorsport exhaust tip with tapered inlet reducer seamlessly
     // welded to the tailpipe, carbon outer sleeve, burnt-titanium rolled lip, and deep hollow bore.
     const exhaustTip=(x,y,end,radius,length,pipeRad,withValve=false)=>{
-      const wall=Math.max(.024,radius*.11), inside=radius-wall;
+      radius=tipRadius;
+      const wall=Math.min(radius*.35,(sizes.modelWallThickness??1.5)/100), inside=radius-wall;
       if(!isExterior){
         tube([[x,y,end+length+.21],[x,y,end]],inside);
         add(new T.TorusGeometry(radius,.026,8,30),lip,x,y,end);
@@ -12232,7 +12294,11 @@ function assembleMotor(p,spec,outer){
       !model.rearCan && !model.tips && !model.resonator && !model.exhaustKit;
     const start=shortRear?sources[0].z:Math.min(-front,...sources.map(v=>v.z));
     const total=shortRear?start+front+2.84:placement==="rear"?9.6:placement==="mid"?Math.max(13,wheelbase*.52):wheelbase*.90+5;
-    const r=Math.max(.16,Math.min(.46,(p.audio?.pipeDiameter??65)/200));
+    const sizes={...exhaustSizeDefaults(p),...p.audio};
+    const r=clamp(sizes.modelMidDiameter/200,.125,.6);
+    const frontRadius=clamp(sizes.modelFrontDiameter/200,.125,.6);
+    const rearRadius=clamp(sizes.modelRearDiameter/200,.125,.6);
+    const tipRadius=clamp(sizes.modelTipDiameter/200,.175,.8);
     const low=new T.Box3().setFromObject(installation,true).min.y;
     const y=Math.min(-1.94,low-.45), mid=start-total*.49,tail=start-total;
     const dual=sources.length===2, cross=dual?p.audio.crossPipe:0;
@@ -12241,7 +12307,7 @@ function assembleMotor(p,spec,outer){
     const compact=placement==="rear",canLen=compact?1.45:rearLength;
     const canZ=tail+canLen*.5;
     const spacing=tips==="center"?Math.max(.59,r*1.49):tips==="single"?0:Math.max(2.37,track);
-    const tubeRadius=r*.86;
+    const tubeRadius=rearRadius;
     const sensor=(x,z)=>{
       add(new T.CylinderGeometry(.082,.098,.19,6),seam,x,y+r+.058,z);
       add(new T.CylinderGeometry(.046,.046,.16,12),brassHanger,x,y+r+.2,z);
@@ -12290,10 +12356,10 @@ function assembleMotor(p,spec,outer){
       const lead=source.clone().addScaledVector(tangent,.48);
       const bend=lead.clone();bend.y=y;bend.z=Math.min(start-.52,lead.z-.27);
       const z0=start-(compact?1.68:2.3);
-      const entry=tube([source.toArray(),lead.toArray(),bend.toArray(),[x,y,z0],[x,y,(z0+join)*.5],[x,y,join]],r,frontPipeMat);
+      const entry=tube([source.toArray(),lead.toArray(),bend.toArray(),[x,y,z0],[x,y,(z0+join)*.5],[x,y,join]],frontRadius,frontPipeMat,r);
       if(isExterior){
         // A narrow joining band follows the shared downpipe tangent.
-        const joint=add(new T.TorusGeometry(r*1.025,r*.065,8,28),seam,...source.toArray());
+        const joint=add(new T.TorusGeometry(frontRadius*1.025,frontRadius*.065,8,28),seam,...source.toArray());
         joint.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),entry.getTangentAt(0));
       }
       const length=Math.min(1.88,(z0-join)*.50),z=z0-length*.57;
@@ -12339,7 +12405,7 @@ function assembleMotor(p,spec,outer){
       const curve=tube(points.map(([x,z,h=0])=>[d*x,y+h,tail+fitZ(z)]),rad);
       if(!isExterior)feeds.push(curve.points.at(-1));
     };
-    const feed=(d,points)=>path(d,[[lanes.length===1?0:gap,routeStart],...points]);
+    const feed=(d,points)=>path(d,[[lanes.length===1?0:gap,routeStart],...points],frontRadius);
     function pressed(x,z,h,outline){
       const s=new T.Shape();
       if(x<0)outline=outline.map(([u,v])=>[-u,v]);
@@ -12386,7 +12452,7 @@ function assembleMotor(p,spec,outer){
       const inletZ=tail+fitZ(z), reducerZ=tail+tz+.97;
       const dz=inletZ-reducerZ;
       tube([[d*x,y,inletZ],[d*x,y,inletZ-.19*dz],
-        [d*tx,y,reducerZ+.25*dz],[d*tx,y,reducerZ]],tubeRadius);
+        [d*tx,y,reducerZ+.25*dz],[d*tx,y,reducerZ]],rearRadius,steel,tubeRadius);
       exhaustTip(d*tx,y,tail+tz,rad,.73,tubeRadius,valve&&!!p.audio.valveType);
     }
     const pair=fn=>{fn(-1);fn(1)};
@@ -12677,22 +12743,30 @@ function assembleMotor(p,spec,outer){
     }
     flowCloud.material.uniforms.pixelScale.value=height/(2*Math.tan(camera.fov*Math.PI/360));
     const rate=active ? Math.min(2.2,(Math.max(0,rpm)/3500)*(.19+.81*load)) : 0;
-    for(const port of flowEmitters)port.credit=active?Math.min(12,port.credit+dt*rate*68):0;
+    const area=flowEmitters.reduce((sum,port)=>sum+port.r*port.r,0)||1;
+    for(const port of flowEmitters){
+      const share=port.r*port.r/area;
+      port.credit=active?Math.min(12,port.credit+dt*rate*136*share):0;
+    }
     const {position,size,alpha,heat}=flowAttributes;
     for(let i=0;i<flowParticles.length;i++){
       const q=flowParticles[i],port=flowEmitters[q.port];
       if(q.life>0){
         q.life-=dt;
         q.x+=q.vx*dt;q.y+=q.vy*dt;q.z-=q.speed*dt;
-        q.vx*=Math.exp(-1.5*dt);q.vy+=.36*dt;
+        q.vx*=Math.exp(-2.1*dt);q.vy+=.36*dt;
       }else if(port.credit>=1){
         port.credit--;
         const isSpark=burstActive && lastExhaustBurst.strength>.85 && Math.random()<.035;
         const a=Math.random()*Math.PI*2,rad=Math.sqrt(Math.random())*port.r*.76;
         q.x=port.x+Math.cos(a)*rad;q.y=port.y+Math.sin(a)*rad;q.z=port.z;
         q.spark=isSpark?1:0;
-        q.total=q.life=isSpark?(.22+Math.random()*.22):(.70+Math.random()*.60);
-        q.speed=(isSpark?11:5+Math.random()*4)*(1+rate*.95);
+        q.total=q.life=isSpark?(.18+Math.random()*.18):(.32+Math.random()*.34);
+        // Units are 100 mm. Faster gas under load, with spreading as it mixes
+        // with ambient air. Larger outlets reduce velocity at equal mass flow.
+        const relativeArea=clamp(.20/(port.r*port.r*flowEmitters.length),.35,2.1);
+        q.speed=(isSpark?24:16+Math.random()*8)*(1+rate*1.8)*relativeArea
+          +Math.min(22,Math.max(0,motion.speed)*.32);
         q.vx=(Math.random()-.5)*(isSpark?3.2:1.1+rate*.8);
         q.vy=(Math.random()-.5)*(isSpark?2.6:1.0+rate*.7)+(isSpark?.4:.18);
       }
@@ -12704,14 +12778,16 @@ function assembleMotor(p,spec,outer){
           alpha.setX(i,(1-ageP)*.95);
           heat.setX(i,1.4);
         }else{
-          size.setX(i,port.r*(1.35+ageP*7.2));
+          size.setX(i,port.r*(.72+ageP*4.8));
           // Water vapour is visible mainly while the exhaust is cold.
           const ambient=engine.vehicle.ambientTemp??24;
-          const wall=motion.exhaustTemp??ambient;
-          const cold=1-clamp((wall-ambient-12)/95,0,1);
-          const humidity=clamp((35-ambient)/45,.08,1);
+          const wall=motion.thermal?.tail??motion.exhaustTemp??ambient;
+          const cold=1-clamp((wall-ambient-8)/70,0,1);
+          const humidity=clamp((32-ambient)/38,0,1);
           const condensation=cold*humidity;
-          alpha.setX(i,(.035+.018*rate)*condensation*Math.min(1,ageP*10)*(1-ageP)**1.45);
+          // Condensation forms after mixing outside the mouth and disperses.
+          const mixing=clamp(ageP*5,0,1);
+          alpha.setX(i,(.030+.016*rate)*condensation*mixing*(1-ageP)**1.65);
           heat.setX(i,0);
         }
       }else {size.setX(i,1);alpha.setX(i,0);heat.setX(i,0);}
@@ -13010,7 +13086,8 @@ function rotaryAssembly(p,spec,outer){
       Math.round((p.stroke || 86) * 10), Math.round((p.compression || 10) * 10),
       p.aspiration, Math.round((p.boostPressure || 0) * 100),
       p.audio && p.audio.itb ? 1 : 0,
-      Math.round((p.audio && p.audio.pipeDiameter) || 60),
+      p.audio.pipeDiameter,p.audio.modelFrontDiameter,p.audio.modelMidDiameter,
+      p.audio.modelRearDiameter,p.audio.modelTipDiameter,p.audio.modelWallThickness,
       p.audio && p.audio.twinTurbineModel ? 1 : 0,
       p.audio?.airboxType ?? 0, p.audio?.twinScroll ?? 0,
       p.name,p.cycle,p.vehicle?.wheelbase,p.audio.crossPipe,p.audio.valveType,JSON.stringify(p.model),p.audio.order.join(","),p.audio.banks.join(","),p.audio.angles.join(","),p.audio.headers.join(","),isExterior ? 1 : 0,showExhaust ? 1 : 0
