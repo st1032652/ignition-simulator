@@ -1398,9 +1398,9 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
 }
 @media(max-width:750px){
  #driverControls.model-docked-controls{
-   position:fixed!important;z-index:10000!important;left:8px!important;right:8px!important;
+   position:sticky!important;z-index:10000!important;left:auto!important;right:auto!important;
    bottom:calc(12px + env(safe-area-inset-bottom, 0px))!important;
-   width:auto!important;transform:none!important;box-sizing:border-box;
+   margin:4px 8px calc(12px + env(safe-area-inset-bottom, 0px))!important;width:auto!important;transform:none!important;box-sizing:border-box;
    display:grid!important;grid-template-columns:minmax(56px,1fr) minmax(112px,1.65fr) minmax(56px,1fr)!important;
    grid-template-rows:auto auto!important;gap:6px!important;padding:8px!important;
    background:#171a1e!important;border:1px solid #555a60!important;border-radius:12px!important;
@@ -1423,7 +1423,7 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
  #driverControls.model-docked-controls .driving-controls{grid-area:2/2/3/3!important;display:grid!important;grid-template-columns:1fr 1fr!important;gap:4px!important;align-self:end!important}
  #driverControls.model-docked-controls .driving-controls .shifter{min-height:34px!important;min-width:0!important;padding:3px!important}
  .instrument:has(#engineModelView:not([hidden])){padding-bottom:0!important}
- body:has(#driverControls.model-docked-controls){padding-bottom:calc(clamp(96px,18dvh,160px) + 42px + env(safe-area-inset-bottom, 0px))!important}
+
 }
 @media(max-width:750px){
  .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{
@@ -9908,7 +9908,7 @@ $("applyShiftReference").addEventListener("click", () => {
     const dock=!on && !modelView.hidden && matchMedia('(max-width:750px)').matches;
     driver.classList.toggle('model-docked-controls',dock);
     if(on){document.body.append(driver);driver.classList.add('model-expanded-controls');}
-    else if(dock){driver.classList.remove('model-expanded-controls');document.body.append(driver);}
+    else if(dock){driver.classList.remove('model-expanded-controls');document.querySelector('.instrument').after(driver);}
     else {driver.classList.remove('model-expanded-controls');driverAnchor.after(driver);}
   }
   addEventListener('resize',syncExpandedControls);
