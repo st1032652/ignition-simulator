@@ -27,7 +27,7 @@ header strong{color:#8be3ff;margin-right:auto}
 #status:empty{display:none}
 @media(max-width:520px){
   header strong{display:none}
-  header{justify-content:space-between;flex-wrap:nowrap}
+  header{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto}
   header button{font-size:13px;padding:4px 6px;min-width:0}
 }
 #hint{display:none;position:absolute;bottom:4px;left:50%;transform:translateX(-50%);background:#101820df;border-radius:5px;padding:3px 7px;color:#b6d2e0;pointer-events:none;white-space:nowrap;font-size:11px;z-index:1}
@@ -36,7 +36,8 @@ header strong{color:#8be3ff;margin-right:auto}
 <body>
 <header>
 <strong>介面編輯</strong>
-<button id="edit" aria-pressed="true" aria-label="移動與縮放">移動</button>
+<button id="edit" aria-pressed="true" aria-label="移動元件">移動</button>
+<button id="resize" aria-pressed="false" aria-label="拖曳調整寬高">拉伸</button>
 <button id="pan" aria-pressed="false" aria-label="平移畫布">平移</button>
 <button id="scroll" aria-pressed="false" aria-label="捲動畫面">捲動</button>
 <button id="ratio" aria-pressed="false">自由拉伸</button>
@@ -90,8 +91,8 @@ function zoomTo(z,cx=stage.clientWidth/2,cy=stage.clientHeight/2){
 }
 function setMode(m){
   mode=m;layer.classList.toggle("active",m==="pan");
-  for(const id of ["edit","pan","scroll","interact"]) $(id).setAttribute("aria-pressed",String(m===id));
-  if(api){api.interact(m==="interact");api.action(m==="scroll"?"scroll":"edit");if(m==="edit")fillList(api.selected());}
+  for(const id of ["edit","resize","pan","scroll","interact"]) $(id).setAttribute("aria-pressed",String(m===id));
+  if(api){api.resize(m==="resize");api.interact(m==="interact");api.action(m==="scroll"?"scroll":"edit");if(m==="edit")fillList(api.selected());}
   $("hint").textContent=m==="pan"?"拖曳平移畫布，雙指縮放":m==="scroll"?"在預覽內上下捲動":"拖曳元件，拉四角縮放";
 }
 function sync(){
@@ -135,7 +136,7 @@ $("group").onclick=()=>{
   $("group").setAttribute("aria-pressed",String(grouped));
   fillList(api?.selected());sync();
 };
-for(const m of ["edit","pan","scroll","interact"])$(m).onclick=()=>setMode(m);
+for(const m of ["edit","resize","pan","scroll","interact"])$(m).onclick=()=>setMode(m);
 $("minus").onclick=()=>zoomTo(zoom/1.25);
 $("plus").onclick=()=>zoomTo(zoom*1.25);
 $("fit").onclick=()=>{fitMode=true;fit();};

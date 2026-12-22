@@ -1480,6 +1480,25 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
 #gasKey{position:absolute;bottom:42px;left:50%;transform:translateX(-50%);background:#080c13dd;padding:4px 10px;border-radius:10px;white-space:nowrap;font-size:clamp(10px,1vw,13px);pointer-events:none}
 #partBench #gasKey{bottom:8px;left:auto;right:5px;transform:none}
 @media(max-width:620px){#partBench #installationFields{grid-template-columns:repeat(2,minmax(0,1fr))}#partBench #emLayoutBadge{display:none}}
+
+.top-inner{justify-content:flex-end}
+.current-vehicle{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.instrument .gauge-options .segmented{display:flex;align-items:center;flex:none}
+.instrument .gauge-options .segmented button{min-height:34px;padding:4px 9px}
+@media(max-width:750px){
+ .instrument .gauge-options .segmented button{min-height:30px;padding:3px 6px;font-size:11px}
+ .instrument .gauge-options{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+}
+
+.instrument .gauge-options{display:flex!important;flex-wrap:wrap!important;align-items:center!important;justify-content:space-between;gap:6px!important}
+.instrument .gauge-options #toggleEngineModel,.instrument .gauge-options .segmented,.instrument .gauge-options>label:has(#gaugeTheme){width:auto!important;flex:0 0 auto!important;min-width:0}
+@media(max-width:760px){
+.instrument .gauge-options .temperature-strip{width:auto!important;flex:1 1 100%!important;justify-content:space-between;order:-1}
+.instrument .gauge-options .segmented button{min-height:30px;padding:3px 5px;font-size:11px}
+.instrument .gauge-options #toggleEngineModel{min-height:30px;padding:3px 7px;font-size:11px}
+.instrument .gauge-options>label:has(#gaugeTheme){font-size:11px;gap:3px}
+.instrument .gauge-options #gaugeTheme{min-height:30px;max-width:96px;font-size:11px}
+}
 </style></head>
 <body>
 <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
@@ -1494,7 +1513,6 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
 <div class="scope top-monitor"><button class="monitor-switch" id="monitorSwitch" type="button" aria-label="切換路面、聲浪波形和頻譜"><span class="scope-dot"></span><span id="monitorLabel">路面</span><span class="monitor-arrow" aria-hidden="true">↔</span></button><canvas id="scope" aria-hidden="true"></canvas><output class="sprint-banner" id="sprintReadout" aria-live="off">0–100 等待起步</output><span class="scope-unit" id="monitorReadout">0 km/h</span></div>
 <header class="top">
   <div class="top-inner">
-    <a class="brand" href="#" aria-label="燃點 IGNITION 首頁"><span class="mark" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none"><path d="M4 16h4l3-7 4 13 4-16 3 10h3" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>IGNITION<span class="brand-zh">燃點</span></span></a>
     <nav class="primary-pages" aria-label="介面切換">
       <button type="button" data-main-page="drivingPage" aria-controls="drivingPage" aria-pressed="true">駕駛</button>
       <button type="button" data-main-page="tuningPage" aria-controls="tuningPage" aria-pressed="false">調校</button>
@@ -1505,10 +1523,10 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
 </header>
 <main class="shell">
   <div class="main-grid" id="drivingPage">
-    <section class="panel instrument" aria-labelledby="instrumentTitle">
+    <section class="panel instrument" aria-label="駕駛台">
       <div class="current-vehicle"><span id="dashName"></span></div>
-      <div class="panel-head"><h2 id="instrumentTitle"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 17a8 8 0 1 1 15 0h-15ZM12 14l3-4m-8 3h1m4-6v1m5 5h1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>駕駛台</span></h2><div class="segmented" role="group" aria-label="模擬模式"><button id="park" type="button" aria-pressed="false">原地拉轉</button><button id="drive" type="button" aria-pressed="true">行駛模式</button></div></div>
       <div class="gauge-options">
+        <div class="segmented" role="group" aria-label="模擬模式"><button id="park" type="button" aria-pressed="false">原地拉轉</button><button id="drive" type="button" aria-pressed="true">行駛模式</button></div>
         <div class="temperature-strip" aria-label="引擎溫度">
           <div><span id="coolantLabel">水溫</span> <output id="coolantTemp">24 °C</output></div>
           <div><span id="oilLabel">油溫</span> <output id="oilTemp">24 °C</output></div>
@@ -6784,7 +6802,7 @@ const telemetryHome=document.createComment("telemetry home");
 telemetryNode.before(telemetryHome);
 const mobileReadout=document.createElement("div");
 mobileReadout.id="mobileReadout";
-document.getElementById("instrumentTitle").after(mobileReadout);
+document.querySelector(".current-vehicle").append(mobileReadout);
 const mobileSelectors=document.createElement("div");
 mobileSelectors.id="mobileSelectors";
 document.getElementById("driverControls").after(mobileSelectors);
@@ -13247,11 +13265,11 @@ function rotaryAssembly(p,spec,outer){
   const key = "ignition-layout-calibration-v1";
   const items = [
     ["monitor",".top-monitor","頂部路面列"],["header",".top-inner","頂部導覽列"],
-    ["brand",".brand","品牌"],["navigation",".primary-pages","分頁選單"],
+    ["navigation",".primary-pages","分頁選單"],
     ["driveTab","[data-main-page=drivingPage]","駕駛分頁"],["tuneTab","[data-main-page=tuningPage]","調校分頁"],
     ["soundTab","[data-main-page=soundPage]","聲浪分頁"],["garage","#openGarage","車庫按鈕"],
-    ["selectors","#driveSelectors","檔位選擇與彈射"],["vehicle",".current-vehicle","車名"],
-    ["panelHead",".instrument > .panel-head","駕駛台標題列"],["mode",".instrument .segmented","拉轉／行駛切換"],
+    ["selectors","#driveSelectors","檔位選擇與彈射"],["vehicle",".current-vehicle","車名列"],["vehicleName","#dashName","車名"],
+    ["mode",".instrument .segmented","拉轉／行駛切換"],
     ["park","#park","原地拉轉"],["drive","#drive","行駛模式"],["launch","#launchMode","彈射起步"],
     ["temps",".temperature-strip","溫度列"],["modelToggle","#toggleEngineModel","引擎模型按鈕"],
     ["theme",".gauge-options label:has(#gaugeTheme)","儀表選擇"],["gauge",".gauge-side > .gauge","儀表板"],
@@ -13309,7 +13327,7 @@ function rotaryAssembly(p,spec,outer){
     return out;
   };
   try { const raw=localStorage.getItem(key); if(raw) saved=clean(JSON.parse(raw)); } catch {}
-  let draft=JSON.parse(JSON.stringify(saved)), editing=false, selected="", drag=null, previewAction=false, scrolling=false, groupMode=false, interacting=false;
+  let draft=JSON.parse(JSON.stringify(saved)), editing=false, selected="", drag=null, previewAction=false, scrolling=false, groupMode=false, interacting=false, resizing=false;
   const find = id => {
     const item=items.find(i=>i[0]===id);
     if(!item) return null;
@@ -13391,22 +13409,9 @@ function rotaryAssembly(p,spec,outer){
   const style=document.createElement("style");
   style.textContent=`
   body.layout-editing [data-layout-id]{touch-action:none!important;user-select:none!important;-webkit-user-select:none!important;cursor:move}
-  #layoutOutline{position:fixed;pointer-events:none;border:2px solid #58d8ff;background:#58d8ff0c;z-index:2147483644;box-sizing:border-box}
   body.layout-editing.layout-scrolling [data-layout-id]{touch-action:pan-x pan-y!important;cursor:auto}
   body.layout-editing.layout-interacting [data-layout-id]{touch-action:auto!important;cursor:auto}
   #layoutTools button[aria-pressed=true]{background:#17617a}
-  #layoutOutline .lt-handle{position:absolute;width:12px;height:12px;pointer-events:auto;touch-action:none;background:#58d8ff;border:2px solid #142632;border-radius:4px;box-sizing:border-box}
-  #layoutOutline .lt-handle::before{content:"";position:absolute;inset:-7px}
-  #layoutOutline [data-corner=nw]{left:-6px;top:-6px;cursor:nwse-resize}
-  #layoutOutline [data-corner=ne]{right:-6px;top:-6px;cursor:nesw-resize}
-  #layoutOutline [data-corner=sw]{left:-6px;bottom:-6px;cursor:nesw-resize}
-  #layoutOutline [data-corner=se]{right:-6px;bottom:-6px;cursor:nwse-resize}
-  #layoutOutline :is([data-corner=n],[data-corner=s]){width:26px;height:10px;left:50%;margin-left:-13px;cursor:ns-resize}
-  #layoutOutline [data-corner=n]{top:-5px}
-  #layoutOutline [data-corner=s]{bottom:-5px}
-  #layoutOutline :is([data-corner=e],[data-corner=w]){width:10px;height:26px;top:50%;margin-top:-13px;cursor:ew-resize}
-  #layoutOutline [data-corner=e]{right:-5px}
-  #layoutOutline [data-corner=w]{left:-5px}
   #layoutTools{position:fixed;z-index:2147483646;bottom:0;left:0;right:0;background:#17232e;color:#fff;border-top:2px solid #58d8ff;padding:9px 12px calc(9px + env(safe-area-inset-bottom,0px));font:14px/1.4 system-ui,sans-serif;box-shadow:0 -4px 24px #0008;display:grid;gap:7px;max-height:42dvh;overflow:auto;box-sizing:border-box}
   #layoutTools *{box-sizing:border-box;font:inherit;letter-spacing:normal}
   #layoutTools .lt-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -13418,14 +13423,12 @@ function rotaryAssembly(p,spec,outer){
   #layoutTools .lt-save{background:#17617a}
   `;
   document.head.append(style);
-  const outline=document.createElement("div");outline.id="layoutOutline";outline.hidden=true;
-  outline.innerHTML=["nw","n","ne","e","se","s","sw","w"].map(c=>'<span class="lt-handle" data-corner="'+c+'"></span>').join("");
   const tools=document.createElement("section");tools.id="layoutTools";
   tools.innerHTML=`<div class="lt-row"><strong>暫時介面編輯</strong><span id="ltProfile"></span><button id="ltSave" class="lt-save">儲存並結束</button><button id="ltCancel">取消</button><button id="ltScroll" aria-pressed="false">捲動模式</button><button id="ltModel">切換模型</button><button id="ltPage">切換分頁</button></div>
   <div class="lt-row"><select id="ltSelect" aria-label="選擇元件"></select><span>X</span><input id="ltX" type="number" step="1" aria-label="水平位移"><span>Y</span><input id="ltY" type="number" step="1" aria-label="垂直位移"><button id="ltReset">歸零</button></div>
   <div class="lt-row"><span>寬</span><input id="ltW" type="number" min="1" aria-label="寬度"><span>高</span><input id="ltH" type="number" min="1" aria-label="高度"><label><input id="ltLock" type="checkbox"> 鎖定比例</label></div>
   <div class="lt-row"><span>拖曳移動，拉四角調整大小。</span><button id="ltExport">匯出位置</button><button id="ltCopy">複製位置</button><button id="ltImport">匯入</button><input id="ltFile" type="file" accept="application/json,.json" hidden style="display:none"></div><output id="ltStatus" aria-live="polite"></output>`;
-  document.body.append(outline,tools);
+  document.body.append(tools);
   if(new URLSearchParams(location.search).get("layout-frame")==="1") tools.style.display="none";
   const q = id => tools.querySelector("#"+id);
   const select=q("ltSelect");
@@ -13461,23 +13464,13 @@ function rotaryAssembly(p,spec,outer){
     draft[profile()][selected]={...current(),sx:clamp(sx),sy:clamp(sy)};
     apply();syncSize();window.dispatchEvent(new Event("layout-change"));
   }
-  function updateOutline() {
-    if(!editing) return;
-    if(interacting){outline.hidden=true;requestAnimationFrame(updateOutline);return;}
-    const el=find(selected),r=el?.getBoundingClientRect();
-    const visible=r && r.width>0 && r.height>0 && r.bottom>0 && r.top<innerHeight && r.right>0 && r.left<innerWidth;
-    outline.hidden=!visible;
-    if(visible) Object.assign(outline.style,{left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px"});
-    q("ltProfile").textContent=profile()==="mobile"?"手機配置":"電腦配置";
-    requestAnimationFrame(updateOutline);
-  }
   function finish(save) {
     drag=null;editing=false;document.body.classList.remove("layout-editing","layout-scrolling");
     if(save) {
       saved=clean(draft);
       try{localStorage.setItem(key,JSON.stringify(saved));}catch{alert("無法儲存本機資料，請先匯出位置。");}
     }
-    apply();tools.remove();outline.remove();style.remove();
+    apply();tools.remove();style.remove();
     const url=new URL(location.href);url.searchParams.delete("layout-edit");
     history.replaceState(null,"",url);
     document.removeEventListener("pointerdown",down,true);
@@ -13489,16 +13482,6 @@ function rotaryAssembly(p,spec,outer){
   }
   function down(e) {
     if(!editing || interacting || tools.contains(e.target) || e.button!==0) return;
-    const corner=e.target.closest("[data-corner]")?.dataset.corner;
-    if(corner && selected){
-      e.preventDefault();e.stopImmediatePropagation();
-      const el=find(selected),r=el.getBoundingClientRect(),v=current();
-      const sx=v.sx??1,sy=v.sy??1;
-      drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,ox:v.x,oy:v.y,corner,sx,sy,
-        w:r.width,h:r.height,px:r.width/(el.offsetWidth*sx||1),py:r.height/(el.offsetHeight*sy||1)};
-      try{outline.setPointerCapture(e.pointerId);}catch{}
-      return;
-    }
     if(scrolling)return;
     let el=e.target.closest("[data-layout-id]");
     if(!el) return;
@@ -13513,6 +13496,9 @@ function rotaryAssembly(p,spec,outer){
     drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,ox:v.x,oy:v.y,
       px:r.width/(el.offsetWidth*(v.sx??1)||1)||1,py:r.height/(el.offsetHeight*(v.sy??1)||1)||1,
       bounds:{left:r.left,right:r.right,top:r.top,bottom:r.bottom}};
+    if(resizing){
+      drag.corner="se";drag.sx=v.sx??1;drag.sy=v.sy??1;drag.w=r.width;drag.h=r.height;
+    }
     try{el.setPointerCapture(e.pointerId);}catch{}
   }
   function move(e) {
@@ -13608,6 +13594,7 @@ function rotaryAssembly(p,spec,outer){
     list:()=>items.map(([id,,label])=>({id,label,group:isGroup(id),visible:!!find(id)?.getClientRects().length})),
     selected:()=>selected,
     groups:value=>{groupMode=!!value;},
+    resize:value=>{resizing=!!value;},
     interact:value=>{interacting=!!value;document.body.classList.toggle("layout-interacting",interacting);if(!interacting)apply();},
     split:()=>{
       if(!isGroup(selected))return false;
@@ -13654,7 +13641,6 @@ function rotaryAssembly(p,spec,outer){
     import:data=>{draft=clean(data);apply();selectItem(selected);},
     finish:save=>finish(save)
   };
-  requestAnimationFrame(updateOutline);
 })();
 
 </script>
