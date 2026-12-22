@@ -53,14 +53,14 @@ header strong{color:#8be3ff;margin-right:auto}
 <select id="component" aria-label="選擇元件"></select>
 <button id="locate">定位</button><button id="recover">找回</button>
 <button id="minus" aria-label="縮小畫布">−</button><output id="zoom">100%</output><button id="plus" aria-label="放大畫布">＋</button>
-<button id="fit">適合畫面</button><button id="modelQuick">引擎模型</button>
+<button id="undo" title="復原上一步">復原</button><button id="redo" title="重做">重做</button><button id="fit">適合畫面</button><button id="modelQuick">引擎模型</button>
 <button id="more" aria-expanded="false">設定</button>
 <button id="save" class="primary">儲存</button>
 <div id="settings">
 <label>X <input id="x" type="number"></label><label>Y <input id="y" type="number"></label>
 <label>寬 <input id="w" type="number" min="1"></label><label>高 <input id="h" type="number" min="1"></label>
 <span>寬高可獨立調整</span>
-<button id="reset">元件歸零</button><button id="split">拆開此群組</button><button id="model">切換模型</button><button id="page">切換分頁</button>
+<button id="reset">元件歸零</button><button id="resetAll">版面歸零</button><button id="split">拆開此群組</button><button id="model">切換模型</button><button id="page">切換分頁</button>
 <button id="copy">複製位置</button><button id="export">匯出</button><button id="import">匯入</button><input id="file" type="file" accept=".json,application/json" hidden><button id="cancel">取消</button>
 </div>
 <output id="status" aria-live="polite"></output>
@@ -116,7 +116,7 @@ frame.onload=()=>{
   fillList(api.selected());
   frame.contentWindow.addEventListener("layout-selection",sync);
   frame.contentWindow.addEventListener("layout-change",sync);
-  api.lock(locked);api.groups(grouped);sync();setMode("edit");
+  api.lock(locked);api.groups(grouped);sync();setMode("edit");fitMode=true;fit();
 };
 select.onchange=()=>{if(api){api.select(select.value);api.focus();sync();}};
 $("locate").onclick=()=>{
@@ -137,20 +137,24 @@ $("group").onclick=()=>{
   fillList(api?.selected());sync();
 };
 for(const m of ["edit","resize","pan","scroll","interact"])$(m).onclick=()=>setMode(m);
+$("undo").onclick=()=>{api?.undo();sync();};
+$("redo").onclick=()=>{api?.redo();sync();};
+$("resetAll").onclick=()=>{api?.resetProfile();sync();};
 $("minus").onclick=()=>zoomTo(zoom/1.25);
 $("plus").onclick=()=>zoomTo(zoom*1.25);
 $("fit").onclick=()=>{fitMode=true;fit();};
 $("more").onclick=()=>{const open=$("settings").classList.toggle("open");$("more").setAttribute("aria-expanded",String(open));sync();};
-for(const id of ["x","y"])$(id).onchange=()=>{api?.position(+$("x").value,+$("y").value);sync();};
+for(const id of ["x","y"])$(id).onchange=()=>{api?.checkpoint();api?.position(+$("x").value,+$("y").value);sync();};
 for(const id of ["w","h"])$(id).onchange=()=>{
   if(!api)return;
+  api.checkpoint();
   const v=api.values(),w=v.size.w*(v.position.sx??1),h=v.size.h*(v.position.sy??1);
   if(locked && id==="h"){
     api.size(+$("h").value*w/h,+$("h").value,true);
   }else api.size(id==="w"?+$("w").value:w,id==="h"?+$("h").value:h,locked);
   sync();
 };
-$("reset").onclick=()=>{api?.reset();sync();};
+ $("reset").onclick=()=>{api?.checkpoint();api?.reset();sync();};
 $("model").onclick=$("modelQuick").onclick=()=>{api?.action("model");fillList(api?.selected());sync();};
 $("split").onclick=()=>{
   if(!api)return;
@@ -163,7 +167,7 @@ $("copy").onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringi
 $("export").onclick=()=>{if(!api)return;const u=URL.createObjectURL(new Blob([JSON.stringify(api.data(),null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download="ignition-layout.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);};
 $("import").onclick=()=>$("file").click();
 $("file").onchange=async e=>{
-  try{api.import(JSON.parse(await e.target.files[0].text()));sync();$("status").textContent="已匯入位置。";}
+  try{const data=JSON.parse(await e.target.files[0].text());api.checkpoint();api.import(data);sync();$("status").textContent="已匯入位置。";}
   catch{$("status").textContent="位置檔格式不正確。";}
   e.target.value="";
 };

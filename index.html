@@ -13353,6 +13353,42 @@ function rotaryAssembly(p,spec,outer){
   persistentStyle.textContent=".layout-offset{z-index:5}.layout-static-offset{position:relative}.layout-inline-offset{display:inline-block!important}.instrument:has(.layout-offset),.layout-open-parent{overflow:visible!important;clip-path:none!important}.layout-lift-parent{z-index:1000!important;isolation:auto!important}.layout-lift-static{position:relative}.layout-offset{z-index:1001!important}.layout-lift-active{z-index:2000!important}.layout-offset.layout-lift-active{z-index:2001!important}";
   document.head.append(persistentStyle);
   const data = () => editing ? draft : saved;
+  const controlSizes=new WeakMap(),waitingControls=new WeakSet();
+  const controlObserver=new ResizeObserver(entries=>{
+    for(const {target,contentRect} of entries)if(contentRect.width>0 && contentRect.height>0){
+      controlObserver.unobserve(target);waitingControls.delete(target);
+      requestAnimationFrame(apply);
+    }
+  });
+  function nativeControl(el){return el.matches("button,select");}
+  function clearControlSize(el){
+    if(!controlSizes.has(el))return;
+    for(const prop of ["width","height","min-width","min-height","max-width","max-height","flex-shrink"])el.style.removeProperty(prop);
+    controlSizes.delete(el);
+  }
+  function controlBase(el){
+    if(!controlSizes.has(el))controlSizes.set(el,{w:el.offsetWidth||1,h:el.offsetHeight||1});
+    return controlSizes.get(el);
+  }
+  function sizeControl(el,sx,sy){
+    if(!el.offsetWidth || !el.offsetHeight){
+      if(!waitingControls.has(el)){waitingControls.add(el);controlObserver.observe(el);}
+      return;
+    }
+    const base=controlBase(el);
+    for(const [prop,value] of Object.entries({width:base.w*sx+"px",height:base.h*sy+"px","min-width":"0","min-height":"0","max-width":"none","max-height":"none","flex-shrink":"0"}))el.style.setProperty(prop,value);
+  }
+  const undoStack=[],redoStack=[];
+  function rememberEdit(){
+    if(!editing)return;
+    undoStack.push(JSON.stringify(draft));if(undoStack.length>80)undoStack.shift();
+    redoStack.length=0;
+  }
+  function historyStep(from,to){
+    if(!from.length)return false;
+    to.push(JSON.stringify(draft));draft=clean(JSON.parse(from.pop()));apply();selectItem(selected);
+    window.dispatchEvent(new Event("layout-change"));return true;
+  }
   let liftSignature=[];
   function liftLayers(){
     const moved=[...document.querySelectorAll(".layout-offset")];
@@ -13387,9 +13423,14 @@ function rotaryAssembly(p,spec,outer){
       if(v && (v.x || v.y || (v.sx??1)!==1 || (v.sy??1)!==1)) {
         el.style.setProperty("translate",v.x+"px "+v.y+"px");
         if((v.sx??1)!==1 || (v.sy??1)!==1){
-          el.style.setProperty("scale",(v.sx??1)+" "+(v.sy??1));
-          el.style.setProperty("transform-origin","top left");
-        }else{el.style.removeProperty("scale");el.style.removeProperty("transform-origin");}
+          if(nativeControl(el)){
+            sizeControl(el,v.sx??1,v.sy??1);
+            el.style.removeProperty("scale");el.style.removeProperty("transform-origin");
+          }else{
+            el.style.setProperty("scale",(v.sx??1)+" "+(v.sy??1));
+            el.style.setProperty("transform-origin","top left");
+          }
+        }else{clearControlSize(el);el.style.removeProperty("scale");el.style.removeProperty("transform-origin");}
         if(!el.classList.contains("layout-offset")){
           const cs=getComputedStyle(el);
           if(cs.position==="static")el.classList.add("layout-static-offset");
@@ -13397,7 +13438,7 @@ function rotaryAssembly(p,spec,outer){
         }
         el.classList.add("layout-offset");
       } else {
-        el.style.removeProperty("translate");el.style.removeProperty("scale");el.style.removeProperty("transform-origin");
+        clearControlSize(el);el.style.removeProperty("translate");el.style.removeProperty("scale");el.style.removeProperty("transform-origin");
         el.classList.remove("layout-offset","layout-static-offset","layout-inline-offset");
       }
     }
@@ -13408,6 +13449,7 @@ function rotaryAssembly(p,spec,outer){
   if(!enabled) return;
   const style=document.createElement("style");
   style.textContent=`
+  body.layout-editing .layout-picked{filter:brightness(1.35) drop-shadow(0 0 5px #5ed8ff88)!important}
   body.layout-editing [data-layout-id]{touch-action:none!important;user-select:none!important;-webkit-user-select:none!important;cursor:move}
   body.layout-editing.layout-scrolling [data-layout-id]{touch-action:pan-x pan-y!important;cursor:auto}
   body.layout-editing.layout-interacting [data-layout-id]{touch-action:auto!important;cursor:auto}
@@ -13436,15 +13478,19 @@ function rotaryAssembly(p,spec,outer){
   function current(){return draft[profile()][selected]||{x:0,y:0,sx:1,sy:1};}
   function dimensions(){
     const el=find(selected);
-    return {w:el?.offsetWidth||1,h:el?.offsetHeight||1};
+    return (el && controlSizes.get(el)) || {w:el?.offsetWidth||1,h:el?.offsetHeight||1};
   }
   function syncSize(){
     const v=current(),d=dimensions();
     q("ltW").value=Math.round(d.w*(v.sx??1));q("ltH").value=Math.round(d.h*(v.sy??1));
   }
+  let pickTimer=0;
   function selectItem(id) {
     if(!items.some(i=>i[0]===id)) return;
     selected=id;select.value=id;
+    document.querySelectorAll(".layout-picked").forEach(el=>el.classList.remove("layout-picked"));
+    const picked=find(id);
+    if(picked){picked.classList.add("layout-picked");clearTimeout(pickTimer);pickTimer=setTimeout(()=>picked.classList.remove("layout-picked"),750);}
     liftLayers();
     window.dispatchEvent(new CustomEvent("layout-selection",{detail:id}));
     const v=draft[profile()][id]||{x:0,y:0};
@@ -13491,10 +13537,11 @@ function rotaryAssembly(p,spec,outer){
       if(!el)return;
     }else if(isGroup(el.dataset.layoutId))return;
     selectItem(el.dataset.layoutId);
+    rememberEdit();
     const v=draft[profile()][selected]||{x:0,y:0};
     const r=el.getBoundingClientRect();
     drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,ox:v.x,oy:v.y,
-      px:r.width/(el.offsetWidth*(v.sx??1)||1)||1,py:r.height/(el.offsetHeight*(v.sy??1)||1)||1,
+      px:r.width/(el.offsetWidth*(nativeControl(el)?1:(v.sx??1))||1)||1,py:r.height/(el.offsetHeight*(nativeControl(el)?1:(v.sy??1))||1)||1,
       bounds:{left:r.left,right:r.right,top:r.top,bottom:r.bottom}};
     if(resizing){
       drag.corner="se";drag.sx=v.sx??1;drag.sy=v.sy??1;drag.w=r.width;drag.h=r.height;
@@ -13593,6 +13640,10 @@ function rotaryAssembly(p,spec,outer){
   window.ignitionLayoutEditor={
     list:()=>items.map(([id,,label])=>({id,label,group:isGroup(id),visible:!!find(id)?.getClientRects().length})),
     selected:()=>selected,
+    undo:()=>historyStep(undoStack,redoStack),
+    redo:()=>historyStep(redoStack,undoStack),
+    resetProfile:()=>{rememberEdit();draft[profile()]={};apply();selectItem(selected);window.dispatchEvent(new Event("layout-change"));},
+    checkpoint:rememberEdit,
     groups:value=>{groupMode=!!value;},
     resize:value=>{resizing=!!value;},
     interact:value=>{interacting=!!value;document.body.classList.toggle("layout-interacting",interacting);if(!interacting)apply();},
