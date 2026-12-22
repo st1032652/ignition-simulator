@@ -10925,6 +10925,10 @@ function engineArchitecture(p) {
     const row=explicit?m.cylinderBanks[i-1]:split?a.banks[event]:(i-1)%banks;
     rows[row].cylinders.push({id:i,phase:-a.angles[event]*Math.PI/180,event});
   }
+  // With BMW's V8 bank numbering, cylinders 1/5 through 4/8 share a throw.
+  // Match the view from the pulley end before checking whether the firing
+  // phases in this build actually put both rods on the same crankpin.
+  if (family==="S63") for (const row of rows) row.tilt = -row.tilt;
   return {rows,family,turbos,rotary,flat,w,hot:v && turbos>0 && (m.hotV??(family==="S63")),
     itb:!!a.itb||family==="S85",valves:p.cycle===2?0:m.valvesPerCylinder??4,
     cooler:m.cooler??(family==="S55"?"top":family==="B58"||family==="S58"?"integrated":"external")};
@@ -10945,26 +10949,28 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
   const thermal=new T.BufferAttribute(new Float32Array(capacity),1);
   geo.setAttribute("position",coords);
   geo.setAttribute("thermal",thermal);
+  const visibility=new T.BufferAttribute(new Float32Array(capacity),1);
+  geo.setAttribute("visibility",visibility);
   const hotFlow=color===0xff873d;
   const dots=new T.Points(geo,new T.ShaderMaterial({
     uniforms:{tint:{value:new T.Color(color)},pixel:{value:Math.min(3,window.devicePixelRatio||1)},
       heat:{value:0},hotFlow:{value:hotFlow?1:0}},
-    vertexShader:`uniform float pixel;attribute float thermal;varying float warmth;void main(){
+    vertexShader:`uniform float pixel;attribute float thermal;attribute float visibility;varying float warmth, parcel;void main(){
       vec4 p=modelViewMatrix*vec4(position,1.);
       gl_Position=projectionMatrix*p;
       gl_PointSize=pixel*clamp(32./max(1.,-p.z),2.35,4.2);
-      warmth=thermal;
+      warmth=thermal; parcel=visibility;
     }`,
-    fragmentShader:`uniform vec3 tint;uniform float heat,hotFlow;varying float warmth;void main(){
+    fragmentShader:`uniform vec3 tint;uniform float heat,hotFlow;varying float warmth,parcel;void main(){
       float d=length(gl_PointCoord-.5);
-      if(d>.5)discard;
+      if(d>.5 || parcel<.02)discard;
       vec3 color=mix(vec3(.32,.37,.42),tint,clamp(heat*warmth,0.,1.));
-      gl_FragColor=vec4(mix(tint,color,hotFlow),.94*(1.-smoothstep(.32,.5,d)));
+      gl_FragColor=vec4(mix(tint,color,hotFlow),.85*parcel*(1.-smoothstep(.24,.5,d)));
       #include <encodings_fragment>
     }`,transparent:true,depthWrite:false
   }));
   dots.frustumCulled=false;dots.renderOrder=3;dots.userData.gasGate={event,stroke};
-  const v=new T.Vector3(0,1,0),mat=new T.Matrix4(),q=new T.Quaternion(),pos=new T.Vector3(),tangent=new T.Vector3();
+  const v=new T.Vector3(0,1,0),mat=new T.Matrix4(),q=new T.Quaternion(),pos=new T.Vector3(),tangent=new T.Vector3(),markerScale=new T.Vector3();
   const steps=Math.max(16,Math.ceil(length*18)),samples=curve.getSpacedPoints(steps),basis=curve.computeFrenetFrames(steps,false);
   parent.add(markers,dots);
   gasPaths.push((travel,a,density)=>{
@@ -10975,28 +10981,40 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     }
     if(balance)travel=Math.sin(travel*2)*length*.31+length;
     if(hotFlow)dots.material.uniforms.heat.value=clamp(((motion.egt??24)-80)/650,0,1);
-    const phase=((a-event*Math.PI/180)%(4*Math.PI)+4*Math.PI)%(4*Math.PI);
-    const open=event<0||Math.floor(phase/Math.PI)===stroke;
-    markers.visible=open&&length>.53&&!balance;dots.visible=open;
-    if(!open)return;
-    for(let j=0;j<n;j++){
+    const cycle=4*Math.PI;
+    function opening(progress) {
+      if(event<0)return 1;
+      // Delay the pulse down the runner and soften the edges at valve opening/closing.
+      const delay=progress*length*.42;
+      const phase=((a-event*Math.PI/180-delay)%cycle+cycle)%cycle;
+      const travelInStroke=(phase-stroke*Math.PI)/Math.PI;
+      return travelInStroke>0 && travelInStroke<1 ? Math.sin(Math.PI*travelInStroke)**.65 : 0;
+    }
+    markers.visible=length>.53&&!balance;
+    dots.visible=true;
+    if(markers.visible)for(let j=0;j<n;j++){
       const u=(j+.53)/n;
       curve.getPointAt(u,pos);curve.getTangentAt(u,tangent);
       mat.makeRotationFromQuaternion(q.setFromUnitVectors(v,tangent)).setPosition(pos);
+      mat.scale(markerScale.setScalar(opening(u)));
       markers.setMatrixAt(j,mat);
     }
-    markers.instanceMatrix.needsUpdate=true;
-    const lift=event<0?1:.28+.72*Math.sin(phase)**2;
-    const count=Math.min(capacity,Math.ceil(length*(5+205*density**1.35)*lift));
+    if(markers.visible)markers.instanceMatrix.needsUpdate=true;
+    const count=Math.min(capacity,Math.ceil(length*(5+205*density**1.35)));
     for(let j=0;j<count;j++){
-      const t=((j*.61803399+travel/length)%1)*steps,k=Math.min(steps-1,Math.floor(t));
+      const progress=(j*.61803399+travel/length)%1;
+      const t=progress*steps,k=Math.min(steps-1,Math.floor(t));
       pos.lerpVectors(samples[k],samples[k+1],t-k);
-      const radius=r*(.12+.75*((j*.41421356)%1)),theta=j*2.4;
+      const radius=r*(.09+.68*((j*.41421356)%1)),theta=j*2.4+progress*length;
       pos.addScaledVector(basis.normals[k],radius*Math.cos(theta)).addScaledVector(basis.binormals[k],radius*Math.sin(theta));
       coords.setXYZ(j,pos.x,pos.y,pos.z);
+      const edgeFade=Math.min(1,progress*16,(1-progress)*16);
+      visibility.setX(j,opening(progress)*edgeFade);
       if(hotFlow)thermal.setX(j,Math.exp(-Math.max(0,-pos.z-2)/19));
     }
-    geo.setDrawRange(0,count);coords.needsUpdate=true;thermal.needsUpdate=true;
+    geo.setDrawRange(0,count);
+    coords.needsUpdate=visibility.needsUpdate=true;
+    if(hotFlow)thermal.needsUpdate=true;
   });
 }
 // Illustrative spark and burn timing in crankshaft radians.
@@ -11196,7 +11214,7 @@ function assembleMotor(p,spec,outer){
   rodOutline.quadraticCurveTo(.19,.04,.12,-.145);
   rodOutline.quadraticCurveTo(0,-.19,-.12,-.145);
   rodOutline.closePath();
-  for(const [y,r] of [[0,.105],[L,.064]]){
+  for(const [y,r] of [[0,.108],[L,.077]]){
     const hole=new T.Path();hole.absarc(0,y,r,0,tau,true);rodOutline.holes.push(hole);
   }
   const rodGeo=new T.ExtrudeGeometry(rodOutline,{
@@ -11402,6 +11420,12 @@ function assembleMotor(p,spec,outer){
   }
   // Individual throws use local bank coordinates and the actual ignition angles.
   const journals=[];
+  const sharedThrows=family==="S63" && rows[0].cylinders.length===rows[1].cylinders.length &&
+    rows[0].cylinders.every((c,index)=>{
+      const first=rows[0].tilt-c.phase;
+      const second=rows[1].tilt-rows[1].cylinders[index].phase;
+      return Math.abs(Math.sin((first-second)/2))<1e-5;
+    });
   for(const [b,row] of rows.entries()){
     const bank=group(fixed), movement=group(root);
     bank.name="汽缸列 "+(b+1);movement.name="汽門機構 "+(b+1);
@@ -11501,31 +11525,36 @@ function assembleMotor(p,spec,outer){
         continue;
       }
       const unit=group(movement,0,0,z);
-      const pin=group(drive,0,0,z);pin.rotation.z=row.tilt-c.phase;
-      journals.push(z);
-      // Forged crankshaft throw: polished chrome crankpin + sculpted crescent counterweights
-      cyl(pin,chrome,0,R,0,.104,.152,"z",28);
-      hoop(pin,bronze,0,R,.068,.108,.009,"z");
-      hoop(pin,bronze,0,R,-.068,.108,.009,"z");
-      const webShape=new T.Shape();
-      webShape.moveTo(-.142,R*.90);
-      webShape.quadraticCurveTo(0,R*1.22,.142,R*.90);
-      webShape.lineTo(.205,0);
-      webShape.quadraticCurveTo(.30,-R*.66,.17,-R*1.02);
-      webShape.quadraticCurveTo(0,-R*1.18,-.17,-R*1.02);
-      webShape.quadraticCurveTo(-.30,-R*.66,-.205,0);
-      webShape.closePath();
-      const paired=rows.length===2&&!w;
-      const outerSide=b===0?-1:1;
-      const outerWebGeo=new T.ExtrudeGeometry(webShape,{depth:.050,bevelEnabled:true,bevelThickness:.009,bevelSize:.009,bevelSegments:2});
-      outerWebGeo.translate(0,0,-.025);
-      if(paired){
-        const innerWebGeo=new T.ExtrudeGeometry(webShape,{depth:.026,bevelEnabled:true,bevelThickness:.006,bevelSize:.006,bevelSegments:2});
-        innerWebGeo.translate(0,0,-.013);
-        mesh(pin,outerWebGeo.clone(),gun,0,0,outerSide*.098);
-        mesh(pin,innerWebGeo.clone(),gun,0,0,-outerSide*.084);
-      }else{
-        for(const d of [-1,1])mesh(pin,outerWebGeo.clone(),gun,0,0,d*.098);
+      if (!sharedThrows || b===0) {
+        const pin=group(drive,0,0,sharedThrows?z0:z);
+        pin.rotation.z=row.tilt-c.phase;
+        const pinHalf=sharedThrows?.197:.076;
+        const cheekCenter=sharedThrows?.228:.098;
+        journals.push({z:pin.position.z,edge:cheekCenter+.034});
+        cyl(pin,chrome,0,R,0,.104,pinHalf*2,"z",28);
+        const webShape=new T.Shape();
+        webShape.moveTo(-.142,R*.90);
+        webShape.quadraticCurveTo(0,R*1.22,.142,R*.90);
+        webShape.lineTo(.205,0);
+        webShape.quadraticCurveTo(.30,-R*.66,.17,-R*1.02);
+        webShape.quadraticCurveTo(0,-R*1.18,-.17,-R*1.02);
+        webShape.quadraticCurveTo(-.30,-R*.66,-.205,0);
+        webShape.closePath();
+        const cheek=new T.ExtrudeGeometry(webShape,{
+          depth:.050,bevelEnabled:true,bevelThickness:.009,bevelSize:.009,bevelSegments:2
+        });
+        cheek.translate(0,0,-.025);
+        if (!sharedThrows && rows.length===2 && !w) {
+          const outerSide=b===0?-1:1;
+          mesh(pin,cheek,gun,0,0,outerSide*cheekCenter);
+          const innerCheek=new T.ExtrudeGeometry(webShape,{
+            depth:.026,bevelEnabled:true,bevelThickness:.006,bevelSize:.006,bevelSegments:2
+          });
+          innerCheek.translate(0,0,-.013);
+          mesh(pin,innerCheek,gun,0,0,-outerSide*.084);
+        } else {
+          for (const side of [-1,1]) mesh(pin,cheek,gun,0,0,side*cheekCenter);
+        }
       }
 
       // CNC-machined forged aluminum piston with 3 high-contrast rings, valve pockets, slipper skirt & chrome wrist pin
@@ -11554,7 +11583,7 @@ function assembleMotor(p,spec,outer){
       for(const d of [-1,1]){
         box(rod,chrome,d*.046,L*.52,0,.018,L*.64,.096,.007);
         hoop(rod,bronze,0,0,d*.042,.106,.009,"z");
-        hoop(rod,bronze,0,L,d*.042,.066,.008,"z");
+        hoop(rod,bronze,0,L,d*.042,.082,.006,"z");
         box(rod,gun,0,-.052,d*.042,.222,.015,.010);
       }
       for(const d of [-1,1]){
@@ -11736,19 +11765,18 @@ function assembleMotor(p,spec,outer){
   }
   if(!outer){
     // Clean floating studio crankshaft journals & bronze main bearing collars (uncluttered glass-cylinder cutaway)
-    journals.sort((a,b)=>a-b);
-    let prev=-front-.1;
-    for(const z of [...journals,front+.39]){
-      const mid=(z+prev)*.5;
-      const gap=z-prev;
-      const clear=gap<.32?.205:.165;
-      if(gap>clear+.015)cyl(drive,chrome,0,0,mid,.118,gap-clear,"z",28);
-      if(z-prev>.44 && Math.abs(mid)<front){
+    journals.sort((a,b)=>a.z-b.z);
+    let previous=-front-.1;
+    for (const station of [...journals,{z:front+.39,edge:0}]) {
+      const next=station.z-station.edge;
+      const gap=next-previous, mid=(next+previous)*.5;
+      if (gap>.025) cyl(drive,chrome,0,0,mid,.118,gap+.012,"z",28);
+      if (gap>.20 && Math.abs(mid)<front) {
         cyl(fixed,gun,0,0,mid,.165,.082,"z",28);
         hoop(fixed,bronze,0,0,mid+.042,.138,.014);
         hoop(fixed,bronze,0,0,mid-.042,.138,.014);
       }
-      prev=z;
+      previous=Math.max(previous,station.z+station.edge);
     }
   }
   // Front drive, including a stepped harmonic damper and belt-driven accessories.
