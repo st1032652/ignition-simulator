@@ -8263,8 +8263,16 @@ function drawGT3RSGauge() {
   const small=(x,y,a,b,color=white)=>{text(a,x,y,15,muted);text(b,x,y+25,23,color);};
   small(130,198,"TIME",new Date().toTimeString().slice(0,5));
   text(Math.round(motion.ambientTemp??24)+" °C",130,267,19,white);
-  text("TRIP",350,204,14,muted);text((totalMetres()/1000).toFixed(1)+" km",350,234,24,white);
-  text("TOTAL",350,270,14,muted);text(Math.floor(totalMetres()/1000)+" km",350,295,18,white);
+  // Vehicle overview in the adjacent multifunction display.
+  c.save();c.translate(350,220);c.strokeStyle=white;c.lineWidth=2.4;c.lineJoin="round";
+  c.beginPath();c.moveTo(-61,9);c.lineTo(-48,-2);c.lineTo(-22,-6);
+  c.lineTo(-4,-18);c.lineTo(19,-18);c.lineTo(38,-5);c.lineTo(53,-3);
+  c.lineTo(61,-10);c.lineTo(66,-10);c.lineTo(63,1);c.lineTo(57,8);
+  c.lineTo(39,11);c.lineTo(-61,11);c.stroke();
+  for(const wx of [-34,36]){c.beginPath();c.arc(wx,11,7,0,tau);c.stroke();}
+  c.restore();
+  text((totalMetres()/1000).toFixed(1)+" km",350,288,20,white);
+  text(Math.floor(totalMetres()/1000)+" km",350,312,15,muted);
   small(850,190,"OIL",Math.round(motion.oilTemp)+" °C");
   text("WATER  "+Math.round(motion.coolantTemp)+" °C",850,266,16,white);
   text("ENGINE",1070,205,15,muted);text(Math.round(rpm*1000)+" rpm",1070,237,20,white);
