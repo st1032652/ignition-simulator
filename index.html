@@ -1345,6 +1345,20 @@ button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#d
  .instrument-body .gauge-side{width:100%}
  .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{min-height:clamp(240px,42dvh,520px)}
 }
+@media(max-width:750px){
+ .panel-head:has(#mobileReadout){display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+ #mobileReadout{display:flex;align-items:center;gap:7px;margin-left:auto}
+ #mobileReadout .telemetry{display:flex;align-items:center;gap:6px;margin:0;padding:0;border:0;flex-wrap:nowrap}
+ #mobileReadout .metric{padding:0;margin:0;border:0;width:auto;min-width:0}
+ #mobileReadout .metric:first-child>span,#mobileReadout .motion-note,#mobileReadout .gear-editor-heading>span{display:none}
+ #mobileReadout .metric:last-child{display:flex;flex-wrap:nowrap}
+ #mobileReadout .gear-editor{min-height:32px;padding:3px 6px;width:auto;flex-direction:row;align-items:center}
+ #mobileReadout #speed{font-size:22px;line-height:1}
+ #mobileReadout .gear-editor-value strong{font-size:20px}
+ #mobileReadout #gearMax{display:none}
+ #mobileSelectors{padding:5px 8px;display:flex;gap:6px}
+ #mobileSelectors:empty{display:none}
+}
 </style>
 <style>
 #partBench{width:min(940px,96vw);max-height:94dvh;background:#12161b;color:#fafafa;border:1px solid #515861;border-radius:16px;padding:0;margin:auto;overflow:auto}
@@ -6421,6 +6435,29 @@ function shiftFromUser(direction) {
   shift(direction);
   if (gear!==before && shiftMode===1) autoShiftHold=Math.max(autoShiftHold,1.8);
 }
+
+// Keep the mobile readout in the driving header and selectors below the pedals.
+const telemetryNode=document.querySelector(".instrument-body .telemetry");
+const telemetryHome=document.createComment("telemetry home");
+telemetryNode.before(telemetryHome);
+const mobileReadout=document.createElement("div");
+mobileReadout.id="mobileReadout";
+document.getElementById("instrumentTitle").parentElement.after(mobileReadout);
+const mobileSelectors=document.createElement("div");
+mobileSelectors.id="mobileSelectors";
+document.getElementById("driverControls").after(mobileSelectors);
+const selectorHome=document.createComment("selector home");
+const selectors=document.getElementById("driveSelectors");
+selectors.before(selectorHome);
+const mobileReadoutMedia=matchMedia("(max-width:750px)");
+function placeReadout(){
+  if(mobileReadoutMedia.matches){
+    mobileReadout.append(telemetryNode);mobileSelectors.append(selectors);
+  }else{
+    telemetryHome.after(telemetryNode);selectorHome.after(selectors);
+  }
+}
+placeReadout();mobileReadoutMedia.addEventListener("change",placeReadout);
 
 function bindTouchAction(button, activate) {
   button.dataset.touchHandled="true";
