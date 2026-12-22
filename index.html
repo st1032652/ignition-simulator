@@ -1376,6 +1376,15 @@ button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#d
  #engineModelView.expanded #engineModelCanvas{height:calc(100% - 184px - env(safe-area-inset-bottom, 0px));bottom:auto}
  #engineModelView.expanded .engine-model-hud{bottom:calc(196px + env(safe-area-inset-bottom, 0px))!important}
 }
+@media(max-width:750px){
+ /* Keep the pedals clear of the home indicator whenever the model is visible. */
+ .instrument:has(#engineModelView:not([hidden])) > #driverControls:not(.model-expanded-controls){
+   padding-bottom:calc(28px + env(safe-area-inset-bottom, 0px))!important;
+ }
+ .instrument:has(#engineModelView:not([hidden])){
+   margin-bottom:calc(12px + env(safe-area-inset-bottom, 0px));
+ }
+}
 </style>
 <style>
 #partBench{width:min(940px,96vw);max-height:94dvh;background:#12161b;color:#fafafa;border:1px solid #515861;border-radius:16px;padding:0;margin:auto;overflow:auto}
