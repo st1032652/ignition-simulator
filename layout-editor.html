@@ -17,6 +17,7 @@ header strong{color:#8be3ff;margin-right:auto}
 #frame{position:absolute;top:0;left:0;border:0;transform-origin:0 0;background:#171815;box-shadow:0 0 0 1px #638096}
 #panLayer{position:absolute;inset:0;touch-action:none;z-index:1;display:none;cursor:grab}
 #panLayer.active{display:block}
+#loading{position:absolute;inset:0;display:grid;place-content:center;gap:10px;text-align:center;color:#b6d2e0;z-index:3;background:#101820e8}#loading[hidden],#retry[hidden]{display:none}
 #component{flex:1;min-width:110px;width:0}
 #zoom{min-width:42px;text-align:center;font-variant-numeric:tabular-nums}
 #settings{display:none;flex:1 0 100%;gap:6px;align-items:center;flex-wrap:wrap}
@@ -47,6 +48,7 @@ header strong{color:#8be3ff;margin-right:auto}
 <main id="stage">
 <iframe id="frame" title="可編輯的模擬器預覽"></iframe>
 <div id="panLayer"></div>
+<div id="loading" role="status"><span>正在載入模擬器預覽…</span><button id="retry" hidden>重新載入</button></div>
 <div id="hint">拖曳元件，拉四角縮放</div>
 </main>
 <footer>
@@ -110,9 +112,19 @@ function fillList(preferred){
   const choice=list.find(i=>i.id===preferred)||list.find(i=>i.visible)||list[0];
   if(choice){api.select(choice.id);select.value=choice.id;}
 }
+let loadTimer;
+function loadPreview(){
+  $("loading").hidden=false;$("retry").hidden=true;
+  $("loading").querySelector("span").textContent="正在載入模擬器預覽…";
+  clearTimeout(loadTimer);
+  loadTimer=setTimeout(()=>{$("loading").querySelector("span").textContent="載入時間較長，請稍候或重試。";$("retry").hidden=false;},18000);
+  frame.src=target.href;
+}
+$("retry").onclick=loadPreview;
 frame.onload=()=>{
   api=frame.contentWindow.ignitionLayoutEditor;
   if(!api){$("status").textContent="預覽載入失敗，請重新整理。";return;}
+  clearTimeout(loadTimer);$("loading").hidden=true;
   fillList(api.selected());
   frame.contentWindow.addEventListener("layout-selection",sync);
   frame.contentWindow.addEventListener("layout-change",sync);
@@ -192,7 +204,7 @@ layer.onpointermove=e=>{
 for(const type of ["pointerup","pointercancel"])layer.addEventListener(type,e=>{pointers.delete(e.pointerId);gesture=measure();});
 let resizeTimer;
 addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>fitMode?fit():actualSize(),150);});
-actualSize();frame.src=target.href;
+actualSize();loadPreview();
 </script>
 </body>
 </html>
