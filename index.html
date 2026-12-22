@@ -1592,6 +1592,12 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
           <option value="headphones">耳機</option><option value="car">車用音響</option>
         </select></label>
       </div>
+      <div class="listening-controls" id="hapticSettings">
+        <label><input type="checkbox" id="hapticEnabled"> 震動效果</label>
+        <label for="hapticStrength">震動強度 <input type="range" id="hapticStrength" min="0" max="100" value="55"> <output id="hapticValue">55%</output></label>
+        <button type="button" class="shift-mode" id="hapticTest">測試震動</button>
+        <small id="hapticStatus" role="status"></small>
+      </div>
       <dl class="output-meters" aria-label="即時輸出">
         <div><dt>峰值</dt><dd id="audioPeak">−∞ dBFS</dd></div>
         <div><dt>RMS</dt><dd id="audioRms">−∞ dBFS</dd></div>
@@ -6189,6 +6195,7 @@ async function start() {
     coastAudio = false;
     maintainPreheat(motion, engine);
     startup = beginStartup(engine, startupColdness(motion), coldStartEnrichment(motion));
+    haptics.hit("start", .85);
     motion.rpm = startup ? 0 : engine.idle;
     setAudioStatus(startup ? "啟動馬達運轉中" : "音訊已啟用");
   } catch (error) {
@@ -6204,8 +6211,86 @@ async function start() {
   return running;
 }
 
+// Haptics use the native bridge when present. Browser vibration is a
+// foreground-only pulse approximation and is unavailable in iOS Safari.
+const haptics = (() => {
+  const native = window.webkit?.messageHandlers?.ignitionHaptics;
+  const platform = native ? (window.ignitionHapticsPlatform || "native") :
+    typeof navigator.vibrate === "function" ? "web" : "none";
+  const available = !["none", "unsupported"].includes(platform);
+  let enabled = available, strength = .55, last = -Infinity, hold = 0, active = false;
+  try {
+    enabled = available && localStorage.getItem("ignition.haptics.enabled") !== "false";
+    const saved = localStorage.getItem("ignition.haptics.strength");
+    if (saved !== null && Number.isFinite(Number(saved))) strength = clamp(Number(saved)/100,0,1);
+  } catch {}
+  function send(kind, intensity=0, sharpness=.5) {
+    if (native) {
+      try { native.postMessage({kind, intensity, sharpness}); } catch {}
+    }
+  }
+  function silence() {
+    if (native) send("stop");
+    else if (platform === "web" && active) { try { navigator.vibrate(0); } catch {} }
+    active = false; last = -Infinity; hold = 0;
+  }
+  function hit(kind, power=1) {
+    if (!enabled || !strength || document.hidden) return;
+    const level = clamp(strength * power, 0, 1);
+    const sharp = kind === "shift" ? .78 : kind === "pop" ? .88 : .45;
+    if (native) send(kind, level, sharp);
+    else if (platform === "web") {
+      try { navigator.vibrate(Math.round(12 + 48*level)); } catch {}
+      hold = performance.now() + 80; active = true;
+    }
+  }
+  function update(rpm, load, throttle, slip, cranking, shifting, on) {
+    if (!enabled || !strength || document.hidden || !on) {
+      if (active) silence();
+      return;
+    }
+    const now = performance.now();
+    const interval = platform === "web" ? 180 : platform === "mac" ? 1000 : 50;
+    if (now < hold || now-last < interval) return;
+    last = now;
+    const rev = clamp(rpm/8000,0,1);
+    const level = strength * clamp((cranking ? .48 : .11 + .38*rev + .32*load +
+      .14*throttle + .15*Math.min(1,Math.abs(slip))) * (shifting ? 1.18 : 1), 0, 1);
+    if (native && platform !== "mac") send("engine", level, .22 + .55*rev);
+    else if (platform === "web") {
+      try { navigator.vibrate(Math.round(9 + 47*level)); } catch {}
+    }
+    active = platform !== "mac";
+  }
+  const toggle = $("hapticEnabled"), slider = $("hapticStrength");
+  toggle.checked = enabled; toggle.disabled = !available;
+  slider.value = Math.round(strength*100);
+  function show() {
+    $("hapticValue").textContent = slider.value + "%";
+    $("hapticTest").disabled = !enabled || !strength;
+    $("hapticStatus").textContent = platform === "mac" ? "觸控板支援換檔與放炮觸感" :
+      !available ? "此裝置或瀏覽器不支援震動" :
+      platform === "web" ? "瀏覽器使用短脈衝，切到背景時停止" : "跟隨引擎負載、換檔與放炮";
+  }
+  function save() {
+    try {
+      localStorage.setItem("ignition.haptics.enabled",String(enabled));
+      localStorage.setItem("ignition.haptics.strength",String(Math.round(strength*100)));
+    } catch {}
+    show();
+  }
+  toggle.addEventListener("change",()=>{enabled=toggle.checked; if(!enabled) silence(); save();});
+  slider.addEventListener("input",()=>{strength=Number(slider.value)/100; if(!strength) silence(); save();});
+  $("hapticTest").addEventListener("click",()=>hit("shift",1));
+  document.addEventListener("visibilitychange",()=>{if(document.hidden) silence();});
+  window.addEventListener("pagehide",silence);
+  show();
+  return {hit, update, silence};
+})();
+
 function stop(playShutdown = true) {
   saveDistance();
+  haptics.silence();
   const shutdown = playShutdown && running && (!startup || startup.caught) && engine.starter.shutdownEnabled;
   const shutdownTime = shutdown ? engine.starter.shutdownTime : 0;
   const shutdownRpm = Math.max(0, motion.rpm);
@@ -6262,6 +6347,7 @@ function postBurble(profile, force, count, trigger="lift", audition=false, synch
 
 function pop(trigger, force, count, synchronized=false) {
   if (running && (!startup || startup.caught) && engine.burble[trigger] && (trigger==="shift"?engine.burble.shiftChance:engine.burble.chance) > Math.random()) {
+    haptics.hit("pop", clamp(force,0,1)*.8);
     postBurble(engine, force, Math.min(count, drivingProfile.popCount ?? count),trigger,false,synchronized);
   }
 }
@@ -6288,6 +6374,8 @@ function chooseGear(nextGear) {
   const direction = Math.sign(nextGear - gear);
   gear = nextGear;
   if (running && (!startup || startup.caught)) {
+    if (nextGear && previousGear && family !== Gearbox.CVT && family !== Gearbox.FIXED)
+      haptics.hit("shift", direction > 0 ? .43 + .45*pedal : .38 + .27*pedal);
     const cut = direction > 0 ? vehicle.shiftCut : vehicle.downshiftCut;
     const continuous = family === Gearbox.CVT || family === Gearbox.FIXED;
     const expected = motion.rpm > engine.redline * .56 && pedal > .24 ? 1 : -1;
@@ -8103,6 +8191,8 @@ function step(time, dt, renderFrame = true) {
   if (motion.bovShot) audio.post?.({kind:"blowoff",amount:motion.bovShot});
   if (coastAudio && motion.speed <= .28) finishCoastingAudio();
   if (!renderFrame) return;
+  haptics.update(motion.rpm, motion.load || 0, pedal, motion.slip || 0,
+    Boolean(startup && !startup.caught), shiftTime > 0, running);
   if ((running || coastAudio) && !startupPreview && audio.post && time > lastAudioUpdate) {
     const interval = (time - lastAudioUpdate) / 1000;
     lastAudioUpdate = time;
