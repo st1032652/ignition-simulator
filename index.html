@@ -9841,6 +9841,7 @@ $("applyShiftReference").addEventListener("click", () => {
   }
   if (viewModeBtn) {
     viewModeBtn.addEventListener("click", () => {
+      preserveViewOnRebuild = true;
       isExterior = !isExterior;
       viewModeBtn.textContent = isExterior ? "切換剖面" : "顯示外觀";
       viewModeBtn.setAttribute("aria-pressed", String(isExterior));
@@ -9877,6 +9878,7 @@ $("applyShiftReference").addEventListener("click", () => {
   let flowEmitters=[], flowCloud=null, flowParticles=[], flowAttributes=null;
   let flameGroups=[];
   let currentSig = "";
+  let preserveViewOnRebuild = false;
   let currentDefaultDist = 8.4;
   let modelCenter = null;
   let turboAngles = [];
@@ -11902,7 +11904,18 @@ function rotaryAssembly(p,spec,outer){
     ].join("|");
 
     if (renderer && sig !== currentSig) {
+      const savedView = preserveViewOnRebuild ? {
+        yaw, targetYaw, pitch, targetPitch, dist, targetDist,
+        center: modelCenter?.clone()
+      } : null;
       buildEngine3D(p);
+      if (savedView) {
+        ({yaw, targetYaw, pitch, targetPitch, dist, targetDist} = savedView);
+        if (savedView.center) modelCenter = savedView.center;
+        camera.far = Math.max(camera.far, dist * 8);
+        camera.updateProjectionMatrix();
+      }
+      preserveViewOnRebuild = false;
       currentSig = sig;
     }
 
