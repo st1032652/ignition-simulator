@@ -10754,6 +10754,26 @@ function assembleMotor(p,spec,outer){
       pipe(fixed,rubber,.226,[[-1.09,y,length*.32],[-1.27,y-.12,front+.02],[-1.42,deck+.62,front],[...plenums[0]]],true);
     }
   }
+  // S55 acoustic cover and front-facing paired charge connections.
+  // Keep this removable cover above the intake hardware in exterior view.
+  if(outer && family==="S55" && !kit.lid){
+    const shell=group(fixed,0,topY+.22,0);
+    housing(shell,carbon,[
+      [-length*.43,.38,-.11,.08],[-length*.38,.62,-.11,.19],
+      [-length*.18,.71,-.11,.25],[length*.19,.70,-.11,.25],
+      [length*.35,.57,-.11,.16],[length*.40,.37,-.11,.06]
+    ]);
+    for(const d of [-1,1]){
+      const panel=group(shell,d*.38,.235,-length*.03);
+      housing(panel,gun,[[-length*.25,.13,-.035,.008],[-length*.20,.17,-.035,.025],
+        [length*.14,.17,-.035,.025],[length*.22,.10,-.035,.008]]);
+      for(let j=-2;j<=2;j++)
+        box(panel,alloy,j*.049,.033,-length*.025,.019,.015,length*.33,.006);
+      for(const z of [-.36,.29])fastener(shell,d*.49,.155,z*length,"y",.025);
+
+    }
+    box(shell,gun,0,.254,-length*.04,.20,.044,length*.52,.018);
+  }
   // Collectors are partitioned by cylinder for inline, by bank for opposed
   // engines, or by firing event on cross-bank hot-V manifolds.
   const destinations=[];
