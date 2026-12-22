@@ -1360,6 +1360,16 @@ button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#d
  #mobileSelectors:empty{display:none}
 }
 #mobileReadout:empty{display:none}
+@media(max-width:750px){
+ .top-inner:has(#mobileReadout){display:flex;flex-wrap:wrap;gap:5px;align-items:center;height:auto;min-height:52px;padding:5px 0}
+ .top-inner .brand>span:not(.mark){display:none}
+ .top-inner .panel-head{display:flex;align-items:center;gap:4px;padding:0;margin:0;border:0;background:none;flex:1;flex-wrap:wrap}
+ .top-inner .panel-head h2{display:none}
+ .top-inner .panel-head .segmented{display:flex;gap:2px;padding:2px;margin:0}
+ .top-inner .panel-head .segmented button{min-height:28px;padding:3px 5px;font-size:11px}
+ .top-inner #mobileReadout{margin:0;gap:3px}
+ .top-inner .primary-pages{margin-left:auto}
+}
 </style>
 <style>
 #partBench{width:min(940px,96vw);max-height:94dvh;background:#12161b;color:#fafafa;border:1px solid #515861;border-radius:16px;padding:0;margin:auto;overflow:auto}
@@ -6450,11 +6460,17 @@ document.getElementById("driverControls").after(mobileSelectors);
 const selectorHome=document.createComment("selector home");
 const selectors=document.getElementById("driveSelectors");
 selectors.before(selectorHome);
+const drivingHeader=document.getElementById("instrumentTitle").parentElement;
+const drivingHeaderHome=document.createComment("driving header home");
+drivingHeader.before(drivingHeaderHome);
+const topInner=document.querySelector(".top-inner");
 const mobileReadoutMedia=matchMedia("(max-width:750px)");
 function placeReadout(){
   if(mobileReadoutMedia.matches){
+    topInner.insertBefore(drivingHeader,topInner.querySelector(".primary-pages"));
     mobileReadout.append(telemetryNode);mobileSelectors.append(selectors);
   }else{
+    drivingHeaderHome.after(drivingHeader);
     telemetryHome.after(telemetryNode);selectorHome.after(selectors);
   }
 }
@@ -10867,8 +10883,20 @@ function assembleMotor(p,spec,outer){
         const points=[start,[x+d*.25,y+.7,z],[x+d*.18,y+.81,face]];
         if(cooler==="external"){
           if(!outer)flow(charge,.18,[[x,y+.81,face-.17],[x,y+1.18,face]]);
-          else box(fixed,alloy,x,y+.95,face,.82,.62,.39,.057);
-          if(outer)for(let k=-3;k<=3;k++)box(fixed,gun,x,y+.95+k*.071,face+.20,.74,.029,.025);
+          else if(family==="S63" && /F90/i.test(p.name+" "+p.id)){
+            const caseGroup=group(fixed,x,y+.95,face);
+            caseGroup.rotation.z=d*.38;
+            box(caseGroup,alloy,0,0,0,.88,.80,.39,.065);
+            for(const side of [-1,1]){
+              box(caseGroup,carbon,0,side*.36,0,.90,.12,.41,.045);
+              for(let k=-3;k<=3;k++)box(caseGroup,gun,k*.108,side*.42,0,.035,.06,.35,.012);
+            }
+            for(const dx of [-.37,.37])for(const dy of [-.30,.30])
+              fastener(caseGroup,dx,dy,.204,"z",.025);
+          }else{
+            box(fixed,alloy,x,y+.95,face,.82,.62,.39,.057);
+            for(let k=-3;k<=3;k++)box(fixed,gun,x,y+.95+k*.071,face+.20,.74,.029,.025);
+          }
         }
         const outlet=[end[0],end[1],face];
         if(cooler==="external"){
