@@ -10100,7 +10100,7 @@ function assembleMotor(p,spec,outer){
   function flow(color,r,points,port=null,stroke=0){
     const curve=new T.CatmullRomCurve3(points.map(a=>V(...a)));
     traceGas(root,curve,r,color,port&&p.cycle===4?p.audio.angles[port.event]:-1,stroke);
-    const m=new T.MeshBasicMaterial({color,transparent:true,opacity:.34,depthWrite:false});
+    const m=new T.MeshBasicMaterial({color:0x9ba7ad,transparent:true,opacity:.14,depthWrite:false});
     mesh(fixed,new T.TubeGeometry(curve,points.length*8,r,12,false),m,0,0,0);
   }
   const sectionPipe=outer?hotExhaust:hotExhaust.clone();
@@ -11124,7 +11124,7 @@ function assembleMotor(p,spec,outer){
       if(!isExterior){
         const bridge=points.length===2&&points[0][0]*points[1][0]<0;
         traceGas(root,curve,r,0xff873d,-1,0,bridge);
-        mat=new T.MeshBasicMaterial({color:bridge?0xb2a7a2:0xff873d,transparent:true,opacity:.34,depthWrite:false});
+        mat=new T.MeshBasicMaterial({color:0x9ba7ad,transparent:true,opacity:.14,depthWrite:false});
       }
       const geometry=new T.TubeGeometry(curve,Math.max(28,points.length*13),r,18,false);
       if(isExterior && (mat===steel || mat===frontPipeMat)){
@@ -11836,7 +11836,7 @@ function rotaryAssembly(p,spec,outer){
       const stream=(pts,r,color)=>{
         const path=new T.CatmullRomCurve3(pts.map(a=>new T.Vector3(...a)));
         traceGas(root,path,r,color);
-        put(root,new T.TubeGeometry(path,24,r,12),new T.MeshBasicMaterial({color,transparent:true,opacity:.34,depthWrite:false}));
+        put(root,new T.TubeGeometry(path,24,r,12),new T.MeshBasicMaterial({color:0x9ba7ad,transparent:true,opacity:.14,depthWrite:false}));
       };
       const inlet=[-.83*scale,1.31*scale,z];
       stream([[-1.76*scale,1.65*scale,z],inlet],.15,0x56cdff);
