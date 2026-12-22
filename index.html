@@ -4323,7 +4323,8 @@ const ratioFormat = new Intl.NumberFormat("en-US", {minimumFractionDigits: 1, ma
 function formatPowerToWeight(powerKw, massKg) {
   const [minimum, maximum] = engineFields["vehicle.mass"];
   if (!inRange(massKg, minimum, maximum)) return "—";
-  return ratioFormat.format(powerKw / (massKg / 1000)) + " kW/t";
+  const wattsPerPS = 75 * 9.80665;
+  return ratioFormat.format(powerKw * 1000 / wattsPerPS / (massKg / 1000)) + " PS/t";
 }
 
 function getAudioConfig(engine) {
@@ -7877,7 +7878,7 @@ function drawFormulaGauge() {
     label((kw>0?"+":"")+kw+" kW",340,230,29,kw<0?mint:kw>0?amber:gray);
   } else {
     label("GEARS "+engine.gears.length,123,230,25,gray);
-    label(Math.round(boost*100)+" kPa",340,230,26);
+    label(boost.toFixed(2)+" bar",340,230,26);
   }
   label(v.activeAero ? (v.activeAero===1?"DRS ":"SM ")+(motion.wing?"ON":"OFF") : motion.limiter?"LIMIT":"× "+engine.cylinders+" CYL",554,230,27,motion.wing?mint:gray);
   ctx.restore();
@@ -8496,7 +8497,7 @@ const fieldGroups = {
     ["name", "引擎名稱", null, null, {wide: true}],
     ["layout", "汽缸排列", null, null, {options: Object.entries(layouts).map(([value, info]) => [value, info.label])}],
     ["cylinders", "汽缸／轉子數"],
-    ["rotorVolume", "每轉子排量", "cm³", "僅用於汪克爾轉子引擎。"],
+    ["rotorVolume", "每轉子排量", "cc", "僅用於汪克爾轉子引擎。"],
     ["cycle", "引擎循環", null, null, {options: [[4, "四行程（720°）"], [2, "二行程（360°）"]]}],
     ["bore", "缸徑", "mm"],
     ["stroke", "行程", "mm"],
@@ -8654,20 +8655,20 @@ const fieldGroups = {
     ["audio.intakeTreble","進氣高頻","dB"]
   ],
   boostFields: [
-    ["boostPressure", "最大增壓值", "kPa", "表壓。套用於渦輪增壓或機械增壓。",{scale:100}],
+    ["boostPressure", "最大增壓值", "bar", "表壓。套用於渦輪增壓或機械增壓。"],
     ["boostRpm", "全增壓轉速", "RPM"],
     ["boostRise", "增壓反應時間", "s"],
     ["vehicle.neutralBoost", "空檔渦輪增壓上限", "%", "相對於帶檔時的增壓目標，僅適用渦輪車。", {scale: 100}],
     ["audio.turbo", "增壓器音量", "×"],
     ["audio.spoolBase","起壓哨音基頻","Hz"],
-    ["audio.spoolSlope","哨音升頻斜率","Hz/kPa",null,{scale:.01}],
+    ["audio.spoolSlope","哨音升頻斜率","Hz/bar"],
     ["audio.spoolGrain","空氣摩擦粗糙度","%",null,{scale:100}],
     ["audio.inductionRush","增壓吸氣氣流","×"]
   ],
   bovFields: [
     ["audio.bovType","洩壓型式",null,null,{wide:true,options:[[0,"內洩 · 回流"],[1,"外洩 · BOV"],[2,"無洩壓閥 · 喘振"]]}],
     ["audio.blowoff", "渦輪洩壓音量", "×"],
-    ["audio.bovPressure","觸發正壓","kPa",null,{scale:100}],
+    ["audio.bovPressure","觸發正壓","bar"],
     ["audio.bovLiftRate","節氣門關閉速率","%/s","100%/s 表示一秒內由全開到全關。",{scale:100}],
     ["audio.bovDuration","洩壓長度","s"],
     ["audio.flutterHz","喘振頻率","Hz"],
@@ -9447,8 +9448,8 @@ function showStats() {
   for (const key of ["bore","stroke"]) fields.get(key).control.disabled = rotary;
   fields.get("rotorVolume").control.disabled = !rotary;
   const values = ["bore", "stroke", "cylinders"].map((key) => fields.get(key).control.valueAsNumber);
-  $("derivedCc").value = rotary ? commas.format(values[2] * fields.get("rotorVolume").control.valueAsNumber) + " cm³" : values.every((value) => value > 0)
-    ? commas.format(Math.round(displacement({bore: values[0], stroke: values[1], cylinders: values[2]}))) + " cm³"
+  $("derivedCc").value = rotary ? commas.format(values[2] * fields.get("rotorVolume").control.valueAsNumber) + " cc" : values.every((value) => value > 0)
+    ? commas.format(Math.round(displacement({bore: values[0], stroke: values[1], cylinders: values[2]}))) + " cc"
     : "—";
   const curve = $("torqueInput").value.split(/\r?\n/).map(numberList).filter((row) => row.length);
   const idle = fields.get("idle").control.valueAsNumber;
@@ -9465,12 +9466,12 @@ function showStats() {
   const sampleHeaders = firingRows().map((r) => r.header).filter((h) => Number.isFinite(h));
   const sampleEngine = {
     torque: curve, idle, redline, aspiration: rawAsp === "twinturbo" ? "turbo" : rawAsp,
-    boostPressure: (fields.get("boostPressure").control.valueAsNumber || 0)/fields.get("boostPressure").scale,
+    boostPressure: fields.get("boostPressure").control.valueAsNumber || 0,
     boostRpm: fields.get("boostRpm").control.valueAsNumber || idle,
     audio: {headers: sampleHeaders}
   };
   const {power, torque} = estimatePerformance(sampleEngine);
-  $("derivedPower").value = Math.round(power) + " kW";
+  $("derivedPower").value = Math.round(power * 1000 / (75 * 9.80665)) + " PS";
   $("derivedTorque").value = Math.round(torque) + " N·m";
   $("derivedRatio").value = formatPowerToWeight(power, fields.get("vehicle.mass").control.valueAsNumber);
 }
@@ -10091,7 +10092,7 @@ $("applyShiftReference").addEventListener("click", () => {
   const layoutLabel = (p) => {
     const c = p.cylinders || 6;
     const asp = p.aspiration === "turbo" ? (p.audio && p.audio.twinTurbineModel ? "TT" : "T") : p.aspiration === "super" ? "SC" : "NA";
-    const geo = p.layout === "rotary" ? `${p.rotorVolume || 654}cm³×${c}` : `${Number((p.bore||86).toFixed(1))}×${Number((p.stroke||86).toFixed(1))}`;
+    const geo = p.layout === "rotary" ? `${p.rotorVolume || 654}cc×${c}` : `${Number((p.bore||86).toFixed(1))}×${Number((p.stroke||86).toFixed(1))}`;
 
     const kind = p.layout === "w" ? "W"+c : p.layout === "rotary" ? `${c}-ROTOR` : p.layout === "flat" ? `F${c}` : p.layout === "v" ? `V${c}` : `I${c}`;
     return `${kind} ${asp} · ${geo} · 示意`;
@@ -13149,7 +13150,7 @@ function rotaryAssembly(p,spec,outer){
     badgeEl.textContent = layoutLabel(p);
     rpmEl.textContent = Math.round(rpm).toLocaleString("en-US");
     boostEl.textContent = p.aspiration === "turbo"
-      ? `${curBoost >= 0 ? "+" : ""}${Math.round(curBoost*100)} kPa`
+      ? `${curBoost >= 0 ? "+" : ""}${curBoost.toFixed(2)} bar`
       : `${Math.round(throttle * 100)}% 油門`;
 
     if (renderer) {
