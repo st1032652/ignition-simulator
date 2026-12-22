@@ -1333,6 +1333,7 @@ kbd{
   .scope.top-monitor { display:flex; height:auto; min-height:34px; padding-block:3px }
   .top-monitor .sprint-banner { margin-left:auto }
 }
+button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#down,#start{touch-action:none}
 </style>
 <style>
 #partBench{width:min(940px,96vw);max-height:94dvh;background:#12161b;color:#fafafa;border:1px solid #515861;border-radius:16px;padding:0;margin:auto;overflow:auto}
@@ -6475,7 +6476,7 @@ $("tryValve").addEventListener("click", async () => {
   button.textContent = "停止試聽";
   if (!await previewStartup(engine, 0, finish, "valve")) finish();
 });
-$("exhaustValve").addEventListener("click", () => {
+bindTouchAction($("exhaustValve"), () => {
   if (engine.audio.valveType !== 2) return;
   aftermarketValveOpen = !aftermarketValveOpen;
   paintUi();
@@ -6494,7 +6495,7 @@ $("startCondition").addEventListener("change", ({target}) => {
   motion.egt = warm ? 340 : ambient;
   paintUi();
 });
-$("launchMode").addEventListener("click", () => {
+bindTouchAction($("launchMode"), () => {
   launchEnabled = !launchEnabled;
   launchHold = false;
   launchElapsed = null;
