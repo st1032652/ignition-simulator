@@ -10759,6 +10759,21 @@ function assembleMotor(p,spec,outer){
         hoop(cap,gun,-.18,coverY+.238,coverLength*.355,.145,.015,"y");
         box(cap,carbon,-.18,coverY+.251,coverLength*.355,.28,.041,.068,.014);
       }
+      if(family==="S63" && /F90/i.test(p.name+" "+p.id) && !kit.lid){
+        const railX=sign*(side+.12), railY=coverY-.15;
+        socket(cover,bronze,[railX,railY,-coverLength*.43],[railX,railY,coverLength*.43],.048);
+        line(cover,rubber,.041,[[sign*(side+.20),coverY+.07,-coverLength*.43],
+          [sign*(side+.26),coverY+.10,0],[sign*(side+.20),coverY+.07,coverLength*.43]]);
+        for(let j=0;j<row.cylinders.length;j++){
+          const z=(j-(row.cylinders.length-1)/2)*pitch;
+          box(cover,carbon,sign*(side*.73),coverY+.18,z,.25,.16,.29,.035);
+          box(cover,gun,sign*(side*.86),coverY+.20,z,.13,.095,.17,.02);
+          line(cover,rubber,.024,[[sign*(side*.86),coverY+.20,z],
+            [sign*(side+.17),coverY+.18,z],[sign*(side+.22),coverY+.08,z-.09]]);
+          cyl(cover,alloy,railX,railY,z,.071,.13,"z",12);
+          fastener(cover,sign*(side+.09),coverY-.04,z,"x",.026);
+        }
+      }
       for(const d of [-1,1])for(let k=0;k<row.cylinders.length;k++)
         fastener(cover,d*side,coverY+.105,(k-(row.cylinders.length-1)/2)*pitch,"y",.032);
     }
@@ -10788,6 +10803,13 @@ function assembleMotor(p,spec,outer){
       socket(fixed,gun,[d*.82,topY+.04,length*.27],[d*.82,topY+.22,length*.27],.065);
     }
     box(shell,gun,0,.245,-length*.02,.25,.045,length*.55,.025);
+    // Edge fasteners and recessed service plugs on the removable cover.
+    for(const d of [-1,1]){
+      for(const z of [-.28,-.08,.13,.30])
+        fastener(shell,d*(Math.abs(z)>.25?.86:1.0),.12,z*length,"y",.021);
+      cyl(shell,gun,d*.31,.235,-length*.34,.085,.035,"y",16);
+      hoop(shell,edge,d*.31,.255,-length*.34,.062,.009,"y");
+    }
   }
   // Collectors are partitioned by cylinder for inline, by bank for opposed
   // engines, or by firing event on cross-bank hot-V manifolds.
