@@ -10350,6 +10350,71 @@ function assembleMotor(p,spec,outer){
   cyl(drive,gun,0,0,-front-.11,.79,.2,"z",48);
   hoop(drive,edge,0,0,-front-.18,.76,.045);
   for(let i=0;i<18;i++)fastener(drive,.62*Math.cos(i*tau/18),.62*Math.sin(i*tau/18),-front-.218,"z",.033);
+  // Involute-inspired tooth profiles. The flywheel and starter pinion have
+  // separate transforms so the pinion can engage and withdraw independently.
+  function toothedRing(parent,material,outerR,rootR,innerR,teeth,depth){
+    const outline=new T.Shape();
+    for(let n=0;n<teeth;n++)for(const [f,r] of [[0,rootR],[.20,rootR],[.35,outerR],[.65,outerR],[.80,rootR]]){
+      const a=(n+f)*tau/teeth,x=r*Math.cos(a),y=r*Math.sin(a);
+      if(n===0&&f===0)outline.moveTo(x,y);else outline.lineTo(x,y);
+    }
+    outline.closePath();
+    const hole=new T.Path();hole.absarc(0,0,innerR,0,tau,true);outline.holes.push(hole);
+    const geo=new T.ExtrudeGeometry(outline,{depth,bevelEnabled:false,curveSegments:24});
+    geo.translate(0,0,-depth/2);
+    return mesh(parent,geo,material,0,0,0);
+  }
+  const ringGear=group(drive,0,0,-front-.16);
+  ringGear.name="飛輪齒圈";
+  toothedRing(ringGear,iron,.817,.777,.742,96,.105);
+  if(outer){
+    // Rear bellhousing starter. The nose meets the ring gear at its pitch
+    // circle; the motor and solenoid sit behind the flywheel plane.
+    const theta=family==="S63"?.28:rows.length===1?.42:.48;
+    const sx=.941*Math.cos(theta),sy=.941*Math.sin(theta);
+    const radial=V(Math.cos(theta),Math.sin(theta),0);
+    const starterMotor=group(root,sx,sy,-front);
+    starterMotor.name="啟動馬達";
+    cyl(starterMotor,alloy,0,0,-.39,.205,.26,"z",32);
+    cyl(starterMotor,gun,0,0,-.70,.194,.47,"z",32);
+    cyl(starterMotor,alloy,0,0,-.953,.185,.08,"z",32);
+    hoop(starterMotor,edge,0,0,-.49,.195,.018);
+    hoop(starterMotor,gun,0,0,-.88,.192,.015);
+    for(let k=0;k<10;k++){
+      const a=k*tau/10;
+      const rib=box(starterMotor,gun,.19*Math.cos(a),.19*Math.sin(a),-.70,.026,.026,.31,.009);
+      rib.rotation.z=a;
+    }
+    // Solenoid is offset radially from the motor and attached by a bracket.
+    const sol=group(starterMotor,radial.x*.23,radial.y*.23,-.60);
+    sol.name="啟動電磁開關";
+    cyl(sol,alloy,0,0,0,.092,.36,"z",24);
+    cyl(sol,carbon,0,0,-.19,.093,.065,"z",24);
+    cyl(sol,bronze,0,0,-.24,.034,.075,"z",12);
+    box(starterMotor,alloy,radial.x*.12,radial.y*.12,-.46,.22,.16,.10,.025);
+    for(const sign of [-1,1]){
+      const bx=sign*-radial.y*.20,by=sign*radial.x*.20;
+      cyl(starterMotor,alloy,bx,by,-.30,.078,.16,"z",20);
+      fastener(starterMotor,bx,by,-.39,"z",.042);
+    }
+    const pinionSlide=group(root,sx,sy,-front-.39);
+    pinionSlide.name="啟動小齒輪伸縮";
+    const pinionSpin=group(pinionSlide);
+    cyl(pinionSpin,edge,0,0,-.055,.071,.28,"z",20);
+    toothedRing(pinionSpin,bronze,.164,.128,.055,18,.095);
+    let engagement=0,spin=0,lastTime=performance.now();
+    updates.push((angle)=>{
+      const now=performance.now(),dt=Math.min(.05,Math.max(0,(now-lastTime)/1000));
+      lastTime=now;
+      const engaged=Boolean(startup&&!startup.caught);
+      engagement+=(Number(engaged)-engagement)*(1-Math.exp(-35*dt));
+      pinionSlide.position.z=-front-.39+.23*engagement;
+      if(engagement>.75)spin=angle*96/18;
+      else if(engagement>.01)spin+=dt*12*engagement;
+      pinionSpin.rotation.z=spin;
+      pinionSlide.visible=engagement>.015;
+    });
+  }
   if(outer){
     box(fixed,alloy,0,-.15,0,1.72+radius,.87,length,.145);
     box(fixed,gun,0,-.63,0,1.67+radius,.14,length+.05,.055);
