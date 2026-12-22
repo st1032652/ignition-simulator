@@ -1361,14 +1361,21 @@ button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#d
 }
 #mobileReadout:empty{display:none}
 @media(max-width:750px){
- .top-inner:has(#mobileReadout){display:flex;flex-wrap:wrap;gap:5px;align-items:center;height:auto;min-height:52px;padding:5px 0}
- .top-inner .brand>span:not(.mark){display:none}
- .top-inner .panel-head{display:flex;align-items:center;gap:4px;padding:0;margin:0;border:0;background:none;flex:1;flex-wrap:wrap}
- .top-inner .panel-head h2{display:none}
- .top-inner .panel-head .segmented{display:flex;gap:2px;padding:2px;margin:0}
- .top-inner .panel-head .segmented button{min-height:28px;padding:3px 5px;font-size:11px}
- .top-inner #mobileReadout{margin:0;gap:3px}
- .top-inner .primary-pages{margin-left:auto}
+ .instrument > .panel-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 10px;min-height:42px}
+ .instrument > .panel-head h2{display:flex;flex:none}
+ .instrument > .panel-head .segmented{display:flex;gap:2px;padding:2px;margin:0 0 0 auto;flex:none}
+ .instrument > .panel-head .segmented button{min-height:30px;padding:3px 6px;font-size:11px}
+ .instrument > .panel-head #mobileReadout{margin:0;gap:4px;flex:1;justify-content:center}
+ .top-inner > .brand,.top-inner > .primary-pages{flex:none}
+}
+@media(max-width:370px){
+ .instrument > .panel-head #mobileReadout{flex:0 1 auto;justify-content:flex-start}
+}
+@media(max-width:750px){
+ .instrument > #driverControls{padding-bottom:calc(24px + env(safe-area-inset-bottom, 0px))}
+ #driverControls.model-expanded-controls{padding-bottom:calc(24px + env(safe-area-inset-bottom, 0px))!important}
+ #engineModelView.expanded #engineModelCanvas{height:calc(100% - 184px - env(safe-area-inset-bottom, 0px));bottom:auto}
+ #engineModelView.expanded .engine-model-hud{bottom:calc(196px + env(safe-area-inset-bottom, 0px))!important}
 }
 </style>
 <style>
@@ -1450,7 +1457,7 @@ button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#d
         </div>
       </div>
     <div class="driver" id="driverControls" data-pedal-layout="vertical">
-      <div class="driver-heading"><h2>駕駛操作</h2><span id="pedalHint" class="pedal-hint">按住拖曳，放開歸零</span><button type="button" class="pedal-reset" id="resetPedals">踏板歸零</button></div>
+      <div class="driver-heading"><h2>駕駛操作</h2><span id="pedalHint" class="pedal-hint">按住拖曳，放開歸零</span></div>
       <div class="ignition-controls"><button type="button" class="start" id="start" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2v9m5-6a8 8 0 1 1-10 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>啟動引擎</span></button><div class="ignition-status"><span class="audio-state" id="audioState"><i></i><span>音訊待命</span></span><button id="exhaustValve" class="shift-mode" type="button" aria-pressed="false" hidden>閥門 · 關</button></div></div>
       <div class="driving-controls">
         <button type="button" class="pedal gas" id="gas"><span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 13 7-7 7 7m-14 5 7-7 7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>油門</span><kbd>W</kbd></button>
@@ -6385,10 +6392,6 @@ function holdPedalLevel(id, activateEngine) {
 holdPedalLevel("gasLevel", true);
 holdPedalLevel("brakeLevel", false);
 
-$("resetPedals").addEventListener("click", () => {
-  clearControls();
-});
-
 function holdButton(id, inputs, activateEngine) {
   const button = $(id);
   button.dataset.touchHandled="true";
@@ -6460,17 +6463,11 @@ document.getElementById("driverControls").after(mobileSelectors);
 const selectorHome=document.createComment("selector home");
 const selectors=document.getElementById("driveSelectors");
 selectors.before(selectorHome);
-const drivingHeader=document.getElementById("instrumentTitle").parentElement;
-const drivingHeaderHome=document.createComment("driving header home");
-drivingHeader.before(drivingHeaderHome);
-const topInner=document.querySelector(".top-inner");
 const mobileReadoutMedia=matchMedia("(max-width:750px)");
 function placeReadout(){
   if(mobileReadoutMedia.matches){
-    topInner.insertBefore(drivingHeader,topInner.querySelector(".primary-pages"));
     mobileReadout.append(telemetryNode);mobileSelectors.append(selectors);
   }else{
-    drivingHeaderHome.after(drivingHeader);
     telemetryHome.after(telemetryNode);selectorHome.after(selectors);
   }
 }
