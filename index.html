@@ -1359,6 +1359,7 @@ button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#d
  #mobileSelectors{padding:5px 8px;display:flex;gap:6px}
  #mobileSelectors:empty{display:none}
 }
+#mobileReadout:empty{display:none}
 </style>
 <style>
 #partBench{width:min(940px,96vw);max-height:94dvh;background:#12161b;color:#fafafa;border:1px solid #515861;border-radius:16px;padding:0;margin:auto;overflow:auto}
@@ -6442,7 +6443,7 @@ const telemetryHome=document.createComment("telemetry home");
 telemetryNode.before(telemetryHome);
 const mobileReadout=document.createElement("div");
 mobileReadout.id="mobileReadout";
-document.getElementById("instrumentTitle").parentElement.after(mobileReadout);
+document.getElementById("instrumentTitle").after(mobileReadout);
 const mobileSelectors=document.createElement("div");
 mobileSelectors.id="mobileSelectors";
 document.getElementById("driverControls").after(mobileSelectors);
