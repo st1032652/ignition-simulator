@@ -10973,36 +10973,40 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
   const v=new T.Vector3(0,1,0),mat=new T.Matrix4(),q=new T.Quaternion(),pos=new T.Vector3(),tangent=new T.Vector3(),markerScale=new T.Vector3();
   const steps=Math.max(16,Math.ceil(length*18)),samples=curve.getSpacedPoints(steps),basis=curve.computeFrenetFrames(steps,false);
   parent.add(markers,dots);
-  gasPaths.push((travel,a,density)=>{
+  gasPaths.push((travel,density)=>{
     if(density<=0){
       markers.visible=false;dots.visible=false;
       geo.setDrawRange(0,0);
       return;
     }
-    if(balance)travel=Math.sin(travel*2)*length*.31+length;
     if(hotFlow)dots.material.uniforms.heat.value=clamp(((motion.egt??24)-80)/650,0,1);
     const cycle=4*Math.PI;
+    const strokeStart=event*Math.PI/180+stroke*Math.PI;
+    // Readable time scale for the cutaway. Distance already traveled is
+    // removed from the clock so each pulse travels intact with its parcels.
+    const parcelTravel=balance ? Math.sin(travel*.7)*Math.min(.18,length*.14) : travel;
+    const distancePhase=2.8;
     function opening(progress) {
-      if(event<0)return 1;
-      // Delay the pulse down the runner and soften the edges at valve opening/closing.
-      const delay=progress*length*.42;
-      const phase=((a-event*Math.PI/180-delay)%cycle+cycle)%cycle;
-      const travelInStroke=(phase-stroke*Math.PI)/Math.PI;
-      return travelInStroke>0 && travelInStroke<1 ? Math.sin(Math.PI*travelInStroke)**.65 : 0;
+      if(event<0)return balance?.45:.78+.22*Math.sin((travel-progress*length)*distancePhase);
+      const upstream=(travel-progress*length)*distancePhase;
+      const phase=((upstream-strokeStart)%cycle+cycle)%cycle;
+      return phase<Math.PI ? Math.sin(phase)**.65 : 0;
     }
+    const count=Math.min(capacity,Math.ceil(length*(5+205*density**1.35)));
     markers.visible=length>.53&&!balance;
     dots.visible=true;
     if(markers.visible)for(let j=0;j<n;j++){
-      const u=(j+.53)/n;
-      curve.getPointAt(u,pos);curve.getTangentAt(u,tangent);
+      const progress=((j+.53)/n+parcelTravel/length)%1;
+      const size=opening(progress)*Math.min(1,progress*12,(1-progress)*12);
+      curve.getPointAt(progress,pos);curve.getTangentAt(progress,tangent);
       mat.makeRotationFromQuaternion(q.setFromUnitVectors(v,tangent)).setPosition(pos);
-      mat.scale(markerScale.setScalar(opening(u)));
+      mat.scale(markerScale.setScalar(size));
       markers.setMatrixAt(j,mat);
     }
     if(markers.visible)markers.instanceMatrix.needsUpdate=true;
-    const count=Math.min(capacity,Math.ceil(length*(5+205*density**1.35)));
     for(let j=0;j<count;j++){
-      const progress=(j*.61803399+travel/length)%1;
+      const position=j*.61803399+parcelTravel/length;
+      const progress=position-Math.floor(position);
       const t=progress*steps,k=Math.min(steps-1,Math.floor(t));
       pos.lerpVectors(samples[k],samples[k+1],t-k);
       const radius=r*(.09+.68*((j*.41421356)%1)),theta=j*2.4+progress*length;
@@ -13945,10 +13949,10 @@ function rotaryAssembly(p,spec,outer){
       updateAssembly?.(crankAngle,firingIntensity,throttle,
         trial ? Number(throttle>0) : Number(running && rpm>40));
       if(!isExterior){
-        if(rpm>0)gasTravel+=dt*(.55+Math.min(4.5,rpm/1400)+1.5*throttle**2)*(inspectSlow&&!trial ? .45 : 1);
+        if(rpm>0)gasTravel+=dt*(.55+Math.min(3.2,rpm/1850)+throttle**2)*(inspectSlow&&!trial ? .45 : 1);
         const density=trial ? throttle : !running || rpm<=100 ? 0 :
           Math.min(1,.38*rpm/Math.max(1,p.redline||7000)+.62*throttle);
-        for(const animate of gasPaths)animate(gasTravel,crankAngle,density);
+        for(const animate of gasPaths)animate(gasTravel,density);
       }
       for (const ru of rotaryUnits) {
         const ex = ru.e * Math.cos(crankAngle + ru.phase);
