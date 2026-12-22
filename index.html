@@ -1335,6 +1335,11 @@ kbd{
 }
 button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#down,#start{touch-action:none}
 @media(max-width:750px){
+ .instrument-body .telemetry .metric:last-child{flex:0 1 auto;gap:6px}
+ .instrument-body .telemetry .gear-editor{width:auto;min-height:36px;flex-direction:row;align-items:center;gap:6px;padding:3px 7px;border:1px solid #44483e;border-radius:8px}
+ .instrument-body .telemetry .gear-editor-heading{gap:4px}
+ .instrument-body .telemetry .gear-editor-heading>span,.instrument-body .telemetry .gear-editor-value #gearMax{display:none}
+ .instrument-body .telemetry .gear-editor-value strong{font-size:22px;line-height:1}
  .instrument-body{display:flex!important;flex-direction:column;grid-template-columns:none!important}
  .instrument-body .telemetry{order:-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;border:0;margin:0 8px 4px}
  .instrument-body .gauge-side{width:100%}
