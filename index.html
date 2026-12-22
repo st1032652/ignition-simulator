@@ -2202,9 +2202,15 @@ class MotorSynth {
     if (this.beats.length >= 64 || strength <= 0) return;
     const length = Math.max(1, Math.round(this.rate * duration));
     const width = (tone === 3 ? .0011 : tone === 1 ? .00039 : tone === 2 ? .00145 : .00078) *
-      this.rate * (.83 + .34 * this.random()) * (1.55 - 1.1 * brightness);
+      this.rate * (.72 + .62 * this.random()) * (1.58 - 1.05 * brightness);
+    const baseHz = tone === 2 ? (160 + 130 * this.random()) :
+      tone === 1 ? (440 + 480 * this.random()) :
+      (220 + 520 * (brightness ** 1.25) * (.65 + .70 * this.random()));
+    const bw = baseHz * (.42 + .35 * this.random());
+    const [resA, resB, resG] = this.resonator(Math.min(this.rate * .32, baseHz), bw);
     this.beats.push({start,length,width,strength,tone,side,crack,openFront,brightness,muffled,portBurn,
-      low:0, radiationLow:0, lowAlpha: muffled ? 1 - Math.exp(-2 * Math.PI * 850 / this.rate) : 0,
+      resA, resB, resG, resY1:0, resY2:0,
+      low:0, radiationLow:0, lowAlpha: muffled ? 1 - Math.exp(-2 * Math.PI * (480 + 420 * brightness) / this.rate) : 0,
       tail:1,decay:Math.exp(-5/length)});
   }
 
@@ -2555,11 +2561,26 @@ class MotorSynth {
         // Pumped air and fired gas traverse the same header and resonant pipe.
         const pumping = this.starterMotion > 0 && !shuttingDown
           ? .046 * starter.compression * this.starterMotion * (1 - this.ignition) * this.cylinderLoad : 0;
-        const transit = (this.headerDelay[event] + (crossedHeader ? this.rate * .00029 : 0)) * Math.sqrt(this.delayScale);
+        // Subtle cycle-to-cycle flame-front timing jitter (breaks synthetic periodicity without drifting crank angle).
+        const flameJitter = (this.random() - .5) * this.rate * (.00018 + .00042 * idleInfluence) * (config.cycleVariation ?? .14);
+        const transit = Math.max(2, (this.headerDelay[event] + (crossedHeader ? this.rate * .00029 : 0)) * Math.sqrt(this.delayScale) + flameJitter);
         const returnDrive = Math.max(-3, Math.min(3, bank.returnPressure * 3));
         const returnSquared = returnDrive * returnDrive;
         const backPressure = 1 - .18 * returnDrive * (27 + returnSquared) / (27 + 9 * returnSquared);
-        const port=(pulse+compression+pumping+.24*this.blow*config.weights[event])*backPressure;
+        let shiftRetard = 0;
+        if (config.f90HotV && this.shiftCutEnvelope > .10 && load > .20 && this.ignition > .35) {
+          const barkScale = (config.shiftBark ?? 0) * Math.min(1.35, targets.burbleGain ?? 1) * this.shiftCutEnvelope * Math.min(1, load * 1.25);
+          if (barkScale > .02) {
+            if (cut) {
+              shiftRetard = barkScale * (.44 + .32 * this.random()) * config.weights[event] * jitter;
+              this.scheduleExhaustBurst(this.beatClock + Math.ceil(transit + this.rate * .0010),
+                shiftRetard * .96, 0, .016 + .010 * this.random(), collectorSide, .66, 1, .64, false, true);
+            } else {
+              shiftRetard = barkScale * .18 * config.weights[event] * jitter;
+            }
+          }
+        }
+        const port=(pulse+compression+pumping+.24*this.blow*config.weights[event]+shiftRetard)*backPressure;
         // Late combustion uses the firing cylinder's runner and existing pipe response.
         const shiftBurn = this.shiftBurn;
         if (shiftBurn && this.beatClock >= shiftBurn.at) {
@@ -2591,15 +2612,23 @@ class MotorSynth {
         if (liftBurn && this.beatClock >= liftBurn.at) {
           if (this.throttle > .32 && this.overrun < .1 && load > .4) this.liftBurn = null;
           else {
-            const energy = liftBurn.energy * jitter * (.76 + .27 * this.random());
-            const wet=Boolean(config.wetBurble);
-            const tone = wet ? 3 : energy > .82 ? 2 : 0;
-            if (config.stockS55 && wet) this.s55Release(bank, transit, rpm, energy, false);
-            else this.scheduleExhaustBurst(this.beatClock + Math.ceil(transit), energy,
-              tone, wet ? .019 + Math.min(.028,energy*.023) : .042 + Math.min(.085,energy * .052), collectorSide, 0, 0, .5, false, true);
-            liftBurn.energy *= .59 + .24 * this.random();
-            liftBurn.at = this.beatClock + this.rate * .001 *
-              Math.max(15,liftBurn.gap + liftBurn.spread * (2 * this.random() - 1));
+            const wet = Boolean(config.wetBurble);
+            if (config.stockS55 && wet) {
+              const energy = liftBurn.energy * jitter * (.72 + .42 * this.random());
+              this.s55Release(bank, transit, rpm, energy, false);
+              liftBurn.energy *= .66 + .24 * this.random();
+              liftBurn.at = this.beatClock + this.rate * .001 *
+                Math.max(18, liftBurn.gap + liftBurn.spread * (2 * this.random() - 1));
+            } else {
+              const energy = liftBurn.energy * jitter * (.74 + .45 * this.random());
+              const tone = wet ? 3 : 0;
+              if (wet) this.deposit(bank.events, transit - offset + this.rate * .0028, energy * .48);
+              else this.scheduleExhaustBurst(this.beatClock + Math.ceil(transit), energy,
+                tone, .042 + Math.min(.085, energy * .052), collectorSide, liftBurn.crack ?? 0, 0, liftBurn.brightness ?? .5, false, true);
+              liftBurn.energy *= .66 + .24 * this.random();
+              liftBurn.at = this.beatClock + this.rate * .001 *
+                Math.max(18, liftBurn.gap + liftBurn.spread * (2 * this.random() - 1));
+            }
             if (--liftBurn.left <= 0 || liftBurn.energy < .14) this.liftBurn = null;
           }
         }
@@ -2711,14 +2740,30 @@ class MotorSynth {
           this.beats[j]=this.beats[this.beats.length-1];this.beats.pop();continue;
         }
         if (config.f90HotV && beat.portBurn) {
-          // Late burns enter the firing runner BEFORE the turbine. A broad
-          // pressure release replaces the separate, unattenuated outlet crack.
           const t = age / beat.width;
-          const pulse = t * Math.exp(1 - t) - .28 * t * Math.exp(-.54 * t);
-          const fade = Math.min(1, (beat.length - age) / (.002 * this.rate));
-          const envelope = (.16 + .34 * beat.crack) * pulse +
-            beat.tail * (.17 + .21 * beat.brightness) * this.exhaustTurbulence;
-          banks[beat.side].events[this.position] += beat.strength * fade * envelope / beat.width;
+          const pulse = 1.32 * t * Math.exp(1 - t) - .58 * t * Math.exp(-.58 * t);
+          const fadeRaw = Math.min(1, (beat.length - age) / Math.max(beat.length * .40, .016 * this.rate));
+          const fade = fadeRaw * fadeRaw;
+          const impactAge = age / (this.rate * (.00050 - .00024 * beat.brightness));
+          const snap = beat.crack * impactAge * Math.exp(1 - impactAge) * (1.1 + .85 * beat.brightness * this.flowNoise);
+          const turb = beat.tail * (.32 + .38 * beat.brightness) * (this.exhaustTurbulence * .58 + this.flowNoise * .42);
+          const excite = beat.strength * fade * ((.44 + .48 * beat.crack) * pulse + turb);
+          const res = beat.resA * beat.resY1 + beat.resB * beat.resY2 + beat.resG * excite;
+          beat.resY2 = beat.resY1; beat.resY1 = res;
+          const shaped = fade * (.46 * excite + .54 * res * 1.45);
+          banks[beat.side].events[this.position] += shaped * (1.45 / Math.max(8, beat.width));
+          beat.low += (shaped - beat.low) * (beat.tone === 2 ? .008 : .024);
+          const pipeOut = fade * (beat.tone === 2 ? (.75 * shaped + .25 * beat.low) : (shaped - beat.low * .60)) * (.78 + .46 * beat.crack);
+          if (beat.side) popRight += pipeOut;
+          else popLeft += pipeOut;
+          if (beat.openFront) {
+            const early = .80 * Math.exp(-.28 * t) + .18 * beat.tail;
+            const rawRad = beat.strength * fade * (.48 * res + snap * 1.15 + beat.crack * early * (.72 * this.flowNoise + .42 * beat.brightness * hiss));
+            const radCut = .18 + .42 * beat.brightness;
+            beat.radiationLow += (rawRad - beat.radiationLow) * radCut;
+            const rad = fade * (.48 * rawRad + .52 * beat.radiationLow);
+            this.deposit(banks[beat.side].burstRadiation, taps[beat.side] * this.delayScale, rad * 1.35);
+          }
           beat.tail *= beat.decay;
           continue;
         }
@@ -2831,7 +2876,10 @@ class MotorSynth {
         bank.bypass = this.gate * (jet * .08 + flow * .34);
         const gas=(config.exhaustFlow??0)*rpmNormal*rpmNormal*(load+.7*this.blow)+
           (turbo?(config.exhaustWhoosh??0)*boostBar*load:0);
-        bank.delay[position]=wave+jet*gas*.075+(side?popRight:popLeft);
+        const jetCalm = 1 - .72 * this.overrun;
+        const pulseJet = jetCalm * (jet * (gas * .085 + Math.abs(flow) * (.15 + .29 * charge)) +
+          (this.flowNoise - this.air) * Math.abs(flow) * (.06 + .16 * charge * Math.min(1, pistonSpeed * 1.4)));
+        bank.delay[position]=wave+pulseJet+(side?popRight:popLeft);
       }
       const difference = banks[1].delay[position] - banks[0].delay[position];
       this.crossLow += (difference - this.crossLow) * this.crossAlpha;
@@ -2890,17 +2938,17 @@ class MotorSynth {
         const ring = this.excite(bank.collector, reflected);
         const shell = this.excite(bank.shell, reflected);
         if (config.f90HotV) {
-          // Distinct rear volume and collector modes. At idle the rear
-          // silencer carries most of the low order. The shorter route and
-          // pressure-front texture become audible as mass flow builds.
+          // Calibrated to real stock F90 M5 S63B44T4 spectral balance:
+          // Idle: deep 48 Hz rear silencer rumble (~80% below 80 Hz);
+          // Load/WOT: 180-400 Hz muscular V8 chest roar (~55-60%), 400-900 Hz throat (~24%), 900-2000 Hz dry air rip (~4-5%).
           const low = this.excite(bank.rearCavity, reflected);
-          const drive = Math.min(1, .72 * charge + .5 * pistonSpeed);
+          const drive = Math.min(1, .76 * charge + .48 * pistonSpeed);
           const speed = Math.min(1, pistonSpeed);
-          const body = chest * (2.45 - 1.3 * drive + 3.25 * speed ** 4) + low * (5.5 - 3.4 * drive);
-          const branch = 1 + (side ? -1 : 1) * (.42 - .30 * drive);
-          const bite = ring * (.95 + 1.1 * drive) + edge * (.65 + .85 * drive) +
-            shell * config.edge * (5.2 + 9.5 * speed);
-          bank.fundamental = (transmitted * (.91 + .85 * drive) + body * (config.bodyMix ?? 1)) * balance * branch;
+          const body = chest * (2.8 + 2.4 * drive + 1.6 * speed ** 2) + low * (6.2 * Math.max(.06, 1 - .88 * drive));
+          const branch = 1 + (side ? -1 : 1) * (.30 - .18 * drive);
+          const bite = ring * (1.25 + 1.45 * drive) + edge * (1.05 + 1.55 * drive) +
+            shell * config.edge * (2.6 + 4.8 * drive + 3.2 * speed);
+          bank.fundamental = (transmitted * (1.22 + .92 * drive) + body * (config.bodyMix ?? 1)) * balance * branch;
           bank.formant = bite * (config.raspMix ?? 1) * balance * branch;
           continue;
         }
@@ -2908,14 +2956,16 @@ class MotorSynth {
         const chamberResponse = chest * (6.6 + 1.4 * load - 3.5 * sharpness) * (config.bodyMix ?? 1);
         bank.fundamental = (pressureFront + chamberResponse) * balance;
         const twinResonance = turbo && config.twinTurbineModel && !config.v6Character ? .55 : 1;
-        // Thin-wall titanium exhaust wall non-linear harmonic saturation: generates ripping 2nd/3rd/5th metallic harmonics
-        // under load (essential for R35 GT-R & titanium supercar exhausts) without adding white-noise static.
+        // Thin-wall titanium exhaust shell acoustic radiation: smooth asymmetric pressure steepening
+        // + turbulent wall shear excitation (organic motorsport ring without harsh static fuzz).
         const ti = config.titaniumWall ?? 0;
         let tiWall = 0;
         if (ti > 0) {
-          const tiGate = (.22 + .78 * Math.min(1.2, charge)) * (1 - .74 * this.overrun);
-          const drive = (transmitted * .72 + ring * 1.18) * (1.25 + 1.55 * ti) + .14 * charge;
-          tiWall = (Math.tanh(drive) - Math.tanh(.14 * charge) - drive * .42) * ti * tiGate * (.85 + .65 * sharpness);
+          const tiGate = (.20 + .80 * Math.min(1.2, charge)) * (1 - .74 * this.overrun);
+          const tiDrive = (transmitted * .62 + ring * .82) * (1 + .72 * ti);
+          const asym = Math.tanh(tiDrive + .11 * charge) - Math.tanh(.11 * charge) - tiDrive * .68;
+          const wallAir = (ring * .42 + edge * .58) * (.32 + .68 * Math.abs(this.exhaustTurbulence));
+          tiWall = (asym * .52 + wallAir * .48) * ti * tiGate * (.72 + .48 * sharpness);
         }
         bank.formant = (ring * (1.65 + .30 * sharpness) * twinResonance + edge * (1.22 - .54 * sharpness) +
           shell * config.edge * (2.45 + 2.0 * sharpness + 1.5 * tip) * twinResonance + tiWall * 1.45) * (config.raspMix ?? 1) * balance;
@@ -2966,7 +3016,7 @@ class MotorSynth {
         const baseBw=type===1?7300:type===0?(this.airboxType===2?3600:this.airboxType===1?2100:1150):(this.airboxType===2?4400:this.airboxType===1?3200:2400);
         const bandwidth=baseBw*(.32+.68*pressure)*(.65+.35*strength);
         // External BOV vents directly to atmosphere; internal DV inside a sealed factory airbox is deeply muffled without harsh static hiss.
-        const boxExposure=type===1?(this.airboxType===2?1.08:1):type===0?(this.airboxType===2?2.10:this.airboxType===1?.95:.32):(this.airboxType===2?1.65:this.airboxType===1?1.10:.68);
+        const boxExposure=type===1?(this.airboxType===2?1.18:1.05):type===0?(this.airboxType===2?2.25:this.airboxType===1?1.15:.48):(this.airboxType===2?1.95:this.airboxType===1?1.35:.95);
         const shearHiss=type===1?.11:type===0?(this.airboxType===2?.055:0):(this.airboxType===2?.05:0);
         this.valveFast+=(noise-this.valveFast)*(1-Math.exp(-2*Math.PI*bandwidth/this.rate));
         this.valveSlow+=(noise-this.valveSlow)*(1-Math.exp(-2*Math.PI*bandwidth*.18/this.rate));
@@ -2978,7 +3028,49 @@ class MotorSynth {
       // heard briefly as RPM drops back into low RPM / idle after a rev (pure filtered airflow, zero sine oscillators).
       let downpipeWhistle=0;
       const dpLevel=turbo?(config.downpipeWhistle??0):0;
-      if (dpLevel>0) {
+      if (dpLevel>0 && config.jetWhistle) {
+        const jLvl = config.jetWhistle;
+        const exhaustDrive=Math.min(1,.86*Math.pow(rpmNormal,1.10)*(.68+.42*charge)+.40*(boostBar/Math.max(.6,config.boostPressure??1.4)));
+        const coastTarget=targets.on ? Math.max(.02, exhaustDrive) : 0;
+        const jFall = 1 - Math.exp(-1 / (this.rate * 1.85));
+        const jRise = 1 - Math.exp(-1 / (this.rate * 0.14));
+        this.turbineCoast+=(coastTarget-this.turbineCoast)*(coastTarget>this.turbineCoast?jRise:jFall);
+        const coast=Math.max(0,Math.min(1,this.turbineCoast));
+        const liftBoost = Math.max(0, 1 - load * 2.2);
+        const onSpool = .20 + .80 * liftBoost;
+        const openGate = (config.valveType ? .45 + .55 * this.exhaustValve : 1) * (1 - .65 * opf);
+        const targetEnv = (0.03 + 0.97 * Math.pow(coast, 0.85)) * onSpool * openGate * jLvl * (targets.on ? 1 : 0);
+        this.whistleEnv+=(targetEnv-this.whistleEnv)*(targetEnv>this.whistleEnv?this.whistleEnvRise:this.whistleEnvFall);
+        if (this.whistleEnv>.002) {
+          const baseHz = config.spoolBase ?? 1080;
+          const slopeHz = config.spoolSlope ?? 1680;
+          const turbPitch = 1 + .024 * this.air;
+          const wHz = Math.min(this.rate * .30, (baseHz + slopeHz * Math.pow(coast, 1.05)) * turbPitch);
+          const pole = this.decay(Math.max(68, wHz * .108));
+          const w = 2 * Math.PI * wHz / this.rate;
+          const cs = Math.cos(w) * pole, sn = Math.sin(w) * pole;
+          const airSrc = hiss * .52 + this.flowNoise * .48;
+          const airExcite = Math.sqrt(1 - pole * pole) * airSrc * 2.05;
+          const nx = cs * this.whistleX - sn * this.whistleY + airExcite;
+          this.whistleY = sn * this.whistleX + cs * this.whistleY;
+          this.whistleX = nx;
+          const hPole = this.decay(Math.max(125, wHz * .20));
+          const hw = 2 * Math.PI * (wHz * 1.14) / this.rate;
+          const hcs = Math.cos(hw) * hPole, hsn = Math.sin(hw) * hPole;
+          const hExcite = Math.sqrt(1 - hPole * hPole) * airSrc * 1.35;
+          const hnx = hcs * this.whistleHaloX - hsn * this.whistleHaloY + hExcite;
+          this.whistleHaloY = hsn * this.whistleHaloX + hcs * this.whistleHaloY;
+          this.whistleHaloX = hnx;
+          const pulseAM = .80 + .20 * Math.tanh(this.intakePulse * 2.2);
+          const shearAir = (this.flowNoise - this.air) * .26;
+          downpipeWhistle = ((this.whistleX * .56 + this.whistleHaloX * .32) + shearAir) * pulseAM * this.whistleEnv * .082;
+        } else {
+          this.whistleX*=.92;
+          this.whistleY*=.92;
+          this.whistleHaloX*=.92;
+          this.whistleHaloY*=.92;
+        }
+      } else if (dpLevel>0) {
         const exhaustDrive=Math.min(1,.82*Math.pow(rpmNormal,1.15)*(.72+.38*charge)+.35*(boostBar/Math.max(.6,config.boostPressure??1.2)));
         const coastTarget=targets.on ? exhaustDrive : 0;
         this.turbineCoast+=(coastTarget-this.turbineCoast)*(coastTarget>this.turbineCoast?this.coastRise:this.coastFall);
@@ -3164,7 +3256,8 @@ class MotorSynth {
             (.025 + .14 * load) * (config.exhaustFlow ?? .32) * bypassShare;
           const direct = bank.openBody + (attack * (1.42 + .22 * charge) + rush) * (1 - soften);
           bank.openOutlet += (direct - bank.openOutlet) * this.openOutletAlpha;
-          exhaust = bank.canLining * .78 * (.75 + .25 * (config.valveClosed ?? .57)) +
+          const closedScale = .72 * Math.max(.25, Math.min(1.2, config.valveClosed ?? .55));
+          exhaust = bank.canLining * closedScale +
             bank.openOutlet * (config.valveOpen ?? 1);
         } else if (config.highRpmSoftening) {
           const t = Math.max(0, Math.min(1, (rpm / config.redline - .48) / .52));
@@ -3841,6 +3934,7 @@ const engineFields = {
   "burble.shiftDelay": [0,180,1],
   "burble.threshold": [0, 1, .01],
   "burble.force": [0, 2, .01],
+  "burble.gurgle": [0, 2, .01],
   "burble.count": [0, 12, 1],
   "burble.enabled": [0, 1, 1],
   "burble.lift": [0, 1, 1],
@@ -3908,7 +4002,7 @@ const starterDefaults = {
   shutdownEnabled: 1, shutdownTime: .48, shutdownCompression: .75, shutdownThud: .65
 };
 const patternKeys = ["liftPattern","shiftPattern"];
-const burbleDefaults = {liftPattern:[],shiftPattern:[],shiftForce:1,shiftCrack:.40,shiftTone:.50,shiftTrain:0,shiftSequence:0,shiftGap:16,shiftSpread:6,shiftTail:30,shiftDelay:0,threshold: .39, force: 1, count: 3, enabled: 1, lift: 1, shift: 1,
+const burbleDefaults = {liftPattern:[],shiftPattern:[],shiftForce:1,shiftCrack:.40,shiftTone:.50,shiftTrain:0,shiftSequence:0,shiftGap:16,shiftSpread:6,shiftTail:30,shiftDelay:0,threshold: .39, force: 1, gurgle: .5, count: 3, enabled: 1, lift: 1, shift: 1,
   limiter: 0, delay: 58, gap: 105, spread: 50, chance: 1, style: 0};
 
 function completeBurble(settings) {
@@ -4071,13 +4165,15 @@ const stockEngines = [
     },
     starter: {crankTime: .51, crankRpm: 265, pitch: 485, click: .63, flare: 780, settle: 1.10},
     // Short stock overrun clusters, following the current firing bank.
-    burble:{style:3,threshold:.53,shiftThreshold:.62,force:1.17,count:3,
-      delay:54,gap:46,spread:15,chance:1,shiftChance:1},
-    audio: {crossPipe: 1, headers: [355,325,280,360,310,285], valveType: 1, valveRpm: .57, valveLoad: .70, valveClosed: .54, valveOpen: 1.04,
+    burble:{style:3,threshold:.53,shiftThreshold:.62,force:1.05,count:3,
+      delay:48,gap:62,spread:20,chance:1,shiftChance:1},
+    audio: {crossPipe: 2, headers: [332,314,294,336,318,296], valveType: 1, valveRpm: .57, valveLoad: .70, valveClosed: .58, valveOpen: 1.18,
       banks: [0,1,0,1,0,1], order: [1,5,3,6,2,4], weights: [1,.95,.99,.96,1,.94],
-      body: 119, rasp: 505, decay: 65, pipes: [.0042,.0048], edge: .22,
-      bodyMix:1.12,raspMix:.86,mufflerHz:5350,turbineLoss:.53,twinTurbineModel:1,downpipeWhistle:.22,overrunLevel:.32, turbo: .94,
-      intake: .81, blowoff: .36, gearWhine: .13, eqBass: 1.1, eqTreble: -.4}
+      body: 124, rasp: 330, decay: 62, pipes: [.0046,.0049], edge: .15,
+      bodyMix:1.62,raspMix:.52,exhaustLevel:1.62,mufflerHz:3400,openOutletHz:3100,closedMufflerHz:1050,wetBurble:1,
+      pipeDamping:.32,pipeReflection:.46,pipeReturn:.28,cycleVariation:.24,idleJitter:.14,
+      turbineLoss:.50,twinTurbineModel:1,downpipeWhistle:.16,overrunLevel:.32, turbo: .94,
+      intake: .90, intakeHz: 640, intakeBass: .28, blowoff: .42, gearWhine: .13, eqBass: 3.4, eqMid: -.8, eqTreble: -1.0, eqLowSplit: 185}
   }),
   // F90 M5, stock S63 600 PS. Torque and acoustic response are simulated estimates.
   stockEngine({
@@ -4094,17 +4190,17 @@ const stockEngines = [
       driveLayout:2,driveLayoutOptions:[1],frontDrive:.38,engineInertia:.28,
       launchRpm:2800,clutchTorque:1050,shiftCut:.18,thermostatTemp:98,oilStat:108,egtFull:950},
     audio:{order:[1,5,4,8,6,3,7,2],banks:[0,1,0,1,1,0,1,0],
-      headers:[308,325,296,316,302,328,310,320],weights:[1,.98,.96,1,.99,.97,1,.98],
-      crossPipe:1,pipes:[.00475,.00495],pipeDiameter:78,body:108,bodyMix:1.12,rasp:560,raspMix:1.04,
-      edge:.28,pulseLength:1.0,decay:74,turbineLoss:.42,twinTurbineModel:1,twinScroll:1,downpipeWhistle:.06,titaniumWall:0,turbo:.86,
-      mechanical:.19,cycleVariation:.14,idleJitter:.04,pipeDamping:.26,pipeReflection:.50,pipeReturn:.32,
-      mufflerHz:5200,closedMufflerHz:1080,highRpmSoftening:.32,independentOutlets:1,openOutletHz:4600,cabinFilter:1550,cabinExhaustGain:.78,
-      intakeHz:820,intakeBass:.14,spoolBase:540,spoolSlope:900,spoolGrain:.08,
-      inductionRush:.32,eqBass:1.5,eqMid:.8,eqTreble:-.4,highPass:32,
-      valveType:2,valveDefault:1,valveClosed:.46,valveOpen:1.30,intake:.68},
-    burble:{style:3,threshold:.34,shiftThreshold:.50,force:1.42,count:3,delay:44,gap:78,spread:24,
-      chance:.96,shiftChance:.98,shiftForce:1.25,shiftCrack:.42,shiftTone:.52,
-      shiftTrain:74,shiftTail:26,shiftGap:18,shiftSpread:7,shiftSequence:1}
+      headers:[308,325,296,316,302,328,310,320],weights:[1.04,.96,.98,1.03,.97,1.01,.96,1.04],
+      crossPipe:2,pipes:[.0047,.00495],pipeDiameter:78,body:104,bodyMix:1.36,rasp:345,raspMix:1.18,
+      edge:.38,pulseLength:.98,decay:76,turbineLoss:.38,twinTurbineModel:1,twinScroll:1,downpipeWhistle:.10,titaniumWall:0,turbo:.86,
+      mechanical:.18,cycleVariation:.16,idleJitter:.05,pipeDamping:.24,pipeReflection:.52,pipeReturn:.34,
+      mufflerHz:6200,closedMufflerHz:1050,highRpmSoftening:.18,independentOutlets:1,openOutletHz:5800,cabinFilter:1520,cabinExhaustGain:.80,
+      intakeHz:820,intakeBass:.14,spoolBase:540,spoolSlope:900,spoolGrain:.18,blowoff:.92,
+      inductionRush:.32,eqBass:.9,eqMid:2.2,eqTreble:1.4,highPass:36,
+      valveType:2,valveDefault:1,valveClosed:.56,valveOpen:1.24,intake:.66,exhaustLevel:1.06},
+    burble:{style:3,lift:0,shift:1,threshold:.99,shiftThreshold:.50,force:0,count:0,delay:44,gap:78,spread:24,
+      chance:0,shiftChance:.98,shiftForce:1.35,shiftCrack:.68,shiftTone:.64,
+      shiftTrain:85,shiftTail:22,shiftGap:14,shiftSpread:4,shiftSequence:1}
   }),
   stockEngine({
     id:"f10-m5-s63tu",name:"F10 M5 · S63TU V8 M DCT",layout:"v",aspiration:"turbo",artwork:null,
@@ -4118,22 +4214,24 @@ const stockEngines = [
       dragArea:.83,grip:10.8,rolling:.14,braking:12.2,frontWeight:.53,cgHeight:.52,
       driveLayout:1,frontDrive:0,engineInertia:.37,
       launchRpm:3000,clutchTorque:1050,shiftCut:.18,thermostatTemp:98,oilStat:108,egtFull:950},
+    starter:{crankTime:.54,crankRpm:255,pitch:440,click:.56,flare:920,settle:1.45,coldExtra:.55,coldIdle:480,coldHold:12},
     audio:{order:[1,5,4,8,6,3,7,2],banks:[0,1,0,1,1,0,1,0],
-      headers:[310,326,298,318,305,329,312,322],weights:[1,.98,.96,1,.99,.97,1,.98],
-      crossPipe:1,pipes:[.0048,.00495],pipeDiameter:76,body:90,bodyMix:1.30,rasp:350,raspMix:.58,
-      edge:.20,pulseLength:.99,decay:82,turbineLoss:.45,twinTurbineModel:1,downpipeWhistle:.34,turbo:.86,
-      mechanical:.16,cycleVariation:.075,idleJitter:.035,pipeDamping:.34,
-      mufflerHz:4000,closedMufflerHz:1050,highRpmSoftening:.60,independentOutlets:1,openOutletHz:3200,cabinFilter:1550,cabinExhaustGain:.78,
-      intakeHz:820,intakeBass:.12,spoolBase:540,spoolSlope:900,spoolGrain:.08,
-      inductionRush:.31,eqBass:1.2,eqTreble:-1.8,
-      valveType:2,valveDefault:1,valveClosed:.48,valveOpen:1.28,intake:.68},
-    burble:{style:3,threshold:.55,shiftThreshold:.68,force:.65,count:2,delay:75,gap:76,
-      chance:.48,shiftChance:.86,shiftForce:.78,shiftCrack:.32,shiftTone:.72,
-      shiftTrain:64,shiftTail:22,shiftGap:17,shiftSpread:7,shiftSequence:1}
+      headers:[308,325,296,316,302,328,310,320],weights:[1.04,.96,.98,1.03,.97,1.01,.96,1.04],
+      crossPipe:2,pipes:[.0051,.00535],pipeDiameter:78,body:96,bodyMix:1.68,rasp:330,raspMix:.84,
+      edge:.31,pulseLength:1.01,decay:80,turbineLoss:.40,twinTurbineModel:1,twinScroll:1,downpipeWhistle:.12,titaniumWall:0,turbo:.84,
+      mechanical:.16,cycleVariation:.18,idleJitter:.08,pipeDamping:.26,pipeReflection:.52,pipeReturn:.34,
+      mufflerHz:5200,closedMufflerHz:980,highRpmSoftening:.26,independentOutlets:1,openOutletHz:4800,cabinFilter:1520,cabinExhaustGain:.80,
+      intakeHz:800,intakeBass:.16,spoolBase:520,spoolSlope:860,spoolGrain:.14,blowoff:.78,
+      inductionRush:.28,eqBass:3.4,eqMid:-1.4,eqTreble:1.6,eqLowSplit:175,eqHighSplit:940,highPass:34,
+      valveType:2,valveDefault:1,valveClosed:.56,valveOpen:1.18,intake:.66,exhaustLevel:1.02,overrunLevel:.32},
+    burble:{style:3,threshold:.78,shiftThreshold:.62,force:.25,count:1,delay:70,gap:82,
+      chance:.25,shiftChance:.92,shiftForce:.95,shiftCrack:.36,shiftTone:.68,
+      shiftTrain:68,shiftTail:22,shiftGap:16,shiftSpread:6,shiftSequence:1}
   }),
   ...(f80Preset ? [withProfileDefaults({...f80Preset,
     // Stock S55 cabin retains intake and structure with a restrained rear path.
     audio:{...f80Preset.audio,wetBurble:1,cabinFilter:860,cabinExhaustGain:.38,
+      valveClosed:.58,valveOpen:1.22,exhaustLevel:1.82,
       shiftSound:.23,edge:.23,raspMix:.90,exhaustWhoosh:.23,
       cabinIntakeGain:1.35,cabinMechanicalGain:1.24},
     burble:{...f80Preset.burble,style:3,force:.55,count:2,threshold:.43,
@@ -4153,13 +4251,19 @@ const stockEngines = [
       driveTunes:{comfort:{name:"P500",shiftBias:0,downBias:0,traction:1,throttleExponent:1},sport:{name:"P500 Sport",shiftBias:.02,downBias:.07,traction:1,throttleExponent:.78,shiftSpeed:1.28},
         sportPlus:{name:"P400",shiftBias:0,downBias:0,traction:1,throttleExponent:1.1,pedalLimit:.79}},driveProfiles:["comfort","sport","sportPlus"]},
     starter:{crankRpm:212,pitch:405,crankTime:.62,flare:840,coldIdle:420,settle:1.25},
-    burble:{force:.2,count:2,chance:.32,threshold:.61,shift:0},
-    audio:{midStageMs:5,midStageMix:.06,rearStageMs:8,rearStageMix:.07,order:[1,6,5,10,2,7,3,8,4,9],banks:[0,1,0,1,0,1,0,1,0,1],
+    burble:{enabled:0,force:0,count:0,chance:0,lift:0,shift:0,threshold:.85},
+    audio:{midStageMs:4,midStageMix:.05,rearStageMs:7,rearStageMix:.06,order:[1,6,5,10,2,7,3,8,4,9],banks:[0,1,0,1,0,1,0,1,0,1],
       angles:[0,90,144,234,288,378,432,522,576,666],
-      headers:[480,490,460,471,455,468,431,445,448,458],weights:[1,.98,.97,1,.99,.96,.98,1,.97,.99],
-      itb:1,intakeHz:840,intake:1.04,body:157,rasp:970,decay:95,pipes:[.0052,.00532],
-      crossPipe:1,pipeDiameter:65,edge:.32,bodyMix:.82,raspMix:1.12,pulseLength:.86,
-      mechanical:.22,cycleVariation:.085,idleJitter:.065,stereo:.51,blowoff:0}
+      headers:[475,484,458,468,452,464,432,444,446,456],weights:[1,.98,.97,1,.99,.96,.98,1,.97,.99],
+      itb:1,intakeHz:960,intake:1.16,runnerLength:235,filterHz:11200,
+      body:104,bodyMix:1.02,rasp:1240,raspMix:1.44,decay:112,pipes:[.00368,.00380],
+      crossPipe:1,pipeDiameter:65,edge:.34,pulseLength:.54,titaniumWall:.22,
+      pipeDamping:.20,pipeReflection:.40,pipeReturn:.30,
+      mufflerHz:10400,openOutletHz:9800,closedMufflerHz:1350,
+      valveType:2,valveDefault:1,valveClosed:.54,valveOpen:1.16,
+      eqBass:2.0,eqMid:-2.8,eqTreble:3.2,eqLowSplit:165,eqHighSplit:1100,highPass:36,
+      exhaustLevel:1.36,overrunLevel:.10,
+      mechanical:.22,cycleVariation:.085,idleJitter:.065,stereo:.48,blowoff:0}
   }),
   // F80 M DCT. Keep legacy id for mileage. Estimated tune, torque before boost, aftermarket valved exhaust.
   ...(f80Preset ? [withProfileDefaults({
@@ -4170,13 +4274,16 @@ const stockEngines = [
       driveTunes:Object.fromEntries(Object.entries(f80Preset.vehicle.driveTunes).map(([key,t])=>
         [key,{...t,burbleGain:key==="comfort"?.76:t.burbleGain,
           popCount:key==="comfort"?1:key==="sport"?2:3}]))},
-    burble:{...f80Preset.burble,style:3,force:1.13,count:3,shiftChance:1,chance:1,threshold:.38,
-      delay:43,gap:110,spread:40,shiftPattern:[],liftPattern:[]},
-    audio:{...f80Preset.audio,valveType:2,valveDefault:1,pipeDiameter:76,pipes:[.0047,.0047],
-      valveClosed:.44,valveOpen:1.34,raspMix:.92,bodyMix:1.13,edge:.29,
-      rasp:720,pulseLength:.91,turbineLoss:.41,pipeDamping:.22,eqTreble:.45,downpipeWhistle:.54,
-      spoolBase:730,spoolSlope:1350,spoolGrain:.26,turbo:1.47,inductionRush:.68,
-      loadDynamics:1.26,cabinFilter:1180,cabinExhaustGain:.62,overrunLevel:.44,intake:.96,blowoff:.55}
+    burble:{...f80Preset.burble,style:3,force:1.22,count:5,shiftChance:1,chance:1,threshold:.36,
+      delay:34,gap:56,spread:20,brightness:.62,crack:.44,shiftPattern:[],liftPattern:[]},
+    audio:{...f80Preset.audio,valveType:2,valveDefault:1,crossPipe:0,pipeDiameter:70,pipes:[.0036,.00485],
+      headers:[355,312,268,378,330,282],weights:[1.02,.91,.99,.92,1.01,.93],
+      valveClosed:.56,valveOpen:1.18,body:124,bodyMix:1.38,rasp:270,raspMix:1.12,edge:.28,
+      decay:66,pulseLength:.95,turbineLoss:.40,pipeDamping:.23,pipeReflection:.56,pipeReturn:.36,
+      titaniumWall:.28,mufflerHz:5600,openOutletHz:5200,closedMufflerHz:1050,
+      cycleVariation:.22,idleJitter:.14,downpipeWhistle:.22,turbo:.92,
+      eqBass:2.0,eqMid:-1.6,eqTreble:2.8,eqLowSplit:180,eqHighSplit:950,highPass:34,
+      exhaustLevel:1.14,overrunLevel:.44,cabinFilter:1180,cabinExhaustGain:.68,intake:.90,blowoff:.40}
   })] : []),
   stockEngine({
     ...b58Model,id:"g20-m340i-valvetronic",name:"G20 M340i xDrive · B58 Valvetronic",
@@ -4194,14 +4301,14 @@ const stockEngines = [
       delay:57,gap:82,spread:32,chance:1,shiftChance:1},
     audio:{order:[1,5,3,6,2,4],banks:[0,1,0,1,0,1],weights:[1,.98,.97,1,.99,.96],
       headers:[285,243,211,276,237,218],crossPipe:3,pipes:[.00485,.00496],pipeDiameter:80,
-      valveType:2,valveDefault:0,valveClosed:.64,valveOpen:1.10,body:102,bodyMix:1.31,
+      valveType:2,valveDefault:0,valveClosed:.56,valveOpen:1.08,exhaustLevel:.88,body:102,bodyMix:1.31,
       rasp:530,raspMix:.75,edge:.235,decay:102,shiftSound:.08,gearWhine:.06,turbineLoss:.46,pipeDamping:.24,
       mufflerHz:6500,closedMufflerHz:1670,twinScroll:1,downpipeWhistle:.62,turbo:1.09,spoolBase:655,spoolSlope:1330,inductionRush:.59,
       blowoff:.42,intake:.86,cabinFilter:910,cabinExhaustGain:.51,eqBass:1.75,eqMid:.45,eqTreble:-1.85}
   }),
   stockEngine({
-    id:"9912-gt2rs",name:"991.2 GT2 RS · 3.8 Turbo",layout:"flat",aspiration:"turbo",boostPressure:1.4,boostRpm:3000,boostRise:.20,artwork:null,
-    idle:850,redline:7200,bore:102,stroke:77.5,compression:9.5,response:7.5,
+    id:"9912-gt2rs",name:"991.2 GT2 RS · GMG / Capristo",layout:"flat",aspiration:"turbo",boostPressure:1.4,boostRpm:3000,boostRise:.20,artwork:null,
+    idle:850,redline:7200,bore:102,stroke:77.5,compression:9.5,response:7.8,
     gears:[3.75,2.381,1.7,1.344,1.114,.957,.844],final:4.188,
     torque:[[850,160],[1800,340],[2500,600],[3000,750],[4500,750],[6000,615],[6800,530],[7200,470]]
       .map(([rpm,t])=>[rpm,Number((t/(1+.72*boostAt({idle:850,boostRpm:3000,boostPressure:1.4,aspiration:"turbo"},rpm))).toFixed(3))]),
@@ -4210,37 +4317,70 @@ const stockEngines = [
       driveLayout:1,frontDrive:0,grip:12.2,rearGrip:1.04,downforceArea:.68,
       launchRpm:4000,engineInertia:.23,thermostatTemp:88,oilStat:101,egtFull:910,clutchTime:.059,shiftCut:.092,downshiftCut:.128,
       shiftTorqueCut:.70,autoUp:.959,driveProfiles:Object.keys(gt3Tunes),driveTunes:gt3Tunes},
-    starter:{crankRpm:262,pitch:507,flare:940,settle:.89},
-    burble:{style:3,shiftThreshold:.68,threshold:.61,force:.87,shiftForce:.57,count:2,
-      delay:57,gap:93,spread:29,chance:.68,shiftChance:1},
-    audio:{order:[1,6,2,4,3,5],banks:[0,1,0,1,0,1],weights:[1,.97,1,.98,1,.98],
-      headers:[470,460,515,503,487,476],pipes:[.00377,.00393],crossPipe:1,pipeDiameter:70,
-      pulseLength:.55,body:108,bodyMix:1.12,rasp:590,raspMix:.77,edge:.20,decay:83,turbo:.98,turbineLoss:.54,twinTurbineModel:1,downpipeWhistle:.46,spoolBase:820,spoolSlope:1400,spoolGrain:.12,
-      valveType:2,valveDefault:1,valveClosed:.52,valveOpen:1.18,closedMufflerHz:1300,
-      intakeHz:935,itb:0,intake:.99,runnerLength:247,filterHz:10700,pipeReflection:.31,
-      mechanical:.24,gearWhine:.12,shiftSound:.19,cabinFilter:1870,cabinExhaustGain:.83,
-      cabinIntakeGain:1.15,eqBass:-1.5,eqTreble:1.1,launchCut:.59,cutGain:.21}
+    starter:{crankTime:.52,crankRpm:268,pitch:505,flare:1060,settle:1.15,coldExtra:.48,coldIdle:440,coldHold:10},
+    burble:{style:3,shiftThreshold:.66,threshold:.68,force:.42,shiftForce:.62,count:2,
+      delay:62,gap:90,spread:30,chance:.48,shiftChance:.95},
+    audio:{order:[1,6,2,4,3,5],banks:[0,1,0,1,0,1],weights:[1.04,.94,1.02,.95,1.03,.94],
+      headers:[470,458,518,502,488,474],pipes:[.00435,.00462],crossPipe:1,pipeDiameter:76,
+      pulseLength:.76,body:102,bodyMix:1.68,rasp:410,raspMix:.76,edge:.25,decay:80,
+      turbo:1.05,turbineLoss:.46,twinTurbineModel:1,twinScroll:1,downpipeWhistle:.88,jetWhistle:.78,
+      spoolBase:1060,spoolSlope:1650,spoolGrain:.22,blowoff:.95,
+      valveType:2,valveDefault:1,valveClosed:.56,valveOpen:1.18,mufflerHz:7400,openOutletHz:6800,closedMufflerHz:1200,
+      pipeDamping:.28,pipeReflection:.40,pipeReturn:.28,cycleVariation:.22,idleJitter:.11,
+      intakeHz:860,itb:0,intake:.94,runnerLength:252,filterHz:10800,inductionRush:.44,
+      mechanical:.22,gearWhine:.12,shiftSound:.26,cabinFilter:1780,cabinExhaustGain:.86,
+      cabinIntakeGain:1.12,eqBass:3.0,eqMid:-.2,eqTreble:1.4,eqLowSplit:180,eqHighSplit:1150,
+      highPass:34,launchCut:.59,cutGain:.22,exhaustLevel:1.12,overrunLevel:.30}
   }),
   stockEngine({
-    id:"9912-gt3rs-valvetronic",name:"991.2 GT3 RS · Valvetronic",layout:"flat",artwork:null,
-    idle:850,redline:9000,bore:102,stroke:81.5,compression:13.3,response:9.2,
+    id:"9912-gt3rs-valvetronic",name:"992 GT3 RS · 4.0 Flat-6",layout:"flat",artwork:null,
+    idle:850,redline:9000,bore:102,stroke:81.5,compression:13.3,response:9.6,
     gears:[3.75,2.381,1.7,1.344,1.114,.957,.844],final:4.188,
-    torque:[[850,140],[1800,240],[3000,332],[4700,431],[6000,469],[7000,462],[8250,449],[9000,405]],
+    torque:[[850,145],[1800,245],[3000,338],[4700,432],[6300,465],[7500,460],[8500,442],[9000,408]],
     vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.PDK,dctVariant:5,gearboxMode:2,
-      mass:1505,wheel:2.20,wheelbase:2.453,dragArea:.76,frontWeight:.39,cgHeight:.44,
-      driveLayout:1,frontDrive:0,grip:12.2,rearGrip:1.04,downforceArea:.68,
-      launchRpm:6500,engineInertia:.23,thermostatTemp:88,oilStat:101,egtFull:910,clutchTime:.059,shiftCut:.092,downshiftCut:.128,
-      shiftTorqueCut:.70,autoUp:.959,driveProfiles:Object.keys(gt3Tunes),driveTunes:gt3Tunes},
-    starter:{crankRpm:262,pitch:507,flare:940,settle:.89},
-    burble:{style:3,shiftThreshold:.68,threshold:.61,force:.87,shiftForce:.57,count:2,
-      delay:57,gap:93,spread:29,chance:.68,shiftChance:1},
-    audio:{order:[1,6,2,4,3,5],banks:[0,1,0,1,0,1],weights:[1,.97,1,.98,1,.98],
-      headers:[470,460,515,503,487,476],pipes:[.00377,.00393],crossPipe:1,pipeDiameter:70,
-      pulseLength:.55,body:172,bodyMix:.75,rasp:1270,raspMix:1.30,edge:.33,decay:137,
-      valveType:2,valveDefault:1,valveClosed:.52,valveOpen:1.18,closedMufflerHz:1300,
-      intakeHz:935,itb:0,intake:.99,runnerLength:247,filterHz:10700,pipeReflection:.31,
-      mechanical:.24,gearWhine:.12,shiftSound:.19,cabinFilter:1870,cabinExhaustGain:.83,
-      cabinIntakeGain:1.15,eqBass:-1.5,eqTreble:1.1,launchCut:.59,cutGain:.21}
+      mass:1450,wheel:2.20,wheelbase:2.457,dragArea:.82,frontWeight:.39,cgHeight:.44,
+      driveLayout:1,frontDrive:0,grip:12.6,rearGrip:1.06,downforceArea:.86,
+      launchRpm:6500,engineInertia:.21,thermostatTemp:88,oilStat:101,egtFull:915,clutchTime:.052,shiftCut:.078,downshiftCut:.115,
+      shiftTorqueCut:.70,autoUp:.962,driveProfiles:Object.keys(gt3Tunes),driveTunes:gt3Tunes},
+    starter:{crankRpm:266,pitch:518,flare:980,settle:.86},
+    burble:{style:3,shiftThreshold:.68,threshold:.72,force:.42,shiftForce:.60,count:1,
+      delay:55,gap:88,spread:26,chance:.42,shiftChance:1},
+    audio:{order:[1,6,2,4,3,5],banks:[0,1,0,1,0,1],weights:[1.02,.96,1.01,.97,1.02,.96],
+      headers:[466,458,508,498,482,473],pipes:[.00382,.00402],crossPipe:1,pipeDiameter:70,
+      pulseLength:.58,body:168,bodyMix:1.36,rasp:1080,raspMix:1.02,edge:.29,decay:106,
+      titaniumWall:.22,pipeDamping:.25,pipeReflection:.36,pipeReturn:.26,cycleVariation:.16,idleJitter:.08,
+      mufflerHz:11600,openOutletHz:10800,closedMufflerHz:1320,
+      valveType:2,valveDefault:1,valveClosed:.56,valveOpen:1.18,
+      intakeHz:980,itb:1,intake:1.10,runnerLength:232,filterHz:12200,
+      mechanical:.26,gearWhine:.15,shiftSound:.24,cabinFilter:2020,cabinExhaustGain:.86,
+      cabinIntakeGain:1.20,eqBass:1.8,eqMid:-.4,eqTreble:2.2,eqLowSplit:195,eqHighSplit:1680,
+      highPass:40,launchCut:.62,cutGain:.24,exhaustLevel:1.12,overrunLevel:.22}
+  }),
+  stockEngine({
+    id:"w204-c63-m156",name:"W204 C63 AMG · M156 6.2 V8",layout:"v",artwork:null,
+    idle:650,redline:7200,bore:102.2,stroke:94.6,compression:11.3,response:8.6,
+    gears:[4.377,2.859,1.921,1.368,1.000,.820,.728],final:2.82,
+    torque:[[650,320],[1800,455],[3000,540],[4000,585],[5000,600],[6000,555],[6800,485],[7200,440]],
+    vehicle:{gearboxType:Gearbox.AT,gearboxMode:2,
+      mass:1730,wheel:2.04,wheelbase:2.765,dragArea:.72,frontWeight:.54,cgHeight:.50,
+      driveLayout:1,frontDrive:0,grip:10.8,rearGrip:1.02,downforceArea:.12,
+      launchRpm:3200,engineInertia:.27,thermostatTemp:90,oilStat:102,egtFull:895,
+      clutchTime:.085,shiftCut:.095,downshiftCut:.130,shiftTorqueCut:.62,autoUp:.955},
+    starter:{crankTime:.58,crankRpm:245,pitch:465,flare:1180,settle:1.25,coldExtra:.55,coldIdle:480,coldHold:12},
+    burble:{style:3,shiftThreshold:.62,threshold:.56,force:.78,shiftForce:.86,count:3,
+      delay:58,gap:86,spread:32,chance:.76,shiftChance:1},
+    audio:{order:[1,5,4,2,6,3,7,8],banks:[0,1,0,0,1,0,1,1],
+      angles:[0,90,180,270,360,450,540,630],
+      headers:[415,455,395,442,408,462,400,448],weights:[1.14,.88,1.06,.89,1.12,.90,.94,1.10],
+      vEngine:1,bankResonance:1,crossPipe:0,pipes:[.0068,.0074],pipeDiameter:72,
+      pulseLength:.76,body:56,bodyMix:2.15,rasp:720,raspMix:1.55,edge:.36,decay:76,
+      pipeDamping:.26,pipeReflection:.40,pipeReturn:.24,cycleVariation:.28,idleJitter:.14,
+      mufflerHz:9800,openOutletHz:9200,closedMufflerHz:1100,titaniumWall:.08,
+      valveType:2,valveDefault:1,valveClosed:.44,valveOpen:1.14,
+      intakeHz:720,itb:0,intake:.92,runnerLength:295,filterHz:10500,
+      mechanical:.18,gearWhine:.06,shiftSound:.28,cabinFilter:1650,cabinExhaustGain:.88,
+      eqBass:4.8,eqMid:-1.8,eqTreble:3.4,eqLowSplit:155,eqHighSplit:780,highPass:24,
+      exhaustLevel:.62,overrunLevel:.32,stereo:.58,blowoff:0}
   }),
 
 ];
@@ -4330,7 +4470,7 @@ function getAudioConfig(engine) {
     vEngine: engine.layout === "v" ? 1 : 0,
     v6Character: engine.layout === "v" && engine.cylinders === 6 ? 1 : 0,
     stockS55: engine.id === "f80-m3-competition",
-    f90HotV: engine.id === "f90-m5-s63" && engine.layout === "v" && engine.cylinders === 8 &&
+    f90HotV: (engine.id === "f90-m5-s63" || engine.id === "f10-m5-s63tu") && engine.layout === "v" && engine.cylinders === 8 &&
       engine.aspiration === "turbo" && !!engine.audio.twinTurbineModel,
     formula: engine.vehicle.gearboxType === Gearbox.F1,
     cycleDegrees: engine.layout === "rotary" ? 360 : engine.cycle * 180,
@@ -4343,6 +4483,8 @@ function getAudioConfig(engine) {
     boostPressure: engine.boostPressure,
     boostRise: engine.boostRise,
     starter: engine.starter,
+    overrunGurgle: engine.burble?.enabled && engine.burble?.lift ? (engine.burble.gurgle ?? 0) : 0,
+    shiftBark: engine.burble?.enabled && engine.burble?.shift ? (engine.burble.shiftForce ?? 1) : 0,
     cylinderGain: clamp((cylinderCapacity / 475) ** .29 * (engine.compression / 12) ** .45, .28, 2.55)
   };
 }
@@ -4470,7 +4612,7 @@ const modelChoices={
   position:["引擎位置",{front:"前置",mid:"中置",rear:"後置"}],
   orientation:["曲軸方向",{long:"縱置",reverse:"反向縱置",left:"橫置 · 皮帶朝左",right:"橫置 · 皮帶朝右"}],
   roll:["引擎傾角",{"0":"直立","-30":"左傾 30°","30":"右傾 30°","-90":"左側放","90":"右側放","180":"倒放 180°"}],
-  exhaustKit:["中尾段總成",{g80:"G80 M3",f90:"F90 M5",f10:"F10 M5",e60:"E60 M5",f80:"F80 M3",tuned:"F80 550 PS",b58:"G20 M340i",gt2:"991.2 GT2 RS",gt3:"991.2 GT3 RS",gtr:"R35 GT-R 鈦合金"}],
+  exhaustKit:["中尾段總成",{g80:"G80 M3",f90:"F90 M5",f10:"F10 M5",e60:"E60 M5",f80:"F80 M3",tuned:"F80 550 PS",b58:"G20 M340i",gt2:"991.2 GT2 RS",gt3:"992 GT3 RS",gtr:"R35 GT-R 鈦合金"}],
   rearCan:["尾段消音器",{split:"左右分筒",shared:"橫置共用",straight:"直通"}],
   tips:["尾管出口",{single:"單邊單出",pair:"左右雙出",quad:"左右四出",center:"中置雙出"}],
   resonator:["中段配置",{can:"消音筒",straight:"直管"}],
@@ -4591,7 +4733,7 @@ function driveModeFor(vehicle, key) {
 
 function newDrivetrain(ambient = 24) {
   return {
-    coolantTemp: ambient, oilTemp: ambient, blockTemp: ambient, exhaustTemp: ambient, egt: ambient,
+    coolantTemp: ambient, oilTemp: ambient, blockTemp: ambient, exhaustTemp: ambient, egt: ambient, bayTemp: ambient,
     visualHeat: {head:ambient,turbo:ambient,catalyst:ambient,downpipe:ambient,midpipe:ambient,tail:ambient},
     fuelUsed: 0, shiftCut: 0, airCharge: 0, boostDemand: 0, overrun: 0,
     rpm: 0, speed: 0, wheelRate: 0, distance: 0, tripSeconds: 0, acceleration: 0, axleAcceleration: 0,
@@ -4649,34 +4791,71 @@ function stepEngineTemperatures(state, engine, firing, dt) {
   state.fuelPerHour = firing ? (size * (.78 + cold * .45)*firingFraction + .31 * power + postBurn*2.4) : 0;
   state.fuelUsed += state.fuelPerHour * dt / 3600;
 
-  // Gas responds quickly at the manifold. The pipe wall stores heat for
-  // hot restarts and changes the speed of sound more gradually.
-  // High-RPM free-revving / rev-limiter fuel-cut unburnt ignition & zero stationary airflow
-  // realistically heat-soak the exhaust gas and glow the headers cherry-red.
+  // Coupled exhaust gas (EGT) + 4-term physical manifold outer-wall heat-balance ODE:
+  //   C_wall * dT_wall/dt = h_in(m_dot^0.78)*(T_gas - T_wall)
+  //                       - h_out(v_air, fan)*(T_wall - T_bay)
+  //                       - eps*sigma*(T_wall^4 - T_bay^4)
+  //                       - G_head*(T_wall - T_block)
+  // Distinguishes true brake-load/boost mass flow from unloaded neutral revving, models cold-start
+  // catalyst light-off, Stefan-Boltzmann T^4 glow cooling, Hot-V underhood soak, and overrun purge.
   const egtIdle = v.egtIdle ?? 270;
   const egtFull = v.egtFull ?? 890;
-  const limiterHeat = firing && state.limiter ? .28 : 0;
-  const revHeat = clamp(rpm ** 1.35 * (.52 + .48 * clamp(state.throttleBody ?? load, 0, 1)), 0, 1.15);
-  const thermalDrive = clamp(Math.max(.64 * load + .36 * rpm, revHeat * .92) + limiterHeat, 0, 1.18);
-  const stationarySoak = 1 - .14 * clamp(airflow, 0, 1);
-  const gasTarget = firing
-    ? Math.max(ambient, state.exhaustTemp * .78, 125 + 85 * rpm +
-      Math.max(firingFraction, limiterHeat ? .88 : 0) * (egtIdle - 125 + (egtFull - egtIdle - 60) * thermalDrive ** .88) +
-      postBurn * 340)
-    : Math.max(ambient, state.exhaustTemp * .78);
+  const isTurbo = engine.aspiration === "turbo" || engine.aspiration === "twinturbo";
+  const isHotV = isTurbo && engine.layout === "v" && engine.cylinders >= 8;
+  const inGear = Boolean(state.gear && state.clutch > .35);
+  const effLoad = inGear ? load : load * .36;
+  const boostRatio = 1 + Math.max(0, state.actualBoost ?? 0) / 1.013;
+  const rpmFlow = rpm * (engine.redline / 7500);
+  const ve = .24 + .76 * clamp(effLoad * .72 + clamp(state.throttleBody ?? load, 0, 1) * .28, 0, 1.1);
+  const mDot = firing ? rpmFlow * ve * (boostRatio ** .72) : 0;
+  const overrun = state.overrun ?? 0;
+  const gurgleHeatFactor = engine.burble?.enabled && engine.burble?.lift ? clamp(engine.burble.gurgle ?? 0, 0, 2) : 0;
+  const catLightoff = cold * clamp(1 - (state.exhaustTemp - ambient) / 230, 0, 1) * (1 - overrun);
+  const overrunBurn = firing ? overrun * gurgleHeatFactor * .22 * rpm : 0;
+  const limiterBurn = firing && state.limiter ? .28 * (.60 + .40 * boostRatio / 2) : 0;
+  const manifoldPostBurn = postBurn + limiterBurn + overrunBurn;
+  let gasTarget;
+  if (firing) {
+    const motoredGas = ambient + 75 + 95 * rpm + 35 * Math.max(0, state.actualBoost ?? 0);
+    const idleGas = Math.max(egtIdle, isHotV ? 315 : isTurbo ? 305 : 290);
+    const combDrive = clamp(.74 * effLoad + .22 * rpm + .08 * Math.max(0, boostRatio - 1), 0, 1.03);
+    const firedEgt = idleGas + (egtFull - idleGas) * (combDrive ** .80) + catLightoff * 140 + manifoldPostBurn * 260;
+    gasTarget = clamp(motoredGas + (firedEgt - motoredGas) * clamp(firingFraction + manifoldPostBurn * .78, 0, 1.12), ambient, 1060);
+  } else {
+    gasTarget = state.exhaustTemp;
+  }
   const gasRising = gasTarget > (state.egt ?? ambient);
   const gasTime = firing
-    ? (gasRising ? .78 / (1 + 1.45 * load + .85 * rpm + 1.9 * postBurn) : 2.4 / (1 + .55 * airflow + .35 * rpm))
-    : 5.5;
+    ? (gasRising ? .65 / (1 + 3.2 * mDot + 1.5 * manifoldPostBurn) : 1.8 / (1 + 2.2 * mDot))
+    : 4.5;
   state.egt = (state.egt ?? ambient) + (gasTarget - (state.egt ?? ambient)) * (1 - Math.exp(-dt / gasTime));
-  // Thin-wall header metal approaches 74–90% of EGT under sustained load/high-RPM revving (especially with zero ram-air cooling).
-  const wallRatio = clamp((.68 + .18 * thermalDrive + .05 * (1 - clamp(airflow, 0, 1))) * stationarySoak, .62, .91);
-  const wallTarget = ambient + (state.egt - ambient) * wallRatio;
-  const wallRising = wallTarget > state.exhaustTemp;
-  const wallTime = firing
-    ? (wallRising ? 26 / (1 + 1.35 * thermalDrive + .55 * rpm + 1.1 * postBurn) : 34 / (1 + 1.15 * airflow + .35 * rpm))
-    : 145 / (1 + .8 * airflow);
-  state.exhaustTemp += ((firing ? wallTarget : ambient) - state.exhaustTemp) * (1 - Math.exp(-dt / wallTime));
+
+  const prevFan = state.fanSpeed ?? 0;
+  const hotVSoak = isHotV ? 32 : isTurbo ? 16 : 8;
+  const bayTarget = ambient + Math.max(0, state.blockTemp - ambient) * (.28 + .18 * (1 - clamp(airflow, 0, 1))) +
+    Math.max(0, state.exhaustTemp - ambient) * (isHotV ? .085 : .048) / (1 + 1.4 * airflow + .45 * prevFan) +
+    hotVSoak * (1 - .65 * clamp(airflow, 0, 1)) * (firing || state.exhaustTemp > 120 ? 1 : 0);
+  const prevBay = state.bayTemp ?? ambient;
+  state.bayTemp = prevBay + (bayTarget - prevBay) * (1 - Math.exp(-dt / (bayTarget > prevBay ? 16 : 12 / (1 + airflow))));
+
+  const cWall = isHotV ? 1.65 : isTurbo ? 1.35 : .95;
+  const epsRad = isHotV ? .042 : isTurbo ? .048 : .052;
+  const hIn = firing ? (.018 + .092 * (Math.max(0, mDot) ** .78)) : .0012;
+  const bayShield = isHotV ? .50 : isTurbo ? .72 : .92;
+  const hOut = bayShield * (.0036 + .0092 * (Math.max(0, airflow) ** .8) + .0028 * prevFan);
+  const gHead = isHotV ? .0032 : isTurbo ? .0028 : .0022;
+  const tBayK = (state.bayTemp + 273.15) / 1000;
+  const tBayK4 = tBayK * tBayK * tBayK * tBayK;
+  const subSteps = Math.max(1, Math.min(20, Math.ceil(dt / .1)));
+  const hStep = dt / subSteps;
+  let wallTemp = state.exhaustTemp;
+  for (let s = 0; s < subSteps; s++) {
+    const tWallK = (wallTemp + 273.15) / 1000;
+    const qRad = epsRad * (tWallK * tWallK * tWallK * tWallK - tBayK4) * 165;
+    const dT = (hIn * (state.egt - wallTemp) - hOut * (wallTemp - state.bayTemp) - qRad - gHead * (wallTemp - state.blockTemp)) / cWall;
+    wallTemp = clamp(wallTemp + dT * hStep, ambient, 1020);
+  }
+  state.exhaustTemp = wallTemp;
 
   // All flows are kW and all effective capacities are kJ/K. Transfer between
   // masses cancels in the energy balance, including heat soak after shutdown.
@@ -5661,7 +5840,8 @@ const stockCarLabels = {
   "f80-550-6mt": "F80 M3 550 PS",
   "g20-m340i-valvetronic": "G20 M340i",
   "9912-gt2rs": "991.2 GT2 RS",
-  "9912-gt3rs-valvetronic": "991.2 GT3 RS"
+  "9912-gt3rs-valvetronic": "992 GT3 RS",
+  "w204-c63-m156": "W204 C63 AMG"
 };
 function carLabel(car) {
   return car.artwork !== undefined ? (stockCarLabels[car.id] ?? car.name) : car.name;
@@ -6048,7 +6228,7 @@ function postEngineState(state) {
     valve = Number(startupPreview ? settings.valveDefault : aftermarketValveOpen);
   }
   const position = $("listenPosition").value;
-  audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, ...state});
+  audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
 }
 
 function beginStartup(profile, coldness, enrichment = coldness) {
@@ -6488,7 +6668,7 @@ function postBurble(profile, force, count, trigger="lift", audition=false, synch
     audio.post?.({kind: "pop", trigger, duration, synchronized, muffledShift,
       brightness:sound.shiftTone, shiftGap:sound.shiftGap, shiftSpread:sound.shiftSpread,
       shiftTail:sound.shiftTail, shiftDelay:sound.shiftDelay,
-      crack:trigger==="shift" ? sound.shiftCrack : 0,
+      crack:trigger==="shift" ? sound.shiftCrack : (style===3 ? .18 : 0),
       train:trigger==="shift" ? sound.shiftTrain : 0,
       pattern:pattern?.slice(0,count), force: force * baseForce * (trigger==="shift" ? sound.shiftForce ?? 1 : 1) *
         (audition?1:tune.burbleGain??1), count, delay: sound.delay,
@@ -6907,7 +7087,8 @@ $("startCondition").addEventListener("change", ({target}) => {
   motion.coolantTemp = warm ? engine.vehicle.thermostatTemp + 4 : ambient;
   motion.oilTemp = warm ? engine.vehicle.oilStat + 3 : ambient;
   motion.blockTemp = warm ? 109 : ambient;
-  motion.exhaustTemp = warm ? 285 : ambient;
+  motion.exhaustTemp = warm ? 270 : ambient;
+  motion.bayTemp = warm ? 74 : ambient;
   motion.egt = warm ? 340 : ambient;
   motion.visualHeat={head:warm?116:ambient,turbo:warm?180:ambient,catalyst:warm?160:ambient,
     downpipe:warm?165:ambient,midpipe:warm?80:ambient,tail:warm?45:ambient};
@@ -8353,7 +8534,8 @@ function step(time, dt, renderFrame = true) {
     const interval = (time - lastAudioUpdate) / 1000;
     lastAudioUpdate = time;
     const formula = engine.vehicle.gearboxType === Gearbox.F1;
-    const eventCut = engine.vehicle.gearboxType === Gearbox.SMG;
+    const boxFamily = gearboxFamily(engine.vehicle.gearboxType);
+    const eventCut = boxFamily !== Gearbox.MT && boxFamily !== Gearbox.CVT && boxFamily !== Gearbox.FIXED;
     const firing = (startingFrame?.ignition ?? 1) * (formula || eventCut ? 1 : 1 - motion.shiftCut) *
       (1 - .5 * motion.tractionCut);
     postEngineState({rpm: motion.rpm, boost, load: motion.load, throttle: motion.throttleBody, on: running, limiter: motion.limiter,
@@ -8740,6 +8922,7 @@ const fieldGroups = {
     ["burble.shiftDelay", "升檔燃爆額外延遲", "ms"],
     ["burble.threshold", "收油回火門檻", "% 紅線", null, {scale: 100}],
     ["burble.force", "回火強度", "×"],
+    ["burble.gurgle", "收油咕嚕聲", "%", "收油掉轉時排氣管內的連續悶厚咕嚕／噗嚕滾動聲，會跟隨駕駛模式與排氣閥門變化。", {scale: 100}],
     ["burble.count", "自動節奏爆音數", "次"],
     ["burble.delay", "第一聲延遲", "ms"],
     ["burble.gap", "每聲間隔", "ms"],
@@ -10537,7 +10720,7 @@ function assembleMotor(p,spec,outer){
   const glassRim=new T.MeshPhysicalMaterial({color:0xf4f9ff,metalness:.18,roughness:.08,transparent:true,opacity:.48,clearcoat:1,clearcoatRoughness:.05,envMapIntensity:2.2,depthWrite:false});
   // Match visible finishes to the engine family and the part material.
   const coverFinishes={
-    S85:[0xa9a9a4,.73,.43], S63:[0x26282b,.18,.64],
+    S85:[0x6c7178,.68,.38], S63:[0x26282b,.18,.64],
     S55:[0x242629,.18,.57], S58:[0x303236,.20,.56],
     B58:[0x222528,.16,.62], VR38:[0x9a9c9e,.70,.43]
   };
@@ -10546,7 +10729,7 @@ function assembleMotor(p,spec,outer){
   const coverFinish=new T.MeshStandardMaterial({color:coverColor,metalness:coverMetal,roughness:coverRough});
   const hotExhaust=new T.MeshStandardMaterial({color:family==="S63"?new T.Color(0x777b7e).convertSRGBToLinear():0x96999b,metalness:.78,roughness:.46});
   const hotTurbine=metal(0x645e59,.78,.44);
-  const hotDownpipe=new T.MeshStandardMaterial({color:new T.Color(family==="S63"?0x85898c:0x96999b).convertSRGBToLinear(),metalness:.78,roughness:.39});
+  const hotDownpipe=new T.MeshStandardMaterial({color:new T.Color(family==="S63"?0x85898c:0x96999b).convertSRGBToLinear(),metalness:.82,roughness:.32});
   const sleeve=metal(0x56606a,.63,.32);
   sleeve.side=T.DoubleSide;
   const cold=0x56cdff,boosted=0x6af59f,spent=0xff873d;
@@ -10614,8 +10797,8 @@ function assembleMotor(p,spec,outer){
   }
   const pipeRoutes=[],starterKeepOut=[];
   function pipe(g,m,rad,pts,clamps=false,route=false){
-    const path=new T.CatmullRomCurve3(pts.map(a=>V(...a)));
-    const o=mesh(g,new T.TubeGeometry(path,Math.max(12,pts.length*7),rad,rad>.1?18:8,false),m,0,0,0);
+    const path=new T.CatmullRomCurve3(pts.map(a=>V(...a)),false,"centripetal");
+    const o=mesh(g,new T.TubeGeometry(path,Math.max(20,pts.length*10),rad,rad>.1?20:10,false),m,0,0,0);
     if(outer && g===fixed && rad>=.025)pipeRoutes.push({o,rad,pts:pts.map(a=>a.slice()),route,clamps});
     if(clamps && !route && !m.transparent)for(const t of [.06,.1,.9,.94]){
       const ring=cyl(g,t===.06||t===.94?edge:gun,...path.getPointAt(t).toArray(),rad*1.08,.037);
@@ -10736,9 +10919,76 @@ function assembleMotor(p,spec,outer){
   const world=(row,x,y,z)=>[x*Math.cos(row.tilt)-y*Math.sin(row.tilt),x*Math.sin(row.tilt)+y*Math.cos(row.tilt),z];
   const turn=(g,factor=1)=>updates.push(a=>g.rotation.z=-a*factor);
   turn(drive);
-  cyl(drive,gun,0,0,-front-.11,.79,.2,"z",48);
-  hoop(drive,edge,0,0,-front-.18,.76,.045);
-  for(let i=0;i<18;i++)fastener(drive,.62*Math.cos(i*tau/18),.62*Math.sin(i*tau/18),-front-.218,"z",.033);
+  const gbxType=p.vehicle?.gearboxType;
+  const fwStyle=
+    (gbxType===Gearbox.ZF8||gbxType===Gearbox.AT)?"flexplate":
+    (family==="S85"||gbxType===Gearbox.SMG)?"smg":
+    ((flat&&!turbos)||gbxType===Gearbox.SEQ||gbxType===Gearbox.F1)?"ultralight":
+    "dct";
+  const ringTeeth=fwStyle==="flexplate"?112:fwStyle==="smg"?108:fwStyle==="ultralight"?104:96;
+  function piercedDisc(parent,material,outerR,innerR,holeCount,holeOrbit,holeR,depth,zPos){
+    const sh=new T.Shape();sh.absarc(0,0,outerR,0,tau,false);
+    if(innerR>.01){const c=new T.Path();c.absarc(0,0,innerR,0,tau,true);sh.holes.push(c);}
+    for(let k=0;k<holeCount;k++){
+      const a=k*tau/holeCount,h=new T.Path();
+      h.absarc(holeOrbit*Math.cos(a),holeOrbit*Math.sin(a),holeR,0,tau,true);
+      sh.holes.push(h);
+    }
+    const geo=new T.ExtrudeGeometry(sh,{depth,bevelEnabled:true,bevelSize:.012,bevelThickness:.012,bevelSegments:2,curveSegments:32});
+    geo.translate(0,0,-depth/2);
+    return mesh(parent,geo,material,0,0,zPos);
+  }
+  if(fwStyle==="flexplate"){
+    // ZF8 / AT thin stamped steel flexplate with 6 large lightening cutouts & converter studs
+    piercedDisc(drive,alloy,.765,.17,6,.49,.145,.046,-front-.15);
+    hoop(drive,edge,0,0,-front-.15,.74,.024);
+    cyl(drive,gun,0,0,-front-.14,.21,.085,"z",24);
+    for(let i=0;i<6;i++){
+      const a=(i+.5)*tau/6;
+      cyl(drive,bronze,.56*Math.cos(a),.56*Math.sin(a),-front-.20,.038,.09,"z",10);
+      fastener(drive,.26*Math.cos(a),.26*Math.sin(a),-front-.185,"z",.024);
+    }
+  }else if(fwStyle==="smg"){
+    // S85 SMG III / race single-mass flywheel + cast clutch basket & 12 diaphragm spring fingers
+    cyl(drive,gun,0,0,-front-.10,.765,.11,"z",48);
+    hoop(drive,alloy,0,0,-front-.16,.73,.036);
+    piercedDisc(drive,alloy,.67,.25,8,.51,.068,.075,-front-.215);
+    for(let i=0;i<12;i++){
+      const a=i*tau/12;
+      const fin=box(drive,iron,.36*Math.cos(a),.36*Math.sin(a),-front-.245,.28,.055,.022,.005);
+      fin.rotation.z=a;
+    }
+    cyl(drive,goldAnod,0,0,-front-.24,.175,.055,"z",24);
+    cyl(drive,dark,0,0,-front-.255,.11,.065,"z",18);
+    for(let i=0;i<9;i++)fastener(drive,.63*Math.cos(i*tau/9),.63*Math.sin(i*tau/9),-front-.258,"z",.028);
+  }else if(fwStyle==="ultralight"){
+    // GT3 RS / motorsport CNC skeletonized ultralight billet flywheel with 10 drilled holes & titanium hub
+    piercedDisc(drive,edge,.765,.19,10,.49,.092,.095,-front-.13);
+    hoop(drive,bronze,0,0,-front-.182,.66,.028);
+    cyl(drive,goldAnod,0,0,-front-.155,.24,.11,"z",28);
+    cyl(drive,dark,0,0,-front-.195,.12,.09,"z",18);
+    for(let i=0;i<10;i++){
+      const a=(i+.5)*tau/10;
+      fastener(drive,.68*Math.cos(a),.68*Math.sin(a),-front-.188,"z",.025);
+    }
+    for(let i=0;i<8;i++)fastener(drive,.185*Math.cos(i*tau/8),.185*Math.sin(i*tau/8),-front-.214,"z",.022);
+  }else{
+    // M DCT / GT2 RS PDK heavy-duty vented dual-mass flywheel with torsion-damper windows
+    cyl(drive,gun,0,0,-front-.10,.775,.15,"z",48);
+    piercedDisc(drive,iron,.71,.22,6,.46,.085,.07,-front-.195);
+    for(let i=0;i<6;i++){
+      const a=i*tau/6;
+      const spr=cyl(drive,bronze,.46*Math.cos(a),.46*Math.sin(a),-front-.188,.042,.125,"y",10);
+      spr.rotation.z=a;
+    }
+    for(let i=0;i<24;i++){
+      const a=i*tau/24;
+      const vane=box(drive,alloy,.735*Math.cos(a),.735*Math.sin(a),-front-.185,.075,.022,.045,.006);
+      vane.rotation.z=a;
+    }
+    cyl(drive,alloy,0,0,-front-.21,.23,.09,"z",24);
+    for(let i=0;i<12;i++)fastener(drive,.62*Math.cos(i*tau/12),.62*Math.sin(i*tau/12),-front-.234,"z",.027);
+  }
   // Involute-inspired tooth profiles. The flywheel and starter pinion have
   // separate transforms so the pinion can engage and withdraw independently.
   function toothedRing(parent,material,outerR,rootR,innerR,teeth,depth){
@@ -10755,7 +11005,7 @@ function assembleMotor(p,spec,outer){
   }
   const ringGear=group(drive,0,0,-front-.16);
   ringGear.name="飛輪齒圈";
-  toothedRing(ringGear,iron,.817,.777,.742,96,.105);
+  toothedRing(ringGear,fwStyle==="ultralight"?edge:iron,.817,.777,.742,ringTeeth,fwStyle==="flexplate"?.068:.105);
   if(outer){
     // Rear bellhousing starter. The nose meets the ring gear at its pitch
     // circle; the motor and solenoid sit behind the flywheel plane.
@@ -10805,7 +11055,7 @@ function assembleMotor(p,spec,outer){
       const engaged=Boolean(startup&&!startup.caught);
       engagement+=(Number(engaged)-engagement)*(1-Math.exp(-35*dt));
       pinionSlide.position.z=-front-.39+.23*engagement;
-      if(engagement>.75)spin=angle*96/18;
+      if(engagement>.75)spin=angle*ringTeeth/18;
       else if(engagement>.01)spin+=dt*12*engagement;
       pinionSpin.rotation.z=spin;
       pinionSlide.visible=engagement>.015;
@@ -10842,7 +11092,7 @@ function assembleMotor(p,spec,outer){
     const out=rows.length===1?1:sign*(hot?-1:1);
     const n=row.cylinders.length;
     if(!n)continue;
-    const offset=w?((b%2)-.5)*pitch*.5+(b<2?-.095:.095):(b-(rows.length-1)/2)*Math.min(.23,pitch/rows.length);
+    const offset=w?((b%2)-.5)*pitch*.5+(b<2?-.095:.095):(b-(rows.length-1)/2)*Math.min(.26,pitch/rows.length);
     bankOffsets.push(offset);
     const len=n*pitch+.08;
     const camY=deck+.60;
@@ -10936,20 +11186,29 @@ function assembleMotor(p,spec,outer){
       const pin=group(drive,0,0,z);pin.rotation.z=row.tilt-c.phase;
       journals.push(z);
       // Forged crankshaft throw: polished chrome crankpin + sculpted crescent counterweights
-      cyl(pin,chrome,0,R,0,.108,.168,"z",28);
-      hoop(pin,bronze,0,R,.078,.112,.010,"z");
-      hoop(pin,bronze,0,R,-.078,.112,.010,"z");
+      cyl(pin,chrome,0,R,0,.104,.152,"z",28);
+      hoop(pin,bronze,0,R,.068,.108,.009,"z");
+      hoop(pin,bronze,0,R,-.068,.108,.009,"z");
       const webShape=new T.Shape();
-      webShape.moveTo(-.145,R*.92);
-      webShape.quadraticCurveTo(0,R*1.26,.145,R*.92);
-      webShape.lineTo(.215,0);
-      webShape.quadraticCurveTo(.32,-R*.68,.18,-R*1.04);
-      webShape.quadraticCurveTo(0,-R*1.22,-.18,-R*1.04);
-      webShape.quadraticCurveTo(-.32,-R*.68,-.215,0);
+      webShape.moveTo(-.142,R*.90);
+      webShape.quadraticCurveTo(0,R*1.22,.142,R*.90);
+      webShape.lineTo(.205,0);
+      webShape.quadraticCurveTo(.30,-R*.66,.17,-R*1.02);
+      webShape.quadraticCurveTo(0,-R*1.18,-.17,-R*1.02);
+      webShape.quadraticCurveTo(-.30,-R*.66,-.205,0);
       webShape.closePath();
-      const webGeo=new T.ExtrudeGeometry(webShape,{depth:.058,bevelEnabled:true,bevelThickness:.011,bevelSize:.011,bevelSegments:2});
-      webGeo.translate(0,0,-.029);
-      for(const d of [-1,1])mesh(pin,webGeo.clone(),gun,0,0,d*.096);
+      const paired=rows.length===2&&!w;
+      const outerSide=b===0?-1:1;
+      const outerWebGeo=new T.ExtrudeGeometry(webShape,{depth:.050,bevelEnabled:true,bevelThickness:.009,bevelSize:.009,bevelSegments:2});
+      outerWebGeo.translate(0,0,-.025);
+      if(paired){
+        const innerWebGeo=new T.ExtrudeGeometry(webShape,{depth:.026,bevelEnabled:true,bevelThickness:.006,bevelSize:.006,bevelSegments:2});
+        innerWebGeo.translate(0,0,-.013);
+        mesh(pin,outerWebGeo.clone(),gun,0,0,outerSide*.098);
+        mesh(pin,innerWebGeo.clone(),gun,0,0,-outerSide*.084);
+      }else{
+        for(const d of [-1,1])mesh(pin,outerWebGeo.clone(),gun,0,0,d*.098);
+      }
 
       // CNC-machined forged aluminum piston with 3 high-contrast rings, valve pockets, slipper skirt & chrome wrist pin
       const piston=group(unit),rod=group(unit);
@@ -10975,10 +11234,10 @@ function assembleMotor(p,spec,outer){
       // Forged H-beam connecting rod with bronze big-end bearing & anodized-gold ARP cap bolts
       mesh(rod,rodGeo.clone(),alloy,0,0,0);
       for(const d of [-1,1]){
-        box(rod,chrome,d*.049,L*.52,0,.020,L*.64,.105,.008);
-        hoop(rod,bronze,0,0,d*.045,.108,.012,"z");
-        hoop(rod,bronze,0,L,d*.045,.068,.009,"z");
-        box(rod,gun,0,-.052,d*.045,.225,.016,.012);
+        box(rod,chrome,d*.046,L*.52,0,.018,L*.64,.096,.007);
+        hoop(rod,bronze,0,0,d*.042,.106,.009,"z");
+        hoop(rod,bronze,0,L,d*.042,.066,.008,"z");
+        box(rod,gun,0,-.052,d*.042,.222,.015,.010);
       }
       for(const d of [-1,1]){
         cyl(rod,gun,d*.126,-.018,0,.024,.175,"y",8);
@@ -11163,7 +11422,9 @@ function assembleMotor(p,spec,outer){
     let prev=-front-.1;
     for(const z of [...journals,front+.39]){
       const mid=(z+prev)*.5;
-      if(z-prev>.16)cyl(drive,chrome,0,0,mid,.122,z-prev-.15,"z",28);
+      const gap=z-prev;
+      const clear=gap<.32?.205:.165;
+      if(gap>clear+.015)cyl(drive,chrome,0,0,mid,.118,gap-clear,"z",28);
       if(z-prev>.44 && Math.abs(mid)<front){
         cyl(fixed,gun,0,0,mid,.165,.082,"z",28);
         hoop(fixed,bronze,0,0,mid+.042,.138,.014);
@@ -11173,36 +11434,52 @@ function assembleMotor(p,spec,outer){
     }
   }
   // Front drive, including a stepped harmonic damper and belt-driven accessories.
+  const pulleyKey=family==="S85"?"S85":family==="S58"?"S58":family==="S55"?"S55":family==="B58"?"B58":
+    family==="S63"?(/f10|s63tu/i.test(p.id+" "+p.name)?"S63TU":"S63"):
+    /m156|c63/i.test(p.id+" "+p.name)?"M156":
+    flat?(/gt3/i.test(p.id+" "+p.name)?"GT3RS":"GT2RS"):"";
+  const defaultPulleyFace={S85:"spoke",GT3RS:"spoke",S55:"drilled",S63TU:"drilled",GT2RS:"drilled",S58:"solid",B58:"solid",S63:"solid",M156:"solid"}[pulleyKey]||"";
+  const pulleyFace=kit.face||defaultPulleyFace;
+  const pulleyLayouts={
+    S58:  [[0,0,.43],[1.18,.42,.29],[.82,1.12,.17],[-.04,1.38,.27],[-.86,1.02,.18],[-1.24,-.12,.32]],
+    S55:  [[0,0,.42],[1.12,-.22,.30],[1.22,.82,.27],[-.56,1.26,.19],[-1.16,.44,.25]],
+    B58:  [[0,0,.44],[1.12,.56,.31],[-.36,1.14,.19],[-1.14,-.08,.33]],
+    S63:  [[0,0,.48],[1.28,-.24,.32],[1.12,.86,.18],[.06,1.24,.31],[-1.08,.96,.29],[-1.26,-.06,.21]],
+    S63TU:[[0,0,.46],[1.32,.18,.30],[.94,1.14,.28],[-.72,1.18,.20],[-1.22,-.26,.34]],
+    S85:  [[0,0,.61],[1.06,-.29,.29],[1.24,.66,.21],[.22,1.30,.29],[-.78,1.12,.17],[-1.20,.24,.25]],
+    GT2RS:[[0,0,.41],[1.18,1.02,.27],[.56,1.46,.19],[-.56,1.46,.28],[-1.18,1.02,.26]],
+    GT3RS:[[0,0,.38],[.96,1.18,.26],[-.96,1.18,.27]],
+    M156: [[0,0,.52],[1.26,-.34,.33],[1.36,.52,.19],[.76,1.26,.29],[-.08,1.36,.27],[-.98,1.06,.30],[-1.28,-.14,.20]]
+  };
+  const crankR=pulleyLayouts[pulleyKey]?pulleyLayouts[pulleyKey][0][2]:(family==="S85"?.61:.425);
   function pulley(g,x,y,r,ratio){
     const wheel=group(g,x,y,beltZ);
     if(g===root)turn(wheel,ratio);
     cyl(wheel,gun,0,0,0,r,.18,"z",36);
     for(let i=-2;i<=2;i++)hoop(wheel,i===2?edge:rubber,0,0,i*.04,r,.012);
-    if(kit.face==="spoke"){
+    if(pulleyFace==="spoke"){
       hoop(wheel,edge,0,0,.113,r*.83,.021);
       for(let j=0;j<5;j++){
         const spoke=group(wheel);spoke.rotation.z=j*tau/5;
         box(spoke,edge,r*.56,0,.115,r*.56,r*.16,.04,.01);
       }
-    }else cyl(wheel,kit.face==="solid"?iron:dark,0,0,.102,r*.8,.035,"z");
+    }else cyl(wheel,pulleyFace==="solid"?iron:dark,0,0,.102,r*.8,.035,"z");
     cyl(wheel,alloy,0,0,.126,r*.39,.055,"z",28);
     cyl(wheel,goldAnod,0,0,.166,r*.18,.048,"z",6);
     hoop(wheel,chrome,0,0,.148,r*.42,.014);
-    if(kit.face==="drilled"){
+    if(pulleyFace==="drilled"){
       for(let j=0;j<12;j++)cyl(wheel,chrome,r*.62*Math.sin(j*PI/6),r*.62*Math.cos(j*PI/6),.125,r*.085,.017,"z",10);
-    }else if(!kit.face)for(let j=0;j<6;j++){
+    }else if(!pulleyFace)for(let j=0;j<6;j++){
       cyl(wheel,chrome,r*.59*Math.sin(j*PI/3),r*.59*Math.cos(j*PI/3),.125,r*.082,.028,"z",12);
       cyl(wheel,goldAnod,r*.59*Math.sin(j*PI/3),r*.59*Math.cos(j*PI/3),.142,r*.045,.022,"z",6);
     }
     if(g===root)batch(wheel,family==="S63",family==="S63");
   }
-  pulley(drive,0,0,family==="S85"?.61:.425,1);
+  pulley(drive,0,0,crankR,1);
   if(outer){
-    const wheels=family==="S85"?[[0,0,.61],[1.06,-.29,.29],[1.24,.66,.21],[.22,1.30,.29],[-.78,1.12,.17],[-1.20,.24,.25]]:flat?[[0,0,.425],[1.3,.46,.28],[.38,1.41,.21],[-1.03,.90,.31]]:
+    const wheels=pulleyLayouts[pulleyKey]?pulleyLayouts[pulleyKey].map(w=>w.slice()):
+      flat?[[0,0,.425],[1.3,.46,.28],[.38,1.41,.21],[-1.03,.90,.31]]:
       [[0,0,.425],[1.14,.48,.27],[.52,1.32,.28],[-.61,1.31,.20],[-1.26,.23,.33]];
-    if(family==="B58")wheels.splice(1,3,[1.16,.27,.31],[.76,1.08,.18],[-.38,1.44,.25]);
-    if(family==="S58")wheels.splice(1,3,[1.17,.23,.27],[.86,1.06,.2],[.05,1.46,.31],[-.82,1.11,.17]);
-    if(hot)wheels.splice(1,3,[1.22,.04,.32],[1.02,1.03,.19],[0,1.28,.34],[-1.09,.95,.21]);
     const packs={light:[[1.05,.62,.29],[-1.13,.61,.32]],tour:[[1.21,.28,.32],[.66,1.25,.24],[-.45,1.4,.27],[-1.26,.34,.33]],race:[[1.17,-.12,.25],[1.33,.75,.25],[.45,1.44,.21],[-.71,1.24,.19],[-1.23,.18,.33]]};
     if(kit.drivePack)wheels.splice(1,wheels.length-1,...packs[kit.drivePack]);
     for(let i=0;i<wheels.length;i++){
@@ -11220,7 +11497,7 @@ function assembleMotor(p,spec,outer){
       }
       if(!i)continue;
       cyl(fixed,gun,x,y,front+.205,.086,.27,"z");
-      pulley(root,x,y,r,(family==="S85"?.61:.425)/r);
+      pulley(root,x,y,r,crankR/r);
       if(family==="S85" && i===1){
         // Alternator housing: a dark core beneath an open ribbed casting.
         const cr=r+.19;
@@ -11241,11 +11518,12 @@ function assembleMotor(p,spec,outer){
         cyl(fixed,gun,x,y,front-.10,r+.075,.42,"z",28);
         cyl(fixed,alloy,x,y,front+.02,r+.06,.12,"z",28);
       }else{
-        cyl(fixed,alloy,x,y,front-.062,r+.126,.66,"z",28);
-        cyl(fixed,i===wheels.length-1?copper:iron,x,y,front+.015,r+.132,.32,"z");
+        const accZ=flat?front+.08:front-.04, accLen=flat?.34:.58;
+        cyl(fixed,alloy,x,y,accZ,r+.112,accLen,"z",28);
+        cyl(fixed,i===wheels.length-1?copper:iron,x,y,accZ+.06,r+.118,accLen*.48,"z");
         for(let k=0;k<14;k++){
           const t=k*PI/7;
-          box(fixed,alloy,x+(r+.13)*Math.cos(t),y+(r+.13)*Math.sin(t),front,.063,.059,.52).rotation.z=t;
+          box(fixed,alloy,x+(r+.116)*Math.cos(t),y+(r+.116)*Math.sin(t),accZ+.02,.058,.054,accLen*.78).rotation.z=t;
         }
       }
       socket(fixed,alloy,[0,.56,front-.25],[x,y,front-.16],.129);
@@ -11287,7 +11565,7 @@ function assembleMotor(p,spec,outer){
       const width=singlePlenum?1.52:cooler==="integrated"?1.04:.81;
       const plen=group(fixed,bx,by,0);plen.name="進氣歧管 "+(i+1);
       if(!singlePlenum||i===0){
-        const casing=family==="VR38"||cooler==="integrated"||p.aspiration==="super"?alloy:carbon;
+        const casing=family==="VR38"||p.aspiration==="super"?alloy:carbon;
         if(!outer){
           flow(charge,.24,[[bx,by,length*.405],[bx,by,-length*.41]]);
           if(!turbos){
@@ -11324,43 +11602,61 @@ function assembleMotor(p,spec,outer){
             fastener(manifold,sign*.29,.12,z,"y",.022);
           }
         }else if(family==="S85"){
-          // The two banks connect beneath the broad S85 intake cover.
+          // Sculpted S85B50 V10 twin composite plenums, 10-ITB linkage valley, M-Power badge & compact twin snorkels.
           if(i===0){
-            // Tapered twin plenums with individual crowns and a recessed valley.
+            const mLightBlue=metal(0x2ea8f5,.38,.28), mDarkBlue=metal(0x1b4298,.38,.28), mRed=metal(0xd92626,.38,.28);
+            const shell=group(fixed,0,topY+.04,0);
             for(const d of [-1,1]){
-              const stations=[[-.49,.38,.21],[-.455,.55,.32],[-.32,.656,.45],
-                [-.08,.69,.49],[.21,.67,.43],[.37,.62,.34],[.452,.515,.24],[.48,.39,.19]];
-              const shell=group(fixed,0,topY,0);
-              housing(shell,carbon,stations.map(([z,w,h])=>[z*length,w,-.21,h,d*(w+.019)]));
-              housing(shell,gun,stations.map(([z,w])=>[z*length,w+.018,-.105,-.064,d*(w+.019)]));
-              for(const z of [-.33,-.12,.12,.32]){
-                box(shell,rubber,d*1.29,-.08,z*length,.121,.146,.105,.023);
-                fastener(shell,d*1.36,-.072,z*length,"x",.028);
+              const stations=[[-.47,.27,.14],[-.42,.44,.25],[-.26,.54,.36],
+                [0,.57,.39],[.24,.55,.35],[.38,.47,.26],[.45,.34,.18],[.49,.23,.12]];
+              housing(shell,carbon,stations.map(([z,w,h])=>[z*length,w,-.13,h,d*(w+.14)]));
+              // Machined metallic lower flange & 5 contoured runner blisters per bank
+              housing(shell,gun,stations.map(([z,w])=>[z*length,w+.016,-.145,-.095,d*(w+.14)]));
+              for(let k=0;k<5;k++){
+                const rz=(k-2)*pitch*.84;
+                const rib=box(shell,carbon,d*.96,.04,rz,.34,.22,.22,.085);
+                rib.rotation.z=-d*.34;
+                box(shell,gun,d*.68,.395,rz,.36,.024,.045,.008);
+                cyl(shell,alloy,d*.36,-.19,rz,.048,.24,"y",12);
               }
+              // Brushed aluminum M-Power nameplate & tri-color M accent stripes on each plenum crown
+              box(shell,edge,d*.69,.404,.02,.20,.022,.76,.012);
+              box(shell,mLightBlue,d*.69,.417,.22,.16,.014,.055,.004);
+              box(shell,mDarkBlue,d*.69,.417,.15,.16,.014,.055,.004);
+              box(shell,mRed,d*.69,.417,.08,.16,.014,.055,.004);
+              box(shell,dark,d*.69,.417,-.12,.14,.014,.28,.006);
+              // Continuous stainless 10-ITB throttle linkage rail & fuel rail in the valley
+              cyl(shell,chrome,d*.18,-.15,0,.026,length*.86,"z",14);
+              cyl(shell,bronze,d*.28,-.22,0,.034,length*.82,"z",14);
             }
-            box(fixed,rubber,0,topY,0,.165,.35,length*.89,.064);
+            // Center balance bridge & dual electronic throttle actuators in the V-valley
+            for(const bz of [-.24,.24]){
+              cyl(shell,alloy,0,.08,bz*length,.085,.42,"x",18);
+              hoop(shell,gun,-.12,.08,bz*length,.092,.016,"x");
+              hoop(shell,gun,.12,.08,bz*length,.092,.016,"x");
+            }
+            for(const az of [-.10,.12]){
+              box(shell,gun,0,-.06,az*length,.24,.18,.30,.035);
+              cyl(shell,alloy,0,.04,az*length,.065,.06,"y",16);
+            }
           }
-          // Two air filter housings, with a bellows and metering collar on each inlet.
-          const airX=sign*(head*.72+1.04),airY=by-.58,airZ=length*.32;
+          // Sleek forward-tapered twin intake snorkels curving cleanly to compact angled front airboxes
+          const airX=sign*(head*.52+.56),airY=by-.34,airZ=front+.22;
           if(airCleanerMode){
-            const filter=group(fixed,airX-sign*.42,airY+.12,airZ);
-            filter.rotation.z=-sign*PI/2;
+            const filter=group(fixed,airX,airY+.06,airZ);
+            filter.rotation.z=-sign*.32;
             cleaner(0,0,0,1,filter);
           }else{
-          const air=group(fixed,airX,airY,airZ);
-          housing(air,carbon,[[-.18*length,.30,-.25,.25],[-.13*length,.439,-.39,.38],[0,.48,-.41,.407],
-            [.105*length,.445,-.34,.38],[.17*length,.36,-.24,.32]]);
-
-          box(fixed,gun,airX,airY+.13,airZ,.928,.042,length*.293,.017);
-          for(let k=-3;k<=3;k++)box(air,rubber,0,.39-.004*k*k,.18*k,.56,.04,.048,.01);
+            const air=group(fixed,airX,airY,airZ);
+            air.rotation.y=-sign*.18;
+            housing(air,carbon,[[-.44,.22,-.16,.17],[-.26,.30,-.22,.23],[.06,.31,-.22,.24],[.34,.25,-.18,.19],[.46,.16,-.12,.12]]);
+            for(let k=-2;k<=2;k++)box(air,gun,0,.225,.14*k,.36,.024,.032,.008);
           }
-          const neck=airX-sign*.42;
-          pipe(fixed,rubber,.238,[[bx,by,length*.37],[sign*1.38,by,length*.368],[sign*1.85,by-.023,length*.36],[neck,airY+.12,airZ]],true);
-          for(let k=0;k<7;k++)hoop(fixed,carbon,sign*(1.45+k*.054),by-.012,length*.365,.239,.018,"x");
-          cyl(fixed,alloy,neck,airY+.12,airZ,.253,.083,"x");
-          box(fixed,gun,neck,airY+.35,airZ,.126,.11,.155,.018);
-          line(fixed,rubber,.024,[[neck,airY+.38,airZ],[neck-sign*.28,by+.13,airZ-.1],[bx,by+.16,airZ-.22]]);
-          box(plen,carbon,0,-.19,0,.82,.34,length*.87,.12);
+          const neck=[sign*.92,by-.08,front-.06];
+          pipe(fixed,rubber,.19,[[sign*.70,by+.04,length*.39],[sign*.84,by,front-.24],neck,[airX-sign*.12,airY+.05,airZ-.18]],true);
+          for(let k=0;k<5;k++)hoop(fixed,chrome,sign*(.76+k*.04),by+.01-k*.02,front-.24+k*.045,.198,.014,"z");
+          cyl(fixed,alloy,...neck,.215,.11,"z",24);
+          box(fixed,gun,neck[0],neck[1]+.20,neck[2],.11,.09,.12,.016);
         }else{
           if(rearBoxer){
             const barrel=turbos?alloy:carbon;
@@ -11387,6 +11683,11 @@ function assembleMotor(p,spec,outer){
           box(plen,gun,0,-.035,0,width+.035,.039,length*.87,.015);
           for(let k=0;k<row.cylinders.length*2;k++)
             box(plen,casing,0,.036,(k+.5-row.cylinders.length)*pitch*.41,width+.04,.675,.046,.017);
+          if(cooler==="integrated"){
+            // Integrated water-to-air charge cooler core plate & coolant bleed ports on top of S58/B58 plenum.
+            box(plen,alloy,0,.345,0,width*.72,.042,length*.62,.014);
+            for(const kz of [-.22,.22])cyl(plen,alloy,.26,.38,kz*length,.055,.09,"y");
+          }
           }
         }
         if(outer&&p.aspiration==="super"){
@@ -11447,26 +11748,38 @@ function assembleMotor(p,spec,outer){
         }
       }else{
       if(family==="S63"){
-        // Separate cast cam cover, stiffening ribs and ignition modules.
-        box(cover,alloy,0,coverY+.12,0,side*1.74,.10,coverLength*.94,.045);
+        // Separate composite cam cover, stiffening ribs and ignition modules.
+        box(cover,coverFinish,0,coverY+.12,0,side*1.74,.10,coverLength*.94,.045);
         for(let j=0;j<4;j++){
           const z=(j-1.5)*pitch;
-          box(cover,alloy,0,coverY+.175,z,side*1.40,.043,.069,.016);
+          box(cover,gun,0,coverY+.175,z,side*1.40,.043,.069,.016);
           for(const d of [-1,1])fastener(cover,d*side*.82,coverY+.12,z,"y",.022);
         }
         pipe(cover,gun,.018,[[-side*.64,coverY+.18,-coverLength*.38],[-side*.64,coverY+.18,coverLength*.38]]);
       }else if(flat){
         for(let j=-3;j<=3;j++)box(cover,alloy,j*.115,coverY+.20,0,.045,.077,coverLength*.82,.016);
       }
-      box(cover,family==="S63"?alloy:coverFinish,0,coverY,0,side*2+.135,.286,coverLength,.12);
+      box(cover,coverFinish,0,coverY,0,side*2+.135,.286,coverLength,.12);
       if(family==="S85"){
-        box(cover,alloy,0,coverY+.122,0,side*1.76,.12,coverLength*.94,.06);
+        // Sculpted S85 cast-magnesium valve covers, 5 ignition coils + harness & twin-lobe front VANOS domes
+        box(cover,coverFinish,0,coverY+.11,0,side*1.82,.11,coverLength*.96,.045);
+        for(const d of [-1,1])box(cover,alloy,d*side*.62,coverY+.165,0,.14,.055,coverLength*.90,.025);
+        box(cover,dark,0,coverY+.155,0,side*.66,.055,coverLength*.88,.018);
+        cyl(cover,rubber,-side*.38,coverY+.185,0,.032,coverLength*.88,"z",12);
         for(let k=0;k<5;k++){
           const z=(k-2)*pitch;
-          const bump=mesh(cover,new T.SphereGeometry(1,20,12),alloy,side*.26,coverY+.19,z);
-          bump.scale.set(.28,.14,.30);
-          fastener(cover,-side*.56,coverY+.2,z,"y",.035);
+          box(cover,carbon,0,coverY+.20,z,.28,.09,.24,.025);
+          box(cover,gun,0,coverY+.248,z,.18,.025,.14,.008);
+          line(cover,rubber,.02,[[-side*.38,coverY+.185,z],[-.16,coverY+.22,z],[0,coverY+.22,z]]);
+          for(const d of [-1,1])fastener(cover,d*side*.86,coverY+.14,z,"y",.025);
         }
+        // Iconic S85 twin-lobe front VANOS solenoid housings
+        for(const d of [-1,1]){
+          cyl(cover,alloy,d*side*.42,coverY+.06,coverLength*.50+.08,.22,.22,"z",24);
+          cyl(cover,edge,d*side*.42,coverY+.06,coverLength*.50+.19,.16,.055,"z",20);
+          fastener(cover,d*side*.42,coverY+.06,coverLength*.50+.222,"z",.028);
+        }
+        box(cover,alloy,0,coverY+.04,coverLength*.50+.05,side*1.32,.30,.14,.045);
       }else if(inline){
         const crown=family==="S55"?.26:family==="B58"?.195:.31;
         const stations=family==="B58"?[[-.49,.65],[-.44,1.0],[-.23,1.08],[.11,1.02],[.24,.84],[.43,.80],[.48,.55]]:
@@ -11503,11 +11816,11 @@ function assembleMotor(p,spec,outer){
         fastener(cover,d*side,coverY+.105,(k-(row.cylinders.length-1)/2)*pitch,"y",.032);
     }
     if(outer && cooler==="top" && turbos){
-      const y=topY-.10;
-      box(fixed,alloy,-1.09,y,-.13,1.25,.63,length*.69,.093);
-      for(const d of [-1,1])box(fixed,carbon,-1.09,y,-.13+d*length*.343,1.27,.67,.32,.116);
-      for(let j=0;j<18;j++)box(fixed,gun,-1.09,y+.317,-.13+length*.586*(j/17-.5),1.16,.024,.021);
-      pipe(fixed,rubber,.226,[[-1.09,y,length*.32],[-1.27,y-.12,front+.02],[-1.42,deck+.62,front],[...plenums[0]]],true);
+      const y=topY+.02;
+      box(fixed,alloy,-.82,y,.06,1.18,.52,length*.66,.085);
+      for(const d of [-1,1])box(fixed,carbon,-.82,y,.06+d*length*.325,1.20,.56,.28,.105);
+      for(let j=0;j<18;j++)box(fixed,gun,-.82,y+.265,.06+length*.56*(j/17-.5),1.10,.024,.021);
+      pipe(fixed,rubber,.216,[[-.82,y,length*.36],[-1.12,y-.08,front+.12],[-1.32,deck+.58,front],[...plenums[0]]],true);
     }
   }
   // Collectors are partitioned by cylinder for inline, by bank for opposed
@@ -11721,14 +12034,15 @@ function assembleMotor(p,spec,outer){
       }
       if(family==="S63"){
         // Bank-mounted water-to-air coolers and short compressor ducts.
-        // The F90 cooler outlets share a pressure-equalization connection.
+        // F90 M5 uses crinkle-black intercooler housings & matte black charge ducts; F10 M5 uses cast aluminum.
+        const isF90= /F90/i.test(p.name+" "+p.id);
         const row=rows[d>0?0:1],cz=front*.52;
-        const center=world(row,d*(side+.72),head+.14,cz);
-        const local=(xx,yy,zz)=>world(row,d*(side+.72+xx),head+.14+yy,cz+zz);
+        const center=world(row,d*(side+.42),head+.44,cz);
+        const local=(xx,yy,zz)=>world(row,d*(side+.42+xx),head+.44+yy,cz+zz);
         if(outer){
           const coolerBody=group(fixed,...center);
           coolerBody.name="水冷中冷器 "+(i+1);coolerBody.rotation.z=row.tilt;
-          box(coolerBody,alloy,0,0,0,.83,.48,1.05,.065);
+          box(coolerBody,isF90?coverFinish:alloy,0,0,0,.83,.48,1.05,.065);
           for(const end of [-1,1]){
             box(coolerBody,carbon,0,0,end*.51,.82,.47,.16,.045);
             cyl(coolerBody,gun,0,0,end*.62,.175,.19,"z");
@@ -11740,18 +12054,18 @@ function assembleMotor(p,spec,outer){
         // The charge duct passes around the front face of the heads,
         // clear of the removable cover and the accessory drive.
         const chargePts=[[x+d*.40,y+.17,z+.12],[x+d*.57,y+.38,z+.32],
-          [d*1.25,Math.max(y+.62,2.72),front+.43],
-          [d*2.12,2.35,front+.48],[d*2.68,1.68,front+.53],local(0,0,.66)];
-        const outletPts=[local(0,0,-.66),local(0,-.28,-.82),
+          [d*1.12,Math.max(y+.62,2.72),front+.43],
+          [d*1.85,2.45,front+.48],[d*2.25,1.88,front+.53],local(0,0,.66)];
+        const outletPts=[local(0,0,-.66),local(0,-.24,-.82),
           world(row,d*(side+.58),deck+.13,cz-.85)];
-        const airCenter=world(row,d*(side+1.60),deck+.10,front*.70);
-        const airPort=[airCenter[0],airCenter[1],front*.70+.44];
+        const airCenter=world(row,d*(side+1.28),deck+.24,front*.72);
+        const airPort=[airCenter[0],airCenter[1],front*.72+.44];
         const inletPts=[[x,y,z+.35],[x,y,z+.68],[d*.48,y+.50,z+1.20],
-          [d*.48,Math.max(y+.55,2.70),front+.62],[d*2.35,.54,front+1.03],
-          [d*3.30,.24,front*.70+.75],airPort];
+          [d*.48,Math.max(y+.55,2.70),front+.62],[d*2.05,.62,front+1.03],
+          [d*2.85,.34,front*.72+.75],airPort];
         if(outer){
-          pipe(fixed,alloy,.155,chargePts,true,"duct");
-          pipe(fixed,alloy,.17,outletPts,true,"duct");
+          pipe(fixed,isF90?carbon:alloy,.155,chargePts,true,"duct");
+          pipe(fixed,isF90?carbon:alloy,.17,outletPts,true,"duct");
           pipe(fixed,rubber,.18,inletPts,true,"duct");
           const air=group(fixed,...airCenter);
           air.name="進氣濾盒 "+(i+1);air.rotation.z=row.tilt;
@@ -11768,18 +12082,19 @@ function assembleMotor(p,spec,outer){
       }else{
       const start=[x,y+.34,z+.21];
       const end=[...plenums[i%plenums.length]];
-      if(cooler==="top")end.splice(0,3,-1.09+(i?-.29:.29),topY-.1,-.13-length*.35);
+      if(cooler==="top")end.splice(0,3,-.82+(i?-.26:.26),topY+.02,.06+length*.33);
       else if(outlets>plenums.length)end[0]+=(i?-.24:.24);
       if(outer)cyl(fixed,gun,...end,.224,.29,"z");
       else{
         flow(cold,.16,[[x,y,z+.33],[x,y+.10,z+.23],start]);
-        if(cooler==="top")flow(charge,.18,[end,[-1.09,topY-.1,length*.32],[-1.27,topY-.22,front+.02],[-1.42,deck+.62,front],plenums[0]]);
+        if(cooler==="top")flow(charge,.18,[end,[-.82,topY+.02,length*.36],[-1.12,topY-.06,front+.12],[-1.32,deck+.58,front],plenums[0]]);
         else if(outlets>plenums.length)flow(charge,.15,[end,plenums[0]]);
       }
       const chargeTube=(g,m,r,points,clamps)=>outer?pipe(g,m,r,points,clamps,"duct"):flow(charge,r,points);
       if(cooler==="top"){
-        const back=-front-.32-i*.54;
-        chargeTube(fixed,carbon,.183,[start,[x+.46+i*.46,y+.76,z+.21],[x+.52+i*.46,head+.14,back],[.42,topY-.11,back],[end[0],end[1],back],end],true);
+        // S55 charge pipes sweep forward around the timing cover up into the front of the top-mount intercooler.
+        const fwd=front+.26+i*.26;
+        chargeTube(fixed,carbon,.178,[start,[x+.38+i*.30,y+.55,z+.32],[x+.42+i*.30,head+.12,fwd],[.35,topY+.02,fwd],[end[0],end[1],fwd],end],true);
       }else{
         const face=front+.61+(rearBoxer?0:i*.43);
         const points=[start,[x+d*.25,y+.7,z],[x+d*.18,y+.81,face]];
@@ -11805,8 +12120,9 @@ function assembleMotor(p,spec,outer){
           chargeTube(fixed,carbon,.175,[...points.slice(0,-1),[x,y+.81,face-.17]],true);
           chargeTube(fixed,carbon,.175,[[x,y+1.18,face],[x,y+1.52,face],outlet,end],true);
         }else{
-          const over=Math.max(head+.86,end[1]+.46)+.42*i;
-          chargeTube(fixed,carbon,.175,[...points,[x,over,face],[end[0],over,face],outlet,end],true);
+          // S58 & B58 route charge pipes around the front of the timing cover into the integrated intercooler plenum.
+          const fwdZ=front+.42+i*.20, fwdY=deck-.05+i*.18;
+          chargeTube(fixed,carbon,.165,[start,[x+.22,y+.46,z+.28],[x+.24,fwdY,fwdZ],[0,fwdY-.08,fwdZ+.06],[end[0],fwdY,fwdZ],outlet,end],true);
         }
       }
       const intakeX=rearBoxer?x+d*.73:hot?d*(head*.71+1.64):x+d*1.05;
@@ -11837,21 +12153,41 @@ function assembleMotor(p,spec,outer){
       // The close-coupled S63 catalysts sit in the valley directly
       // behind the turbines. The flex sections descend behind the flywheel.
       const down=rearBoxer?[[x,startY,outletZ],[x,startY,endZ+.22],[endX,outletY,endZ]]:family==="S63"?[
-        [x,y,z-.38],[d*.53,y+.17,z-.65],
-        [d*.53,y+.17,-front+.02],
-        [d*.65,y+.13,-front-.32],
-        [d*1.02,1.15,-front-.76],
-        [d*1.22,.05,-front-1.10],
-        [d*1.25,-.95,-front-1.52],
-        [endX,outletY,endZ+.24],
+        [x,y,z-.38],
+        [d*.53,y+.14,z-.74],
+        [d*.53,y+.17,-front+.06],
+        [d*.66,y+.08,-front-.36],
+        [d*.96,1.12,-front-.78],
+        [d*1.16,.12,-front-1.14],
+        [d*1.20,-.84,-front-1.50],
+        [d*1.15,-1.42,-front-1.80],
+        [endX,outletY,endZ+.90],
         [endX,outletY,endZ]
       ]:[[x,startY,outletZ],
-        [x,y-.17,z-.72],[endX,outletY,Math.max(-front-.23,z-1.15)],
-        [endX,outletY,-front-.45],[endX,outletY,endZ]];
+        [x,y-.22,z-.62],
+        [(x+endX)*.5,(y+outletY)*.5,Math.min(z-1.02,-front*.55)],
+        [endX,outletY,endZ+1.00],
+        [endX,outletY,endZ]];
       const bore=clamp((p.audio.modelFrontDiameter??exhaustSizeDefaults(p).modelFrontDiameter)/200,.125,.6);
       if(outer){
         heatSources.push({parent:root,point:V(...down[Math.min(2,down.length-1)]),radius:bore*1.7,kind:"downpipe"});
-        pipe(fixed,hotDownpipe,bore,down);
+        if(family==="S63"){
+          // Taper cleanly from the S63 turbine discharge nozzle (.185) up to the downpipe bore so it never engulfs the housing.
+          const dpCurve=new T.CatmullRomCurve3(down.map(a=>V(...a)),false,"centripetal");
+          const dpGeo=new T.TubeGeometry(dpCurve,Math.max(36,down.length*10),bore,20,false);
+          const pos=dpGeo.getAttribute("position"),segs=dpGeo.parameters.tubularSegments,rSegs=dpGeo.parameters.radialSegments;
+          for(let j=0;j<=segs;j++){
+            const t=j/segs;
+            if(t>=.18)break;
+            const c=dpCurve.getPointAt(t),s=t/.18,k=(.185/bore)+(1-.185/bore)*(s*s*(3-2*s));
+            for(let n=0;n<=rSegs;n++){
+              const idx=j*(rSegs+1)+n;
+              pos.setXYZ(idx,c.x+(pos.getX(idx)-c.x)*k,c.y+(pos.getY(idx)-c.y)*k,c.z+(pos.getZ(idx)-c.z)*k);
+            }
+          }
+          pos.needsUpdate=true;dpGeo.computeVertexNormals();
+          mesh(fixed,dpGeo,hotDownpipe,0,0,0);
+        }else pipe(fixed,hotDownpipe,bore,down);
         if(family==="S63"){
           // Stainless catalyst shell in the hot V, aligned with the
           // turbine discharge. The smaller flex joint follows the bend.
@@ -12118,13 +12454,13 @@ function assembleMotor(p,spec,outer){
     if(!isExterior)for(const m of [steel,brushedTi,seam,weldGold]){m.transparent=true;m.opacity=.36;m.depthWrite=false}
     const add=(g,m,x,y,z)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);o.userData.exhaust=true;root.add(o);return o};
     const tube=(points,r,mat=steel,endRadius=r)=>{
-      const curve=new T.CatmullRomCurve3(points.map(V));
+      const curve=new T.CatmullRomCurve3(points.map(V),false,"centripetal");
       if(!isExterior){
         const bridge=points.length===2&&points[0][0]*points[1][0]<0;
         traceGas(root,curve,r,0xff873d,-1,0,bridge);
         mat=new T.MeshBasicMaterial({color:0x9ba7ad,transparent:true,opacity:.14,depthWrite:false});
       }
-      const geometry=new T.TubeGeometry(curve,Math.max(28,points.length*13),r,18,false);
+      const geometry=new T.TubeGeometry(curve,Math.max(36,points.length*16),r,20,false);
       if(isExterior && (mat===steel || mat===frontPipeMat)){
         const material=steel.clone();
         material.color.set(0xffffff);
@@ -12185,9 +12521,9 @@ function assembleMotor(p,spec,outer){
     const lip=new T.MeshStandardMaterial({color:0xa7aaac,metalness:.80,roughness:.32,side:T.DoubleSide});
     const vBandClamp=(x,y,z,rad,rotY=0)=>{
       const g=new T.Group();
-      const band=new T.Mesh(new T.TorusGeometry(rad*1.06,rad*.11,10,24),lip);
-      const lug=new T.Mesh(new T.BoxGeometry(rad*.35,rad*.22,rad*.24),brassHanger);
-      lug.position.set(rad*1.12,0,0);
+      const band=new T.Mesh(new T.TorusGeometry(rad*1.01,rad*.09,10,24),lip);
+      const lug=new T.Mesh(new T.BoxGeometry(rad*.30,rad*.20,rad*.22),brassHanger);
+      lug.position.set(rad*1.08,0,0);
       g.add(band,lug);
       g.position.set(x,y,z);
       g.rotation.y=rotY;
@@ -12251,9 +12587,10 @@ function assembleMotor(p,spec,outer){
       vBandClamp(x,y,end+length*.95,radius*.98);
       add(new T.CylinderGeometry(.025,.025,.32,8),steel,x,y+radius+.14,end+length*.65);
       if(withValve){
-        const act=add(new T.CylinderGeometry(.11,.11,.22,12),dark,x+radius*1.15,y+.22,end+length*.85);
-        act.rotation.z=Math.PI*.2;
-        add(new T.CylinderGeometry(.025,.025,.28,8),brassHanger,x+radius*.95,y+.12,end+length*.85);
+        const sideSign=x<0?-1:1;
+        const act=add(new T.CylinderGeometry(.11,.11,.22,12),dark,x+sideSign*radius*1.15,y+.22,end+length*.85);
+        act.rotation.z=-sideSign*Math.PI*.2;
+        add(new T.CylinderGeometry(.025,.025,.28,8),brassHanger,x+sideSign*radius*.95,y+.12,end+length*.85);
       }
       flowEmitters.push({x,y,z:end-.03,r:inside});
     };
@@ -12264,16 +12601,16 @@ function assembleMotor(p,spec,outer){
       geo.scale(width/2,1,height/2);
       const body=add(geo,brushedTi,x,y,z);body.rotation.x=Math.PI/2;
       if(isExterior){
-        // TIG weld seam ribs, stamped reinforcement bands & optional titanium heat-tint collars
-        for(const dz of [-.46,-.20,0,.20,.46]){
+        // Flush TIG weld seam ribs & optional titanium heat-tint collars
+        for(const dz of [-.45,-.20,0,.20,.45]){
           const isEnd=Math.abs(dz)>.4;
-          const rim=new T.CylinderGeometry(1,1,isEnd?.055:.038,36,1,true);
-          rim.scale(width*(isEnd?.414:.506),1,height*(isEnd?.414:.506));
-          const ring=add(rim,isEnd&&heatTint?burntGold:seam,x,y,z+dz*len);ring.rotation.x=Math.PI/2;
+          const rim=new T.TorusGeometry(1,.026,8,36);
+          rim.scale(width*(isEnd?.414:.502),height*(isEnd?.414:.502),1);
+          add(rim,isEnd&&heatTint?burntGold:seam,x,y,z+dz*len);
         }
         if(heatTint){
           const tint=new T.CylinderGeometry(1,1,len*.16,36,1,true);
-          tint.scale(width*.503,1,height*.503);
+          tint.scale(width*.502,1,height*.502);
           const band=add(tint,burntBlue,x,y,z-len*.30);band.rotation.x=Math.PI/2;
         }
         // Stainless mounting straps & rubber hanger isolator
@@ -12340,22 +12677,39 @@ function assembleMotor(p,spec,outer){
       }
       for(const d of [-1,1]){
         const src=sources[d<0?0:1],x=src.x;
-        // The gearbox faces forward. Turn outboard of the flywheel, then
-        // run the converters alongside the heads, clear of the belt drive.
+        // The gearbox faces forward. Turn smoothly outboard of the flywheel, run
+        // level through the side converter, then rise cleanly into the side/rear muffler.
         const lane=d*(turbo?5.36:4.86);
-        const route=[src.toArray(),[x,src.y,start+.39],
-          [d*4.12,src.y,start+.72],[lane,src.y,start+.38],
-          [lane,src.y,1.52],[lane,src.y,.64],[lane,src.y,-.74],
-          [lane,src.y,-1.44],[lane,height,center+.68],
-          [lane-d*.62,height,center],[d*(span/2-.34),height,center]];
+        const uRad=Math.abs(lane-x)*.5, uCx=(x+lane)*.5, uCz=start+.28;
+        const uArc=[0,.25,.5,.75,1].map(f=>[uCx-d*uRad*Math.cos(f*Math.PI),src.y,uCz+Math.min(.78,uRad*.82)*Math.sin(f*Math.PI)]);
+        const route=turbo?[
+          src.toArray(),...uArc,
+          [lane,src.y,1.45],[lane,src.y,.66],[lane,src.y,-.74],
+          [lane,(src.y+height)*.5,-1.65],[lane,height,center+.82],
+          [lane-d*.56,height,center+.12],[d*(span/2-.28),height,center]
+        ]:[
+          src.toArray(),...uArc,
+          [lane,src.y,1.45],[lane,src.y,.66],[lane,src.y,-.74],
+          [lane,(src.y+height)*.5,-1.28],[lane,height,center+1.82],
+          [lane,height,center+.77],[lane,height,center+.20],
+          [lane-d*.58,height,center-.04],[d*(span/2-.28),height,center]
+        ];
         tube(route,r,frontPipeMat);
         can(lane,src.y,-.05,r*2.9,r*2.9,1.26);
         vBandClamp(x,src.y,start,r);
-        for(const z of [-.81,.71])vBandClamp(lane,src.y,z,r);
-        if(!turbo)can(lane,height,center+.77,1.55,1.17,2.10);
+        for(const z of [-.72,.62])vBandClamp(lane,src.y,z,r);
+        if(!turbo)can(lane,height,center+.77,1.55,1.17,1.96);
+        if(isExterior){
+          const inCollar=add(new T.TorusGeometry(r*1.12,r*.15,10,22),heatTint?burntGold:seam,d*(span/2-.06),height,center);
+          inCollar.rotation.y=Math.PI/2;
+        }
         const tx=d*(turbo?3.12:.58),end=start-total-.91;
         if(!isExterior)tube([route.at(-1),[tx,height,center-.44]],tubeRadius);
-        tube([[tx,height,center-.44],[tx,height,end+.97]],tubeRadius);
+        if(isExterior){
+          const outCollar=add(new T.TorusGeometry(tubeRadius*1.12,tubeRadius*.15,10,22),heatTint?burntGold:seam,tx,height,center-.78);
+          outCollar.rotation.y=0;
+        }
+        tube([[tx,height,center-.28],[tx,height,end+.91]],tubeRadius);
         exhaustTip(tx,height,end,turbo?.57:.49,.73,tubeRadius,!!p.audio.valveType);
       }
       return;
@@ -12363,42 +12717,74 @@ function assembleMotor(p,spec,outer){
     for(const [i,source] of sources.entries()){
       const d=sides[i],x=d*gap;
       const tangent=new T.Vector3(0,0,-1).transformDirection(installation.matrix);
-      const lead=source.clone().addScaledVector(tangent,.48);
-      const bend=lead.clone();bend.y=y;bend.z=Math.min(start-.52,lead.z-.27);
-      const z0=start-(compact?1.68:2.3);
-      const entry=tube([source.toArray(),lead.toArray(),bend.toArray(),[x,y,z0],[x,y,(z0+join)*.5],[x,y,join]],frontRadius,frontPipeMat,r);
+      const overlap=source.clone().addScaledVector(tangent,-.08);
+      const lead=source.clone().addScaledVector(tangent,.85);
+      const z0=start-(compact?2.10:2.85);
+      // Smooth 3D mandrel S-bend from engine exit down to the underbody tunnel (coaxial at the V-band joint).
+      const zPre=z0+1.15;
+      const bendA=[source.x+(x-source.x)*.25,source.y+(y-source.y)*.38,lead.z+(zPre-lead.z)*.34];
+      const bendB=[source.x+(x-source.x)*.75,source.y+(y-source.y)*.86,lead.z+(zPre-lead.z)*.72];
+      const entry=tube([overlap.toArray(),source.toArray(),lead.toArray(),bendA,bendB,[x,y,zPre]],frontRadius,frontPipeMat,r);
+      tube([[x,y,zPre+.04],[x,y,z0],[x,y,(z0+join)*.5],[x,y,join]],r,frontPipeMat);
       if(isExterior){
-        // A narrow joining band follows the shared downpipe tangent.
-        const joint=add(new T.TorusGeometry(frontRadius*1.025,frontRadius*.065,8,28),seam,...source.toArray());
-        joint.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),entry.getTangentAt(0));
+        // Sleek V-band flange sleeve + clamp collar aligned with the engine exit tangent.
+        const flange=add(new T.CylinderGeometry(frontRadius*1.03,frontRadius*1.03,.10,24),seam,...source.toArray());
+        flange.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),tangent);
+        const joint=add(new T.TorusGeometry(frontRadius*1.05,frontRadius*.075,10,28),seam,...source.toArray());
+        joint.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),tangent);
+        vBandClamp(x,y,join,r);
       }
-      const length=Math.min(1.88,(z0-join)*.50),z=z0-length*.57;
+      const length=Math.min(1.88,(z0-join)*.48),z=z0-length*.57;
       const axis=V([0,0,-1]);
       // S63 catalysts are already attached to the rear downpipes.
       const s63CloseCoupled=engineArchitecture(p).family==="S63";
       if(!s63CloseCoupled){
-      // Spun-metal catalytic converter with smooth tapered inlet/outlet cones
-      const catProf=[[r*.98,-.5],[r*1.52,-.32],[r*1.55,.32],[r*.98,.5]];
+      // Spun-metal catalytic converter seamlessly welded onto the front midpipe
+      const catProf=[[r,-.5],[r*1.40,-.30],[r*1.42,.30],[r,.5]];
       const catGeo=new T.LatheGeometry(catProf.map(([cr,ch])=>new T.Vector2(cr,ch*length)),32);
       const cat=add(catGeo,frontPipeMat,x,y,z);
       cat.quaternion.setFromUnitVectors(V([0,1,0]),axis);
-      const guard=add(new T.CylinderGeometry(r*1.64,r*1.64,length*.62,24,1,true,Math.PI*.5,Math.PI),seam,x,y,z);
-      guard.quaternion.copy(cat.quaternion);
-      for(const sign of [-1,1])vBandClamp(x,y,z+sign*length*.48,r*1.04);
+      for(const sign of [-1,1])vBandClamp(x,y,z+sign*length*.49,r*1.01);
       if(!compact)sensor(x,z+length*.5+.125);
       }
       flexBellows(V([x,y,join+(z0-join)*.18]),axis,r,compact?.43:.72);
       if(cross===3){
-        tube([[x,y,join],[x*.78,y,mid+.74],[0,y,mid+.39]],r);
+        tube([[x,y,join],[x*.76,y,mid+.76],[x*.24,y,mid+.46],[0,y,mid+.39]],r);
       }else if(cross===1||cross===5){
         const lift=cross===5?(d>0?.22:-.22):0;
-        tube([[x,y,join],[x*.84,y+lift*.5,mid+.76],[0,y+lift,mid],[-x*.84,y+lift*.5,mid-.76],[-x,y,split]],r);
+        tube([[x,y,join],[x*.84,y+lift*.5,mid+.76],[d*.10,y+lift,mid],[-x*.84,y+lift*.5,mid-.76],[-x,y,split]],r);
       }else tube([[x,y,join],[x,y,split]],r);
+    }
+    if(isExterior){
+      if(cross===1){
+        // Welded Siamese X-pipe merge collector housing eliminating raw tube-on-tube Z-fighting.
+        const merge=new T.CylinderGeometry(r*1.26,r*1.26,.78,24);
+        merge.scale(1.38,1,1);merge.rotateX(Math.PI/2);
+        add(merge,brushedTi,0,y,mid);
+        for(const sz of [-.38,.38]){
+          const band=new T.TorusGeometry(r*1.26,.024,8,24);
+          band.scale(1.38,1,1);
+          add(band,heatTint?weldGold:seam,0,y,mid+sz);
+        }
+      }else if(cross===3){
+        // Tapered Y-pipe merge collector cone seamlessly joining twin inlets into single midpipe.
+        const yCone=add(new T.CylinderGeometry(r*1.42,r*1.18,.64,28),brushedTi,0,y,mid+.48);
+        yCone.rotation.x=Math.PI/2;
+        vBandClamp(0,y,mid+.39,r*1.18);
+      }
     }
     if(cross===2||cross===4){
       const dz=cross===4?.76:0;
       tube([[-gap,y,mid+dz],[gap,y,mid-dz]],r*.77);
-      for(const d of [-1,1])vBandClamp(d*gap*.49,y,mid-d*dz*.49,r*.77,Math.atan2(gap,-dz));
+      const ang=Math.atan2(gap,-dz);
+      for(const d of [-1,1]){
+        vBandClamp(d*gap*.49,y,mid-d*dz*.49,r*.77,ang);
+        if(isExterior){
+          // Saddle weld collars where the H/Z crossover tube joins the left & right midpipes.
+          const saddle=add(new T.TorusGeometry(r*.86,r*.14,8,20),heatTint?weldGold:seam,d*(gap-r*.62),y,mid-d*dz*.82);
+          saddle.rotation.y=ang;
+        }
+      }
     }
     const merged=cross===3;
     const lanes=merged?[0]:sides;
@@ -12411,14 +12797,18 @@ function assembleMotor(p,spec,outer){
     const factor=available/routeStart;
     const oval=(x,z,w,h,len)=>can(x,y,tail+fitZ(z),w,h,len*factor);
     const feeds=[];
-    const path=(d,points,rad=r)=>{
-      const curve=tube(points.map(([x,z,h=0])=>[d*x,y+h,tail+fitZ(z)]),rad);
+    const path=(d,points,rad=r,endRad=rad)=>{
+      const curve=tube(points.map(([x,z,h=0])=>[d*x,y+h,tail+fitZ(z)]),rad,steel,endRad);
       if(!isExterior)feeds.push(curve.points.at(-1));
     };
-    const feed=(d,points)=>path(d,[[lanes.length===1?0:gap,routeStart],...points],frontRadius);
+    const feed=(d,points)=>{
+      const sx=lanes.length===1?0:gap;
+      if(isExterior)vBandClamp(d*sx,y,tail+fitZ(routeStart),r);
+      path(d,[[sx,routeStart],...points],r,rearRadius);
+    };
     function pressed(x,z,h,outline){
       const s=new T.Shape();
-      if(x<0)outline=outline.map(([u,v])=>[-u,v]);
+      if(x<0)outline=outline.map(([u,v])=>[-u,v]).reverse();
       outline.forEach(([a,b],i)=>i?s.lineTo(a,b*factor):s.moveTo(a,b*factor));
       s.closePath();
       const body=new T.ExtrudeGeometry(s,{depth:h-.22,bevelSize:.12,bevelThickness:.11,bevelSegments:5});
@@ -12448,21 +12838,25 @@ function assembleMotor(p,spec,outer){
         }
       }
     }
-    function exitPipe(d,x,z,tx,tz,rad,valve){
+    function exitPipe(d,x,z,tx,tz,rad,valve,hasCollar=true){
+      const inletZ=tail+fitZ(z), reducerZ=tail+tz+.97;
       if(!isExterior){
         const inlet=feeds.filter(v=>v.z>tail+.5).sort((a,b)=>Math.abs(a.x-d*x)-Math.abs(b.x-d*x))[0];
-        if(inlet&&z>0)tube([inlet.toArray(),[d*x,y,tail+fitZ(z)]],tubeRadius);
-      } else {
+        if(inlet&&z>0)tube([inlet.toArray(),[d*x,y,inletZ]],tubeRadius);
+      } else if(hasCollar) {
         // Flanged TIG weld collar where the exit pipe emerges from the rear muffler housing
-        const collar=add(new T.TorusGeometry(tubeRadius*1.12,tubeRadius*.16,10,22),heatTint?burntGold:seam,d*x,y,tail+fitZ(z));
+        const collar=add(new T.TorusGeometry(tubeRadius*1.12,tubeRadius*.16,10,22),heatTint?burntGold:seam,d*x,y,inletZ);
         collar.rotation.y=0;
       }
-      // Work in installed coordinates. Scaling only the positive Z stations
-      // used to fold the final elbow back over its reducer on short systems.
-      const inletZ=tail+fitZ(z), reducerZ=tail+tz+.97;
-      const dz=inletZ-reducerZ;
-      tube([[d*x,y,inletZ],[d*x,y,inletZ-.19*dz],
-        [d*tx,y,reducerZ+.25*dz],[d*tx,y,reducerZ]],rearRadius,steel,tubeRadius);
+      // Overlap slightly inside the muffler wall and tip reducer so angled views never expose hairline gaps.
+      const startZ=inletZ+(hasCollar?.18:0), endZ=reducerZ-.06;
+      const dz=startZ-endZ;
+      tube([[d*x,y,startZ],[d*x,y,startZ-.22*dz],
+        [d*tx,y,endZ+.26*dz],[d*tx,y,endZ]],rearRadius,steel,tubeRadius);
+      if(isExterior){
+        const weld=add(new T.TorusGeometry(tubeRadius*1.04,tubeRadius*.08,8,22),heatTint?weldGold:seam,d*tx,y,reducerZ);
+        weld.rotation.y=0;
+      }
       exhaustTip(d*tx,y,tail+tz,rad,.73,tubeRadius,valve&&!!p.audio.valveType);
     }
     const pair=fn=>{fn(-1);fn(1)};
@@ -12504,7 +12898,7 @@ function assembleMotor(p,spec,outer){
         });
       },
       f80(){
-        pressed(0,1.25,1.21,[[-3.94,.61],[-2.45,1.03],[2.45,1.03],[3.94,.61],[3.94,-.82],[2.7,-1.12],[-2.7,-1.12],[-3.94,-.82]]);
+        pressed(0,1.25,1.38,[[-3.94,.61],[-2.45,1.03],[2.45,1.03],[3.94,.61],[3.94,-.82],[2.7,-1.12],[-2.7,-1.12],[-3.94,-.82]]);
         pressed(0,11.77,.96,[[-1.24,1.24],[1.24,1.24],[1.24,-.94],[.8,-1.43],[-.8,-1.43],[-1.24,-.94]]);
         pair(d=>{
           feed(d,[[gap,9.12],[1.07,6.2,.28],[2.18,4.4,.38],[2.91,1.72]]);
@@ -12516,17 +12910,22 @@ function assembleMotor(p,spec,outer){
         pair(d=>{
           feed(d,[[gap,10.3],[1.64,7.14,.49],[3.16,4.52,.36],[3.16,2.6],[2.81,1.93]]);
           oval(d*2.81,1.25,1.82,1.34,2.06);
-          path(d,[[3.16,3.46,.17],[4.05,2.25],[4.06,.8],[3.58,-.4]],tubeRadius);
-          exitPipe(d,2.54,.47,2.39,-1.82,.52,false);
-          exitPipe(d,3.58,-.4,3.58,-1.84,.52,true);
+          // External valved bypass branches cleanly from the feed pipe at z=4.52 with no floating collar at z=-0.4.
+          path(d,[[3.16,4.52,.36],[3.82,3.10,.16],[4.02,1.45,0],[3.82,.35,0],[3.58,-.40,0]],rearRadius,tubeRadius);
+          if(isExterior)vBandClamp(d*3.16,y+.36,tail+fitZ(4.52),rearRadius*1.05);
+          exitPipe(d,2.54,.47,2.39,-1.82,.52,false,true);
+          exitPipe(d,3.58,-.40,3.58,-1.84,.52,true,false);
         });
       },
       b58(){
-        if(lanes.length===1)path(1,[[0,routeStart],[0,10.7],[.55,7.6,.35],[.55,4.43,.48],[-1.13,1.86]],r*1.22);
-        else pair(d=>feed(d,[[gap,8],[1.18,5,.36],[1.34,1.97]]));
+        if(lanes.length===1){
+          const startR=merged?r*1.18:r;
+          if(isExterior)vBandClamp(0,y,tail+fitZ(routeStart),startR);
+          path(1,[[0,routeStart],[0,10.7],[.55,7.6,.35],[.55,4.43,.48],[-1.13,1.86]],startR,rearRadius*1.12);
+        }else pair(d=>feed(d,[[gap,8],[1.18,5,.36],[1.34,1.97]]));
         oval(0,12.26,lanes.length===1?1.54:2.8,1.24,2.62);
-        pressed(0,1.16,1.31,[[-3.62,.85],[-1.31,1.17],[2.66,1.17],[3.62,.35],[3.62,-.97],[-3.62,-.97]]);
-        pair(d=>exitPipe(d,3.21,.45,3.63,-1.53,.54,true));
+        pressed(0,1.16,1.31,[[-3.62,.72],[-2.95,1.12],[2.95,1.12],[3.62,.72],[3.62,-.97],[-3.62,-.97]]);
+        pair(d=>exitPipe(d,3.21,.34,3.63,-1.53,.54,true));
       },
       gt2(){
         pair(d=>{
@@ -12555,7 +12954,7 @@ function assembleMotor(p,spec,outer){
         });
       }
     };
-    const variant=model.exhaustKit||(/f80-550/i.test(name)?"tuned":/340i/i.test(name)?"b58":/gtr|vr38/i.test(name)?"gtr":name.toLowerCase().match(/e60|f10|f90|g80|f80|gt2|gt3/)?.[0]);
+    const variant=model.exhaustKit||(/340i/i.test(name)?"b58":/gtr|vr38/i.test(name)?"gtr":name.toLowerCase().match(/e60|f10|f90|g80|f80|gt2|gt3/)?.[0]);
     if(Object.hasOwn(systems,variant) && !model.rearCan && !model.tips && !model.resonator){
       systems[variant]();
       return;
@@ -12656,7 +13055,7 @@ function assembleMotor(p,spec,outer){
     // A short, turbulent volume appears only when a recorded exhaust event
     // reaches the outlet. The box bounds the ray march and is never rendered.
     const flameMat=()=>new T.ShaderMaterial({
-      transparent:true,depthWrite:false,side:T.FrontSide,
+      transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.FrontSide,
       uniforms:{uAge:{value:0},uPower:{value:0},uSeed:{value:0}},
       vertexShader:`
         varying vec3 localPos,ray;
@@ -12683,26 +13082,27 @@ function assembleMotor(p,spec,outer){
           float span=max(0.,min(exitT.x,min(exitT.y,exitT.z)));
           vec3 rgb=vec3(0.);
           float opacity=0.;
-          for(int j=0;j<12;j++){
-            vec3 q=localPos+d*span*(float(j)+.5)/12.;
+          for(int j=0;j<18;j++){
+            vec3 q=localPos+d*span*(float(j)+.5)/18.;
             float z=clamp((1.-q.z)*.5,0.,1.);
-            vec3 adv=q*vec3(1.2,1.2,1.6)+vec3(uSeed,0.,uAge*13.);
+            vec3 adv=q*vec3(1.3,1.3,1.8)+vec3(uSeed,0.,uAge*17.);
             float n=turbulence(adv);
-            vec2 center=vec2(sin(z*7.+uAge*9.+uSeed),cos(z*9.-uAge*7.))*z*.19;
-            float radius=(.57+.32*sin(min(1.,z*2.)*3.14159))*pow(max(.001,1.-z),.72);
+            vec2 center=vec2(sin(z*8.+uAge*12.+uSeed),cos(z*10.-uAge*9.))*z*.18;
+            float radius=(.62+.34*sin(min(1.,z*2.)*3.14159))*pow(max(.001,1.-z),.65);
             float distanceToAxis=length(q.xy-center);
-            float density=1.-smoothstep(radius*.52,radius*1.19,distanceToAxis+n*.17);
-            density*=smoothstep(0.,.045,z)*(1.-smoothstep(.76,1.,z));
-            float a=clamp(density*uPower*span*.19,0.,.75);
-            vec3 blue=vec3(.20,.43,1.);
-            vec3 orange=mix(vec3(1.,.57,.13),vec3(.93,.11,.015),z);
-            vec3 c=mix(blue,orange,smoothstep(.08,.31,z));
-            c=mix(c,vec3(1.,.91,.65),density*density*(1.-z)*.65);
+            float density=1.-smoothstep(radius*.48,radius*1.22,distanceToAxis+n*.18);
+            density*=smoothstep(0.,.035,z)*(1.-smoothstep(.74,1.,z));
+            float mach=pow(max(0.,cos(z*24.-uAge*36.-uSeed)),3.5)*(1.-smoothstep(.05,.52,z))*smoothstep(0.,.03,z);
+            float a=clamp((density+mach*.45)*uPower*span*.16,0.,.88);
+            vec3 blue=vec3(.22,.52,1.)+vec3(.65,.85,1.)*mach;
+            vec3 orange=mix(vec3(1.,.54,.10),vec3(.92,.12,.015),z);
+            vec3 c=mix(blue,orange,smoothstep(.08,.36,z));
+            c=mix(c,vec3(1.,.94,.72),clamp(density*density*(1.-z)*.72+mach*.55,0.,1.));
             rgb+=(1.-opacity)*a*c;
             opacity+=(1.-opacity)*a;
           }
-          if(opacity<.008)discard;
-          gl_FragColor=vec4(rgb/max(.001,opacity),opacity);
+          if(opacity<.006)discard;
+          gl_FragColor=vec4(rgb,opacity);
           #include <encodings_fragment>
         }`
     });
@@ -12712,8 +13112,8 @@ function assembleMotor(p,spec,outer){
       const jet=new T.Mesh(bounds,flameMat());
       jet.position.z=-1;
       group.add(jet);
-      const flashLight=new T.PointLight(0xff6b22,0,3.0);
-      flashLight.position.set(0,0,-.32);
+      const flashLight=new T.PointLight(0xff7722,0,4.5);
+      flashLight.position.set(0,0,-.38);
       group.add(flashLight);
       group.position.set(port.x,port.y,port.z);
       group.userData.seed=i*2.17;
@@ -12725,30 +13125,37 @@ function assembleMotor(p,spec,outer){
     if(!flowCloud)return;
     const nowMs=performance.now();
     const age=(nowMs-lastExhaustBurst.time)/1000;
-    const life=.075+Math.min(1,lastExhaustBurst.strength)*.095;
-    const burstActive=active && age>=0 && age<life && lastExhaustBurst.strength>.22;
+    const life=.09+Math.min(1.4,lastExhaustBurst.strength)*.13;
+    const burstHit=active && age>=0 && age<life && lastExhaustBurst.strength>.18;
+    const egt=motion.egt??motion.exhaustTemp??320;
+    const thermalFactor=clamp((egt-240)/420,.38,1.35);
+    const burstPower=burstHit?Math.min(1.8,Math.max(0,(lastExhaustBurst.strength-.18)/.65))*(Math.sin(Math.PI*Math.min(1,age/life))**.38):0;
+    const limiterPulse=active && motion.limiter?(.55+.45*Math.sin(nowMs*.14)**2)*(.75+.35*thermalFactor):0;
+    const shiftFlash=active && (motion.shiftCut||0)>.15 && rpm>(engine.redline||7000)*.58?Math.min(1.25,(motion.shiftCut||0)*1.4):0;
+    const baseFlame=Math.max(burstPower,limiterPulse,shiftFlash)*thermalFactor;
+    const flameActive=active && baseFlame>.10;
+    const flameAge=burstHit?age:(nowMs*.001)%10;
     for(let i=0;i<flameGroups.length;i++){
       const flame=flameGroups[i];
-      flame.visible=burstActive;
-      if(burstActive){
-        const envelope=Math.sin(Math.PI*Math.min(1,age/life))**.42;
-        const flicker=.85+.25*Math.sin(nowMs*.08+i*1.9);
+      flame.visible=flameActive;
+      if(flameActive){
+        const flicker=.82+.28*Math.sin(nowMs*.09+i*2.1);
         // Separate banks receive different pulses. Paired tips on one bank
         // share the pulse; a merged pipe distributes it more evenly.
         const bank=flowEmitters[i].x<0?-1:1;
-        const pulseBank=Math.sin(lastExhaustBurst.time*.017)>0?1:-1;
-        const merged=engine.audio?.crossPipe===3;
-        const share=merged?.80:bank===pulseBank?1:.26;
-        const power=Math.min(1.5,Math.max(0,(lastExhaustBurst.strength-.22)/.78))*envelope*flicker*share;
+        const pulseBank=Math.sin((burstHit?lastExhaustBurst.time:nowMs)*.019)>0?1:-1;
+        const merged=engine.audio?.crossPipe===3||motion.limiter;
+        const share=merged?.88:bank===pulseBank?1:.34;
+        const power=Math.min(1.9,baseFlame)*flicker*share;
         const jet=flame.children[0],light=flame.children[1];
-        const radius=flowEmitters[i].r*(.92+power*.19);
-        const length=radius*(2.8+power*(3.5+load*2.1));
+        const radius=flowEmitters[i].r*(1.02+power*.28);
+        const length=radius*(3.4+power*(5.6+load*2.6));
         jet.scale.set(radius,radius,length*.5);
         jet.position.z=-length*.5;
-        jet.material.uniforms.uAge.value=age;
-        jet.material.uniforms.uPower.value=power*1.3;
+        jet.material.uniforms.uAge.value=flameAge;
+        jet.material.uniforms.uPower.value=power*1.45;
         jet.material.uniforms.uSeed.value=flame.userData.seed;
-        light.intensity=power*1.8;
+        light.intensity=power*3.2;
       }
     }
     flowCloud.material.uniforms.pixelScale.value=height/(2*Math.tan(camera.fov*Math.PI/360));
@@ -12764,10 +13171,10 @@ function assembleMotor(p,spec,outer){
       if(q.life>0){
         q.life-=dt;
         q.x+=q.vx*dt;q.y+=q.vy*dt;q.z-=q.speed*dt;
-        q.vx*=Math.exp(-2.1*dt);q.vy+=.36*dt;
+        q.vx*=Math.exp(-2.1*dt);q.vy+=q.spark?-4.4*dt:.36*dt;
       }else if(port.credit>=1){
         port.credit--;
-        const isSpark=burstActive && lastExhaustBurst.strength>.85 && Math.random()<.035;
+        const isSpark=flameActive && baseFlame>.35 && Math.random()<.16*Math.min(1.6,baseFlame);
         const a=Math.random()*Math.PI*2,rad=Math.sqrt(Math.random())*port.r*.76;
         q.x=port.x+Math.cos(a)*rad;q.y=port.y+Math.sin(a)*rad;q.z=port.z;
         q.spark=isSpark?1:0;
@@ -13124,8 +13531,8 @@ function rotaryAssembly(p,spec,outer){
     const thermal=motion.visualHeat??{};
     updateModelHeat?.(egt,thermal);
     for(const surface of exhaustThermalSurfaces)surface.update(egt,thermal);
-    $("emHeat").title="估計金屬溫度　汽缸頭 "+Math.round(thermal.head??motion.blockTemp)+" °C　渦輪熱端 "+
-      Math.round(thermal.turbo??egt)+" °C　觸媒 "+Math.round(thermal.catalyst??egt)+" °C";
+    $("emHeat").title="排氣氣體 EGT "+Math.round(motion.egt??egt)+" °C　汽缸頭 "+Math.round(thermal.head??motion.blockTemp)+" °C　渦輪熱端 "+
+      Math.round(thermal.turbo??egt)+" °C　觸媒 "+Math.round(thermal.catalyst??egt)+" °C　機艙空氣 "+Math.round(motion.bayTemp??24)+" °C";
     const rpm = trial?22:Math.max(0, motion.rpm || 0);
     const isRunning = running || rpm > 40;
     const visualRpm = trial?rpm:inspectSlow ? Math.min(rpm/40,30) : rpm;
