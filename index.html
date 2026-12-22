@@ -11100,6 +11100,25 @@ function combustionTiming(rpm, load, cycle) {
   return {advance:advance*Math.PI/180, duration:duration*Math.PI/180,
     cycle:(cycle===4?4:2)*Math.PI};
 }
+// Accessory drive stations are in the front pulley plane. Signed station
+// indices indicate contact with the smooth back of the belt. Separate loops
+// occupy separate axial planes. Dimensions are scaled to the engine model.
+function accessoryDriveProfile(key) {
+  const profiles={
+    S55:{w:[[0,0,0.42,"crank"],[1.379,0.162,0.3,"compressor"],[1.261,0.861,0.27,"alternator"],[-1.039,1.01,0.19,"tensioner"],[-1.126,0.434,0.25,"idler"],[0.04,0.87,0.35,"coolant"]],loops:[{"s":[0,2,-4,-3,1],"z":-0.095},{"s":[0,5],"z":0.095}]},
+    S58:{w:[[0,0,0.43,"crank"],[1.398,0.579,0.29,"compressor"],[0.802,1.022,0.27,"alternator"],[0.264,1.776,0.34,"coolant"],[-0.943,0.919,0.18,"tensioner"],[-1.127,0.392,0.2,"idler"]],loops:[{"s":[0,1,-5,-4,2,3],"z":0}]},
+    B58:{w:[[0,0,0.44,"crank"],[1.394,1.001,0.31,"compressor"],[-0.473,0.518,0.19,"tensioner"],[-1.63,0.41,0.33,"alternator"],[0.71,0.375,0.3,"coolant"]],loops:[{"s":[0,4,3,-2,1],"z":0}]},
+    S63:{w:[[0,0,0.48,"crank"],[0.951,-0.189,0.32,"compressor"],[0.985,1.926,0.3,"coolant"],[0.22,1.526,0.31,"alternator"],[0.103,0.815,0.21,"tensioner"]],loops:[{"s":[0,1,-4,2,3],"z":0}]},
+    S63TU:{w:[[0,0,0.46,"crank"],[0.875,1.381,0.28,"alternator"],[-0.519,1.292,0.3,"coolant"],[-1.129,-0.496,0.34,"steering"],[0.088,1.088,0.18,"tensioner"],[1.32,0.18,0.3,"compressor"]],loops:[{"s":[0,1,-4,3,2],"z":-0.095},{"s":[0,5],"z":0.095}]},
+    S85:{w:[[0,0,0.61,"crank"],[1.06,-0.29,0.29,"alternator"],[0.22,1.3,0.35,"coolant"],[0.66,0.79,0.17,"tensioner"],[-0.524,1.185,0.28,"steering"],[-1.188,0.159,0.29,"compressor"],[-0.758,0.636,0.17,"tensioner"]],loops:[{"s":[0,1,-3,2],"z":-0.095},{"s":[0,4,-6,5],"z":0.095}]},
+    S65:{w:[[0,0,0.46,"crank"],[1.34,0.49,0.29,"alternator"],[0.08,1.48,0.42,"coolant"],[0.04,0.77,0.18,"tensioner"],[-1.13,0.74,0.34,"steering"],[-1.55,-0.14,0.34,"compressor"],[-0.69,-0.13,0.17,"tensioner"]],loops:[{"s":[0,1,2,-3],"z":-0.095},{"s":[0,4,5,-6],"z":0.095}]},
+    GT2RS:{w:[[0,0,0.41,"crank"],[1.18,1.02,0.28,"alternator"],[0.56,1.46,0.19,"tensioner"],[-0.56,1.46,0.31,"coolant"],[-1.18,1.02,0.26,"compressor"]],loops:[{"s":[0,4,1,-2,3],"z":0}]},
+    GT3RS:{w:[[0,0,0.38,"crank"],[0.96,1.18,0.27,"alternator"],[0.27,1.5,0.31,"coolant"],[-0.96,1.18,0.28,"compressor"],[-0.49,0.69,0.17,"tensioner"]],loops:[{"s":[0,1,2,3,-4],"z":0}]},
+    M156:{w:[[0,0,0.52],[1.74,-0.507,0.33,"compressor"],[1.298,0.558,0.19,"idler"],[0.541,1.356,0.29,"alternator"],[-0.773,1.31,0.32,"coolant"],[-1.502,0.775,0.3,"steering"],[-0.73,0.283,0.2,"tensioner"],[0.739,0.162,0.16,"idler"]],loops:[{"s":[0,4,-7,1,-2,3,-6,5],"z":0}]}
+  };
+  return profiles[key]||null;
+}
+
 function assembleMotor(p,spec,outer){
   const T=THREE, PI=Math.PI, tau=2*PI, V=(...v)=>new T.Vector3(...v);
   const {family,turbos,hot,flat,w,itb,valves,cooler}=spec;
@@ -11856,23 +11875,10 @@ function assembleMotor(p,spec,outer){
     flat?(/gt3/i.test(p.id+" "+p.name)?"GT3RS":"GT2RS"):"";
   const defaultPulleyFace={S85:"spoke",GT3RS:"spoke",S55:"drilled",S63TU:"drilled",GT2RS:"drilled",S58:"solid",B58:"solid",S63:"solid",S65:"solid",M156:"solid"}[pulleyKey]||"";
   const pulleyFace=kit.face||defaultPulleyFace;
-  const pulleyLayouts={
-    S58:  [[0,0,.43],[1.18,.42,.29],[.82,1.12,.17],[-.04,1.38,.27],[-.86,1.02,.18],[-1.24,-.12,.32]],
-    S55:  [[0,0,.42],[1.12,-.22,.30],[1.22,.82,.27],[-.56,1.26,.19],[-1.16,.44,.25]],
-    B58:  [[0,0,.44],[1.12,.56,.31],[-.36,1.14,.19],[-1.14,-.08,.33]],
-    S63:  [[0,0,.48],[1.28,-.24,.32],[1.12,.86,.18],[.06,1.24,.31],[-1.08,.96,.29],[-1.26,-.06,.21]],
-    S63TU:[[0,0,.46],[1.32,.18,.30],[.94,1.14,.28],[-.72,1.18,.20],[-1.22,-.26,.34]],
-    S65:  [[0,0,.46,"曲軸"],[1.34,.49,.29,"發電機"],[.08,1.48,.42,"水泵"],
-           [.04,.77,.18,"主皮帶惰輪"],[-1.13,.74,.34,"方向機泵"],[-1.55,-.14,.34,"冷氣壓縮機"],
-           [-.69,-.13,.17,"副皮帶張緊輪"]],
-    S85:  [[0,0,.61],[1.06,-.29,.29],[1.24,.66,.21],[.22,1.30,.29],[-.78,1.12,.17],[-1.20,.24,.25]],
-    GT2RS:[[0,0,.41],[1.18,1.02,.27],[.56,1.46,.19],[-.56,1.46,.28],[-1.18,1.02,.26]],
-    GT3RS:[[0,0,.38],[.96,1.18,.26],[-.96,1.18,.27]],
-    M156: [[0,0,.52],[1.26,-.34,.33],[1.36,.52,.19],[.76,1.26,.29],[-.08,1.36,.27],[-.98,1.06,.30],[-1.28,-.14,.20]]
-  };
-  const crankR=pulleyLayouts[pulleyKey]?pulleyLayouts[pulleyKey][0][2]:(family==="S85"?.61:.425);
-  function pulley(g,x,y,r,ratio,smooth=false){
-    const wheel=group(g,x,y,beltZ);
+  const driveProfile=accessoryDriveProfile(pulleyKey);
+  const crankR=driveProfile?.w[0][2]??(family==="S85"?.61:.425);
+  function pulley(g,x,y,r,ratio,smooth=false,offset=0){
+    const wheel=group(g,x,y,beltZ+offset);
     if(g===root)turn(wheel,ratio);
     cyl(wheel,gun,0,0,0,r,.18,"z",36);
     if(!smooth)for(let i=-2;i<=2;i++)hoop(wheel,i===2?edge:rubber,0,0,i*.04,r,.012);
@@ -11896,18 +11902,25 @@ function assembleMotor(p,spec,outer){
   }
   pulley(drive,0,0,crankR,1);
   if(outer){
-    const wheels=pulleyLayouts[pulleyKey]?pulleyLayouts[pulleyKey].map(w=>w.slice()):
-      flat?[[0,0,.425],[1.3,.46,.28],[.38,1.41,.21],[-1.03,.90,.31]]:
-      [[0,0,.425],[1.14,.48,.27],[.52,1.32,.28],[-.61,1.31,.20],[-1.26,.23,.33]];
-    const packs={light:[[1.05,.62,.29],[-1.13,.61,.32]],tour:[[1.21,.28,.32],[.66,1.25,.24],[-.45,1.4,.27],[-1.26,.34,.33]],race:[[1.17,-.12,.25],[1.33,.75,.25],[.45,1.44,.21],[-.71,1.24,.19],[-1.23,.18,.33]]};
-    if(kit.drivePack)wheels.splice(1,wheels.length-1,...packs[kit.drivePack]);
-    // A negative index identifies a smooth roller that touches the back
-    // of the belt. Each loop has its own axial plane.
-    const routes=pulleyKey==="S65" && !kit.drivePack
-      ? [{stations:[0,1,2,-3],offset:-.055,width:.076},
-         {stations:[0,4,5,-6],offset:.060,width:.072}]
-      : [{stations:wheels.map((_,index)=>index),offset:0,width:.155}];
+    let wheels, routes;
+    if(driveProfile && !kit.drivePack){
+      wheels=driveProfile.w;
+      routes=driveProfile.loops.map(({s,z})=>({stations:s,offset:z,width:.076}));
+    }else{
+      const packs={light:[[1.05,.62,.29],[-1.13,.61,.32]],tour:[[1.21,.28,.32],[.66,1.25,.24],[-.45,1.4,.27],[-1.26,.34,.33]],race:[[1.17,-.12,.25],[1.33,.75,.25],[.45,1.44,.21],[-.71,1.24,.19],[-1.23,.18,.33]]};
+      wheels=[[0,0,crankR,"crank"],...(packs[kit.drivePack]||
+        [[1.14,.48,.27,"alternator"],[.52,1.32,.28,"coolant"],[-.61,1.31,.20,"tensioner"],[-1.26,.23,.33,"compressor"]])];
+      routes=[{stations:wheels.map((_,i)=>i),offset:0,width:.11}];
+    }
     const backside=new Set(routes.flatMap(route=>route.stations.filter(i=>i<0).map(i=>-i)));
+    const planeFor=i=>routes.find(route=>route.stations.some(s=>Math.abs(s)===i))?.offset??0;
+    if(routes.length>1){
+      for(const route of routes){
+        const z=beltZ+route.offset;
+        hoop(drive,gun,0,0,z,crankR,.025);
+        hoop(drive,edge,0,0,z+.035,crankR,.009);
+      }
+    }
     function drawBelt({stations,offset,width}) {
       const loop=stations.map((station)=>{
         const [x,y,r]=wheels[Math.abs(station)];
@@ -11957,15 +11970,18 @@ function assembleMotor(p,spec,outer){
     }
     routes.forEach(drawBelt);
     for(let i=1;i<wheels.length;i++){
-      const [x,y,r,label]=wheels[i];
-      cyl(fixed,gun,x,y,front+.205,.086,.27,"z");
-      pulley(root,x,y,r,crankR/r*(backside.has(i)?-1:1),backside.has(i));
+      const [x,y,r,kind]=wheels[i], offset=planeFor(i);
+      const labels={alternator:"發電機",coolant:"水泵",compressor:"冷氣壓縮機",steering:"方向機泵",
+        tensioner:"皮帶張緊輪",idler:"皮帶惰輪"};
+      const label=labels[kind]||kind;
+      cyl(fixed,gun,x,y,front+.205+offset*.5,.086,.27+Math.abs(offset),"z");
+      pulley(root,x,y,r,crankR/r*(backside.has(i)?-1:1),backside.has(i),offset);
       if(label)root.children.at(-1).name=label;
       if(backside.has(i)){
         cyl(fixed,alloy,x,y,front+.018,r*.65,.24,"z");
         continue;
       }
-      if(family==="S85" && i===1){
+      if(kind==="alternator"){
         // Alternator housing: a dark core beneath an open ribbed casting.
         const cr=r+.19;
         cyl(fixed,dark,x,y,front-.07,cr,.64,"z",36);
@@ -11981,11 +11997,11 @@ function assembleMotor(p,spec,outer){
           const t=k*tau/5;
           fastener(fixed,x+cr*.66*Math.cos(t),y+cr*.66*Math.sin(t),front+.24,"z",.024);
         }
-      }else if(family==="S85" && i!==1){
+      }else if(kind==="tensioner" || kind==="idler"){
         cyl(fixed,gun,x,y,front-.10,r+.075,.42,"z",28);
         cyl(fixed,alloy,x,y,front+.02,r+.06,.12,"z",28);
       }else{
-        const accZ=flat?front+.08:front-.04, accLen=flat?.34:.58;
+        const accZ=(flat?front+.08:front-.04)+offset*.5, accLen=flat?.34:.58;
         cyl(fixed,alloy,x,y,accZ,r+.112,accLen,"z",28);
         cyl(fixed,i===wheels.length-1?copper:iron,x,y,accZ+.06,r+.118,accLen*.48,"z");
         for(let k=0;k<14;k++){
