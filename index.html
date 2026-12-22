@@ -3514,7 +3514,7 @@ const gearboxTypes = {
     help: "有液力變矩器和鎖止離合器。可調鎖止條件、蠕行與換檔扭力保留。",
     gears: [5, 3.2, 2.14, 1.72, 1.31, 1, .82, .64], final: 3.15,
     tuning: {gearboxMode: 1, shiftCut: .23, downshiftCut: .20, converterStall: 2130, converterMultiply: 1.78,
-      converterCreep: .31, lockSpeed: 26, lockGear: 2, lockThrottle: .97, lockTime: .17, atRetention: .54}}
+      converterCreep: .31, lockSpeed: 26, lockGear: 2, lockThrottle: 1, lockTime: .17, atRetention: .54}}
 };
 const gearboxFamily = (type) => gearboxTypes[type]?.family ?? type;
 
@@ -3945,6 +3945,8 @@ function withProfileDefaults(engine) {
     engine={...engine,aspiration:"turbo",audio:{...engine.audio,twinTurbineModel:1}};
   const migrated = editableGroup(vehicle) ? {...extraVehicle, ...vehicle} : vehicle;
   if (migrated && editableGroup(vehicle)) {
+    // The previous 8HP default released lock at 97% pedal.
+    if (vehicle.gearboxType===Gearbox.ZF8 && vehicle.lockThrottle===.97) migrated.lockThrottle=1;
     if (vehicle.mSetupEnabled === undefined && typeof engine.name === "string" && /G80.*M3|M3.*G80/i.test(engine.name)) {
       migrated.mSetupEnabled = 1;
     }
@@ -5325,8 +5327,12 @@ function stepDrivetrain(state, engine, input, dt) {
     const wheelSkid = state.speed - state.wheelRate * wheelRadius > Math.max(1.8, state.speed * .14);
     const coastLock = zfCoast && !wheelSkid &&
       matchedRpm > input.idleRpm * (lockHeld ? 1.17 : 1.38);
+    // The 8HP lock-up clutch can carry high engine torque. Releasing it at
+    // full pedal and reapplying it on lift creates a spurious RPM flare.
+    // Retain lock through a ratio change when already coupled.
+    const keepZfLock = zf && lockHeld && input.shifting;
     const lockable = vehicle.converterLockEnabled !== 0 && converter && coupled &&
-      (!input.shifting || (coastLock && lockHeld && !state.upshift)) &&
+      (!input.shifting || keepZfLock || (coastLock && lockHeld && !state.upshift)) &&
       state.speed * 3.6 >= vehicle.lockSpeed - (lockHeld ? 5 : 0) &&
       (variable || input.gear >= vehicle.lockGear) &&
       input.throttle <= vehicle.lockThrottle + (lockHeld ? .025 : 0) &&
@@ -7287,7 +7293,10 @@ function drawF80Gauge(maximum) {
       c.stroke(new Path2D("M-4 5V-5H3V5M-5 5H4M-2 -3H1V0H-2ZM3 -3L6 -1V3Q8 5 8 2V-2L6 -4"));
     }
     c.restore();
-    needle(x,pivot,ray(clamp(oil?(motion.oilTemp-70)/100:fuel/60,0,1)),35,11);
+    const needleAngle=ray(clamp(oil?(motion.oilTemp-70)/100:fuel/60,0,1));
+    const projection=16*Math.sin(needleAngle*deg);
+    const needleLength=Math.sqrt(37*37-16*16+projection*projection)-projection-2.5;
+    needle(x,pivot,needleAngle,needleLength,11);
 
   }
   drawMEmblem(c,195,199,11,true);
