@@ -13302,9 +13302,34 @@ function rotaryAssembly(p,spec,outer){
     try{return document.querySelector(item[1]);}catch{return null;}
   };
   const persistentStyle=document.createElement("style");
-  persistentStyle.textContent=".layout-offset{z-index:5}.layout-static-offset{position:relative}.instrument:has(.layout-offset),.layout-open-parent{overflow:visible!important;clip-path:none!important}";
+  persistentStyle.textContent=".layout-offset{z-index:5}.layout-static-offset{position:relative}.instrument:has(.layout-offset),.layout-open-parent{overflow:visible!important;clip-path:none!important}.layout-lift-parent{z-index:1000!important;isolation:auto!important}.layout-lift-static{position:relative}.layout-offset{z-index:1001!important}.layout-lift-active{z-index:2000!important}.layout-offset.layout-lift-active{z-index:2001!important}";
   document.head.append(persistentStyle);
   const data = () => editing ? draft : saved;
+  let liftSignature=[];
+  function liftLayers(){
+    const moved=[...document.querySelectorAll(".layout-offset")];
+    const signature=[editing?find(selected):null];
+    for(const el of moved){signature.push(el);for(let p=el.parentElement;p && p!==document.body;p=p.parentElement)signature.push(p);}
+    if(signature.length===liftSignature.length && signature.every((v,i)=>v===liftSignature[i]))return;
+    liftSignature=signature;
+    document.querySelectorAll(".layout-open-parent,.layout-lift-parent,.layout-lift-static,.layout-lift-active").forEach(el=>
+      el.classList.remove("layout-open-parent","layout-lift-parent","layout-lift-static","layout-lift-active"));
+    function lift(el,active){
+      for(let p=el.parentElement;p && p!==document.body && p!==document.documentElement;p=p.parentElement){
+        const cs=getComputedStyle(p);
+        if(["hidden","clip"].includes(cs.overflowX)||["hidden","clip"].includes(cs.overflowY))p.classList.add("layout-open-parent");
+        if(cs.position==="static")p.classList.add("layout-lift-static");
+        p.classList.add("layout-lift-parent");
+        if(active)p.classList.add("layout-lift-active");
+      }
+      if(active)el.classList.add("layout-lift-active");
+    }
+    moved.forEach(el=>lift(el,false));
+    if(editing && selected){
+      const el=find(selected);
+      if(el?.classList.contains("layout-offset"))lift(el,true);
+    }
+  }
   function apply() {
     const offsets=data()[profile()];
     for(const [id] of items) {
@@ -13317,20 +13342,14 @@ function rotaryAssembly(p,spec,outer){
           el.style.setProperty("scale",(v.sx??1)+" "+(v.sy??1));
           el.style.setProperty("transform-origin","top left");
         }else{el.style.removeProperty("scale");el.style.removeProperty("transform-origin");}
-        if(getComputedStyle(el).position==="static") el.classList.add("layout-static-offset");
+        if(!el.classList.contains("layout-offset") && getComputedStyle(el).position==="static") el.classList.add("layout-static-offset");
         el.classList.add("layout-offset");
       } else {
         el.style.removeProperty("translate");el.style.removeProperty("scale");el.style.removeProperty("transform-origin");
         el.classList.remove("layout-offset","layout-static-offset");
       }
     }
-    document.querySelectorAll(".layout-open-parent").forEach(el=>el.classList.remove("layout-open-parent"));
-    document.querySelectorAll(".layout-offset").forEach(el=>{
-      for(let p=el.parentElement;p && p!==document.body && p!==document.documentElement;p=p.parentElement){
-        const cs=getComputedStyle(p);
-        if(["hidden","clip"].includes(cs.overflowX)||["hidden","clip"].includes(cs.overflowY)) p.classList.add("layout-open-parent");
-      }
-    });
+    liftLayers();
   }
   apply();
   matchMedia("(max-width:750px)").addEventListener("change",()=>{drag=null;apply();});
@@ -13382,6 +13401,7 @@ function rotaryAssembly(p,spec,outer){
   function selectItem(id) {
     if(!items.some(i=>i[0]===id)) return;
     selected=id;select.value=id;
+    liftLayers();
     window.dispatchEvent(new CustomEvent("layout-selection",{detail:id}));
     const v=draft[profile()][id]||{x:0,y:0};
     q("ltX").value=v.x;q("ltY").value=v.y;syncSize();
@@ -13445,7 +13465,8 @@ function rotaryAssembly(p,spec,outer){
     const v=draft[profile()][selected]||{x:0,y:0};
     const r=el.getBoundingClientRect();
     drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,ox:v.x,oy:v.y,
-      px:r.width/(el.offsetWidth*(v.sx??1)||1)||1,py:r.height/(el.offsetHeight*(v.sy??1)||1)||1};
+      px:r.width/(el.offsetWidth*(v.sx??1)||1)||1,py:r.height/(el.offsetHeight*(v.sy??1)||1)||1,
+      bounds:{left:r.left,right:r.right,top:r.top,bottom:r.bottom}};
     try{el.setPointerCapture(e.pointerId);}catch{}
   }
   function move(e) {
@@ -13459,7 +13480,13 @@ function rotaryAssembly(p,spec,outer){
       if(q("ltLock").checked){const f=Math.abs(ax-1)>Math.abs(ay-1)?ax:ay;ax=ay=f;}
       setSize(drag.sx*ax,drag.sy*ay);
       setPosition(drag.ox+(west?drag.w*(1-ax)/drag.px:0),drag.oy+(north?drag.h*(1-ay)/drag.py:0));
-    }else setPosition(drag.ox+dx/drag.px,drag.oy+dy/drag.py);
+    }else{
+      // Keep part of the object reachable at the preview edge.
+      const b=drag.bounds;
+      const mx=Math.max(24-b.right,Math.min(innerWidth-24-b.left,dx));
+      const my=Math.max(24-b.bottom,Math.min(innerHeight-24-b.top,dy));
+      setPosition(drag.ox+mx/drag.px,drag.oy+my/drag.py);
+    }
   }
   function up(e){if(drag && e.pointerId===drag.pointer){drag=null;e.stopImmediatePropagation();}}
   function block(e){if(editing && !previewAction && !tools.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}}
