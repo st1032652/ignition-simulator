@@ -1734,7 +1734,7 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
         <details class="tuning-group" open><summary>輪胎、抓地與煞車</summary><div class="form-grid" id="tireFields"></div></details>
         <details class="tuning-group"><summary>空力與路況</summary><div class="form-grid" id="roadFields"></div><p class="field-hint">正風速是逆風。正坡度是上坡，負值是下坡。</p></details>
         <details class="tuning-group"><summary>扭力曲線</summary>
-          <div class="wide-fields"><label for="torqueInput">基礎扭力曲線 <small>RPM, N·m</small><textarea id="torqueInput" rows="6" spellcheck="false" aria-describedby="torqueHelp"></textarea><span id="torqueHelp" class="field-hint">輸入未加乘增壓的扭力。一行一組，按 RPM 由低到高排列。</span></label></div>
+          <div class="wide-fields"><label for="torqueInput">基礎扭力曲線 <small>RPM, kgm</small><textarea id="torqueInput" rows="6" spellcheck="false" aria-describedby="torqueHelp"></textarea><span id="torqueHelp" class="field-hint">輸入未加乘增壓的扭力。一行一組，按 RPM 由低到高排列。</span></label></div>
         </details>
       </section>
       <section class="builder-section" id="quickTune" aria-label="快速調校" hidden>
@@ -1863,6 +1863,8 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
   </form>
 </dialog>
 <script>
+const WATTS_PER_HP = 745.6998715822702;
+const NM_PER_KGM = 9.80665;
 const audioDSP = String.raw`
 class MotorSynth {
   constructor(rate) {
@@ -4314,8 +4316,7 @@ const ratioFormat = new Intl.NumberFormat("en-US", {minimumFractionDigits: 1, ma
 function formatPowerToWeight(powerKw, massKg) {
   const [minimum, maximum] = engineFields["vehicle.mass"];
   if (!inRange(massKg, minimum, maximum)) return "—";
-  const wattsPerPS = 75 * 9.80665;
-  return ratioFormat.format(powerKw * 1000 / wattsPerPS / (massKg / 1000)) + " PS/t";
+  return ratioFormat.format(powerKw * 1000 / WATTS_PER_HP / (massKg / 1000)) + " hp/t";
 }
 
 function getAudioConfig(engine) {
@@ -4436,7 +4437,7 @@ function inspectEngine(candidate) {
   if (!Array.isArray(torque) || torque.length < 2 || torque.length > 24 || torque.some((point, index) =>
     !Array.isArray(point) || point.length !== 2 || !inRange(point[0], 0, 35000) || !inRange(point[1], 0, 8000) ||
     (index > 0 && point[0] <= torque[index - 1][0]))) {
-    issues.push("請填入 2–24 筆扭力曲線。RPM 須由小到大且不可重複，扭力介於 0 到 8,000 N·m。");
+    issues.push("請填入 2–24 筆扭力曲線。RPM 須由小到大且不可重複，扭力介於 0 到 815.77 kgm。");
   }
   if (!Array.isArray(audio?.pipes) || audio.pipes.length !== 2 || audio.pipes.some((delay) => !inRange(delay, .0001, .018))) {
     issues.push("排氣傳遞延遲介於 0.1 到 18 ms。");
@@ -8506,8 +8507,8 @@ const fieldGroups = {
   hybridFields: [
     ["vehicle.hybrid","油電系統",null,null,{options:[[0,"無"],[1,"KERS"],[2,"ERS"]]}],
     ["vehicle.batteryKJ","可用電池容量","kJ"],["vehicle.batteryStart","起始電量","%",null,{scale:100}],
-    ["vehicle.motorKW","馬達功率","kW"],["vehicle.motorTorque","馬達扭力上限","Nm"],
-    ["vehicle.regenKW","最大回收功率","kW"],["vehicle.regenEfficiency","回收效率","%",null,{scale:100}],
+    ["vehicle.motorKW","馬達功率","hp",null,{scale:1000/WATTS_PER_HP,stepAny:true}],["vehicle.motorTorque","馬達扭力上限","kgm",null,{scale:1/NM_PER_KGM,stepAny:true}],
+    ["vehicle.regenKW","最大回收功率","hp",null,{scale:1000/WATTS_PER_HP,stepAny:true}],["vehicle.regenEfficiency","回收效率","%",null,{scale:100}],
     ["vehicle.liftRegen","ERS 收油回收","%",null,{scale:100}]
   ],
   aeroFields: [
@@ -8589,7 +8590,7 @@ const fieldGroups = {
     ["vehicle.engineBrake", "收油引擎煞車", "m/s²"],
     ["vehicle.engineInertia", "引擎轉動慣量", "kg·m²"],
     ["vehicle.launchRpm", "全油門起步接合", "RPM"],
-    ["vehicle.clutchTorque", "離合器扭力上限", "N·m"],
+    ["vehicle.clutchTorque", "離合器扭力上限", "kgm",null,{scale:1/NM_PER_KGM,stepAny:true}],
     ["vehicle.clutchTime", "離合器接合反應", "s"]
   ],
   mtFields: [
@@ -8859,7 +8860,7 @@ for (const [group, entries] of Object.entries(fieldGroups)) {
       control.type = "number";
       control.min = Number((min * scale).toFixed(6));
       control.max = Number((max * scale).toFixed(6));
-      control.step = Number((step * scale).toFixed(6));
+      control.step = settings.stepAny ? "any" : Number((step * scale).toFixed(6));
       control.inputMode = step * scale >= 1 ? "numeric" : "decimal";
     }
     if (hint) {
@@ -9423,7 +9424,7 @@ function draftFromForm() {
   candidate.vehicle.dctVariant = family === Gearbox.DCT ? dctApplied : 0;
   candidate.gears = family === Gearbox.CVT ? [candidate.vehicle.cvtLow] : readGearRatios();
   candidate.gearFinals = family === Gearbox.CVT ? [null] : readGearFinals();
-  candidate.torque = $("torqueInput").value.split(/\r?\n/).map(numberList).filter((row) => row.length);
+  candidate.torque = $("torqueInput").value.split(/\r?\n/).map(numberList).filter((row) => row.length).map(([rpm, kgm, ...rest]) => [rpm, kgm * NM_PER_KGM, ...rest]);
   const rows = firingRows();
   candidate.audio.order = rows.map((row) => row.cylinder);
   candidate.audio.angles = rows.map((row) => row.angle);
@@ -9442,7 +9443,7 @@ function showStats() {
   $("derivedCc").value = rotary ? commas.format(values[2] * fields.get("rotorVolume").control.valueAsNumber) + " cc" : values.every((value) => value > 0)
     ? commas.format(Math.round(displacement({bore: values[0], stroke: values[1], cylinders: values[2]}))) + " cc"
     : "—";
-  const curve = $("torqueInput").value.split(/\r?\n/).map(numberList).filter((row) => row.length);
+  const curve = $("torqueInput").value.split(/\r?\n/).map(numberList).filter((row) => row.length).map(([rpm, kgm, ...rest]) => [rpm, kgm * NM_PER_KGM, ...rest]);
   const idle = fields.get("idle").control.valueAsNumber;
   const redline = fields.get("redline").control.valueAsNumber;
   const valid = curve.length >= 2 && curve.length <= 24 && redline > idle && curve.every(([rpm, torque], index) =>
@@ -9462,8 +9463,8 @@ function showStats() {
     audio: {headers: sampleHeaders}
   };
   const {power, torque} = estimatePerformance(sampleEngine);
-  $("derivedPower").value = Math.round(power * 1000 / (75 * 9.80665)) + " PS";
-  $("derivedTorque").value = Math.round(torque) + " N·m";
+  $("derivedPower").value = Math.round(power * 1000 / WATTS_PER_HP) + " hp";
+  $("derivedTorque").value = (torque / NM_PER_KGM).toFixed(1) + " kgm";
   $("derivedRatio").value = formatPowerToWeight(power, fields.get("vehicle.mass").control.valueAsNumber);
 }
 
@@ -9507,7 +9508,7 @@ function fillEditor(source, name = source.name) {
   paintGearRatios(variableGearCount);
   refreshGearbox();
   $("gearsInput").value = ratioDraft.join(", ");
-  $("torqueInput").value = source.torque.map(([rpm, torque]) => `${rpm}, ${torque}`).join("\n");
+  $("torqueInput").value = source.torque.map(([rpm, torque]) => `${rpm}, ${Number((torque / NM_PER_KGM).toFixed(5))}`).join("\n");
   renderFiring(source.audio.order.map((cylinder, index) => ({
     cylinder, header: source.audio.headers[index], angle: source.audio.angles[index], bank: source.audio.banks[index], weight: source.audio.weights[index]
   })), source.cycle);
