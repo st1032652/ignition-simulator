@@ -1587,6 +1587,7 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
       <div class="listening-controls">
         <label for="listenPosition">聽音位置 <select id="listenPosition"><option value="exhaust">車外排氣口</option><option value="cabin">車內</option><option value="front">車頭引擎室</option><option value="race">賽車座艙</option></select></label>
         <label for="startCondition">發動溫度 <select id="startCondition"><option value="">依目前溫度</option><option value="cold">冷卻至環境溫度</option><option value="warm">設為熱車</option></select></label>
+        <label><input type="checkbox" id="spatialAudio"> 耳機空間音訊</label>
         <label for="outputMix">輸出混音 <select id="outputMix">
           <option value="neutral">標準</option><option value="sport">運動</option><option value="race">賽車</option>
           <option value="night">夜間</option><option value="phone">手機喇叭</option>
@@ -1890,7 +1891,7 @@ class MotorSynth {
     this.peakHold = 0;
     this.releaseGain = 1 - Math.exp(-1 / (rate * .14));
     this.previewDelay = Math.ceil(rate * .002);
-    this.lookahead = [new Float32Array(this.previewDelay), new Float32Array(this.previewDelay)];
+    this.lookahead = Array.from({length:4}, () => new Float32Array(this.previewDelay));
     this.readHead = 0;
     this.frame = [0, 0];
     this.banks = Array.from({length: 2}, () => ({
@@ -2378,7 +2379,7 @@ class MotorSynth {
     const coasting = spin * spin * (1 - this.starterMotion) * starter.freewheelGain;
     return (motor + compression) * this.starterMotion + motor * coasting;
   }
-  render(left, right) {
+  render(left, right, engineStem, exhaustStem) {
     const {config, targets, banks, taps, gaps} = this;
     const pulseGain = (config.pulse ?? 1) * (config.cylinderGain ?? 1);
     const intakeGain = config.intake ?? 1;
@@ -3186,6 +3187,7 @@ class MotorSynth {
       // Short, dense pulses at high firing rates need less gain per event.
       const density = rpm * config.banks.length * this.cyclesPerRpm * this.rate;
       const level = (config.f90HotV ? 1.76 + .35 * Math.min(1, charge) : 1.83) / Math.sqrt(1 + density * .0078);
+      let engineSample = 0, exhaustSample = 0;
       for (let side = 0; side < 2; side++) {
         const other = banks[1 - side];
         const bank = banks[side];
@@ -3288,17 +3290,22 @@ class MotorSynth {
         const inGain=Math.sqrt(1+pan*(config.intakePan??0));
         const outGain=Math.sqrt(1+pan*(config.exhaustPan??0));
         const rear=tone.ceiling*outGain;
-        const outside=rear+outsideFront*inGain;
         const roadLeak = config.valveType === 2 ? .18 + .12*this.exhaustValve : .18;
         const rearLeak = roadLeak + this.raceWet*(1.16-roadLeak);
-        const inside=cabinPath.lining*cabinExhaustGain*rearLeak*outGain +
-          (blockRadiation*cabinMechanicalGain +
-           cabinPath.structure*cabinMechanicalGain*(.30 + .38*Math.min(1,charge)) + insideFront*inGain) *
-          (1 - .28*this.cabinCut);
-        const bay=(1.85*intake+.86*mechanical+.25*gearbox)*inGain+rear*.18;
-        const heard=soloOut?rear:soloIn?intake*inGain*1.85:
-          outside+(inside-outside)*this.cabinWet+(bay-outside)*this.frontWet;
-        this.frame[side]=heard*this.power*.83;
+        const insideRear = cabinPath.lining * cabinExhaustGain * rearLeak * outGain;
+        const insideEngine = (blockRadiation * cabinMechanicalGain +
+          cabinPath.structure * cabinMechanicalGain * (.30 + .38 * Math.min(1,charge)) +
+          insideFront * inGain) * (1 - .28 * this.cabinCut);
+        const bayEngine = (1.85 * intake + .86 * mechanical + .25 * gearbox) * inGain;
+        const front = outsideFront * inGain;
+        const heardEngine = soloOut ? 0 : soloIn ? intake * inGain * 1.85 :
+          front + (insideEngine - front) * this.cabinWet + (bayEngine - front) * this.frontWet;
+        const heardRear = soloOut ? rear : soloIn ? 0 :
+          rear + (insideRear - rear) * this.cabinWet - rear * .82 * this.frontWet;
+        const levelOut = this.power * .83;
+        this.frame[side] = (heardEngine + heardRear) * levelOut;
+        engineSample += heardEngine * levelOut * .5;
+        exhaustSample += heardRear * levelOut * .5;
       }
       for (const bank of banks) bank.burstRadiation[position] = 0;
       // Link both channels. Look ahead 2 ms, hold through the transient and
@@ -3323,6 +3330,13 @@ class MotorSynth {
         (side === 0 ? left : right)[i] = amplitude <= .83 ? sample :
           Math.sign(sample) * (.83 + .1 * Math.tanh((amplitude - .83) * 10));
       }
+      if (engineStem && exhaustStem) {
+        const engineDelay = this.lookahead[2], exhaustDelay = this.lookahead[3];
+        engineStem[i] = engineDelay[this.readHead] * this.outputGain;
+        exhaustStem[i] = exhaustDelay[this.readHead] * this.outputGain;
+        engineDelay[this.readHead] = engineSample;
+        exhaustDelay[this.readHead] = exhaustSample;
+      }
       if (++this.readHead === this.previewDelay) this.readHead = 0;
     }
   }
@@ -3341,7 +3355,7 @@ class LiveMotor extends AudioWorkletProcessor {
   process(inputs, outputs) {
     const output = outputs[0];
     if (output?.[0] && output[1]) {
-      this.motor.render(output[0], output[1]);
+      this.motor.render(output[0], output[1], output[2], output[3]);
       this.reportFrames += output[0].length;
       if (this.reportFrames >= sampleRate * .1) {
         this.reportFrames = 0;
@@ -3434,7 +3448,7 @@ class EngineAudio {
             URL.revokeObjectURL(url);
           }
         }
-        this.node = new AudioWorkletNode(context, "live-motor", {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]});
+        this.node = new AudioWorkletNode(context, "live-motor", {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [4]});
         this.node.port.onmessage = ({data}) => {
           if(data.exhaustBurst!==undefined) recordExhaustBurst(data.exhaustBurst);
           if(data.limiterGain!==undefined) this.limiterGain=data.limiterGain;
@@ -3448,9 +3462,10 @@ class EngineAudio {
       const MotorSynth = new Function(audioDSP + "return MotorSynth;")();
       const motor = new MotorSynth(context.sampleRate);
       motor.onExhaustBurst = recordExhaustBurst;
-      this.node = context.createScriptProcessor(1024, 0, 2);
+      this.node = context.createScriptProcessor(1024, 0, 4);
       this.node.onaudioprocess = ({outputBuffer}) => {
-        motor.render(outputBuffer.getChannelData(0), outputBuffer.getChannelData(1));
+        motor.render(outputBuffer.getChannelData(0), outputBuffer.getChannelData(1),
+          outputBuffer.getChannelData(2), outputBuffer.getChannelData(3));
         this.limiterGain = motor.outputGain;
       };
       this.post = (packet) => motor.message(packet);
@@ -3478,9 +3493,63 @@ class EngineAudio {
     });
     this.mixPad = context.createGain();
     this.setMix(this.mixName);
-    this.node.connect(gain).connect(this.mixFilters[0]).connect(this.mixFilters[1])
+    const channels = context.createChannelSplitter(4);
+    this.node.connect(channels);
+    const stereo = context.createChannelMerger(2);
+    channels.connect(stereo, 0, 0);
+    channels.connect(stereo, 1, 1);
+    this.stereoGain = context.createGain();
+    this.spatialGain = context.createGain();
+    this.stereoGain.gain.value = 1;
+    this.spatialGain.gain.value = 0;
+    stereo.connect(this.stereoGain).connect(gain);
+    this.spatialGain.connect(gain);
+    this.spatialSources = [2, 3].map(channel => {
+      const source = context.createPanner();
+      source.panningModel = "HRTF";
+      source.rolloffFactor = 0;
+      channels.connect(source, channel);
+      source.connect(this.spatialGain);
+      return source;
+    });
+    this.setSpatial(this.spatialEnabled);
+    this.spatialPositionApplied = false;
+    this.setSpatialPosition(this.listeningPosition, this.rearEngine);
+    gain.connect(this.mixFilters[0]).connect(this.mixFilters[1])
       .connect(this.mixFilters[2]).connect(this.mixPad).connect(headroom).connect(ceiling).connect(this.analyser)
       .connect(this.mediaDestination ?? context.destination);
+  }
+
+  setSpatial(enabled) {
+    this.spatialEnabled = Boolean(enabled);
+    if (!this.stereoGain) return;
+    const now = this.context.currentTime;
+    this.stereoGain.gain.setTargetAtTime(this.spatialEnabled ? .12 : 1, now, .035);
+    this.spatialGain.gain.setTargetAtTime(this.spatialEnabled ? .88 : 0, now, .035);
+  }
+
+  setSpatialPosition(position = "exhaust", rearEngine = false) {
+    if (position === this.listeningPosition && rearEngine === this.rearEngine && this.spatialPositionApplied) return;
+    this.listeningPosition = position;
+    this.rearEngine = rearEngine;
+    if (!this.spatialSources) return;
+    const cabin = position === "cabin" || position === "race";
+    // The listener looks down the negative Z axis. Sources are relative to that seat or mic.
+    const engineZ = cabin && rearEngine ? .9 : -1.35;
+    const exhaustZ = cabin || position === "front" ? 2.1 : -.45;
+    const positions = [[-.32,.12,engineZ],[.3,-.38,exhaustZ]];
+    const now = this.context.currentTime;
+    this.spatialSources.forEach((source,index) => {
+      const [x,y,z] = positions[index];
+      if (source.positionX) {
+        source.positionX.setTargetAtTime(x,now,.05);
+        source.positionY.setTargetAtTime(y,now,.05);
+        source.positionZ.setTargetAtTime(z,now,.05);
+      } else {
+        source.setPosition(x,y,z);
+      }
+    });
+    this.spatialPositionApplied = true;
   }
 
   setMix(name = "neutral") {
@@ -6241,6 +6310,8 @@ function postEngineState(state) {
     valve = Number(startupPreview ? settings.valveDefault : aftermarketValveOpen);
   }
   const position = $("listenPosition").value;
+  const rearEngine = profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic";
+  audio.setSpatialPosition(position,rearEngine);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
 }
 
@@ -6265,7 +6336,9 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     envelope.gain.linearRampToValueAtTime(.8 * recordingMix, now + fade);
     envelope.gain.setValueAtTime(.8 * recordingMix, now + sample.duration - overlap * .65);
     envelope.gain.linearRampToValueAtTime(0, now + sample.duration);
-    source.connect(envelope).connect(audio.gain);
+    source.connect(envelope);
+    envelope.connect(audio.stereoGain);
+    envelope.connect(audio.spatialSources[0]);
     source.onended = () => {
       source.disconnect();
       envelope.disconnect();
@@ -8177,20 +8250,69 @@ function clusterPainter() {
   const text = (s,x,y,size,color="#e4e6e9",align="center",font="Arial") => {
     c.fillStyle=color;c.font="500 "+size+"px "+font+",sans-serif";c.textAlign=align;c.textBaseline="middle";c.fillText(String(s),x,y);
   };
-  const disc = (x,y,r,light=false) => {
-    c.save();c.shadowColor="#000";c.shadowBlur=16;c.shadowOffsetY=5;
-    c.beginPath();c.arc(x,y,r+5,0,tau);c.fillStyle="#08090a";c.fill();c.restore();
-    const g=c.createRadialGradient(x-r*.22,y-r*.25,r*.05,x,y,r);
-    g.addColorStop(0,light?"#505155":"#24262a");g.addColorStop(.8,light?"#333539":"#14171c");g.addColorStop(1,"#08090b");
-    c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle=g;c.fill();
-    arc(x,y,r,0,360,"#292b30",3);arc(x,y,r-4,190,350,"#44474b",1.5);
+  const circle = (x,y,r,fill) => {
+    c.beginPath(); c.arc(x,y,r,0,tau); c.fillStyle=fill; c.fill();
   };
-  const pointer = (x,y,r,angle,color="#ffaf24",hub=true) => {
-    c.save();c.translate(x,y);c.rotate(angle*rad);
-    c.beginPath();c.moveTo(-r*.12,-3);c.lineTo(r*.9,-2.5);c.lineTo(r,0);c.lineTo(r*.9,2.5);c.lineTo(-r*.12,3);c.closePath();
-    c.fillStyle=color;c.fill();line([0,0],[r*.93,0],"#fff0b4",1.1);c.restore();
-    if(hub){const g=c.createRadialGradient(x-4,y-5,1,x,y,r*.13);g.addColorStop(0,"#66676a");g.addColorStop(1,"#17191c");
-      c.beginPath();c.arc(x,y,r*.13,0,tau);c.fillStyle=g;c.fill();}
+  const metal = (x,y,r,stops) => {
+    const gradient=c.createLinearGradient(x-r*.45,y-r,x+r*.45,y+r);
+    stops.forEach(([offset,color]) => gradient.addColorStop(offset,color));
+    return gradient;
+  };
+  const housing = (x,y,r,material="dark") => {
+    const chrome=material==="chrome";
+    circle(x,y+7,r+8,"#020304");
+    circle(x,y+3,r+6,metal(x,y,r,[[0,"#07090c"],[.7,"#16191e"],[1,"#35393f"]]));
+    circle(x,y,r+4,metal(x,y,r,chrome
+      ? [[0,"#e4e8ed"],[.14,"#848c95"],[.42,"#353c44"],[.67,"#616871"],[.93,"#e1e4e8"],[1,"#6b737d"]]
+      : [[0,"#a9adb3"],[.16,"#50565e"],[.43,"#252a30"],[.69,"#41464e"],[.92,"#747b84"],[1,"#333941"]]));
+    circle(x,y,r-.5,"#101216");
+    arc(x,y,r+2,203,307,chrome?"#f1f4f7":"#b3b7bd",1.2);
+    arc(x,y,r+2,55,129,chrome?"#a5aab3":"#646c77",1.3);
+    // The lip faces inward. Its upper wall is in shadow and the lower wall catches light.
+    circle(x,y,r-2,metal(x,y,r,[[0,"#07080a"],[.23,"#15171b"],[.66,"#353941"],[1,"#687079"]]));
+  };
+  const face = (x,y,r,light=false) => {
+    const gradient=c.createRadialGradient(x-r*.25,y-r*.28,0,x,y,r);
+    gradient.addColorStop(0,light?"#616164":"#30343a");
+    gradient.addColorStop(.68,light?"#414347":"#202328");
+    gradient.addColorStop(1,light?"#1b1c20":"#101215");
+    circle(x,y,r,gradient);
+    arc(x,y,r+.5,189,351,"#07080a",2.8);
+    arc(x,y,r+.5,26,154,"#777b833e",1.5);
+  };
+  const disc = (x,y,r,material="dark") => {
+    housing(x,y,r,material);
+    face(x,y,r-(material==="chrome"?12:10),material==="silver");
+  };
+  const pointer = (x,y,r,angle,color="#ffaf24",cap="black") => {
+    const half=Math.max(1.5,Math.min(4,r*.035));
+    const tail=Math.min(r*.21,24);
+    const blade = () => {
+      c.beginPath(); c.moveTo(-tail,-half); c.lineTo(r*.78,-half*.52);
+      c.lineTo(r,0); c.lineTo(r*.78,half*.52); c.lineTo(-tail,half); c.closePath();
+    };
+    c.save();
+    c.translate(x+2,y+4); c.rotate(angle*rad);
+    blade(); c.fillStyle="#030405a6"; c.fill();
+    c.restore();
+    c.save(); c.translate(x,y); c.rotate(angle*rad);
+    c.translate(0,1.5); blade(); c.fillStyle="#51241d"; c.fill();
+    c.translate(0,-1.5); blade();
+    const enamel=c.createLinearGradient(0,-half,0,half);
+    enamel.addColorStop(0,"#fff2c8");
+    enamel.addColorStop(.31,color);
+    enamel.addColorStop(.73,color);
+    enamel.addColorStop(1,"#8b3020");
+    c.fillStyle=enamel; c.fill();
+    line([-tail+3,-half*.38],[r*.88,-half*.09],"#fff4dc",.9);
+    c.restore();
+
+    const radius=Math.max(4,Math.min(17,r*.12));
+    circle(x+1,y+2,radius+1,"#08090b");
+    circle(x,y,radius,metal(x,y,radius,cap==="alloy"
+      ? [[0,"#fcfcff"],[.4,"#c0c9d3"],[.65,"#777f89"],[1,"#b3bac3"]]
+      : [[0,"#73767a"],[.38,"#393c40"],[.73,"#1b1c1e"],[1,"#111214"]]));
+    arc(x,y,radius-1,197,326,cap==="alloy"?"#f7f7ff":"#85878b",.85);
   };
   const scale = (x,y,r,max,major,minor,accent,redStart=Infinity,start=138,sweep=264,numberSize=18) => {
     for(let i=0;i<=Math.round(max/minor);i++){
@@ -8202,7 +8324,7 @@ function clusterPainter() {
   const lcd = (x,y,w,h) => {
     c.fillStyle="#07090c";c.beginPath();c.roundRect(x,y,w,h,5);c.fill();
   };
-  return {c,rad,point,arc,line,text,disc,pointer,scale,lcd,done:()=>c.restore()};
+  return {c,point,arc,line,text,disc,pointer,scale,lcd,metal,done:()=>c.restore()};
 }
 
 function drawGT2RSGauge() {
@@ -8220,7 +8342,7 @@ function drawGT2RSGauge() {
       line(point(x,y,r,a),point(x,y,r-(i%2?4:7),a),amber,i%2?1.2:2);
     }
     for(let i=0;i<3;i++)text(labels[i],...point(x,y,r-12,start+75*i),10,white);
-    pointer(x,y,35,start+150*clamp((value-lo)/(hi-lo),0,1),amber,false);
+    pointer(x,y,35,start+150*clamp((value-lo)/(hi-lo),0,1),amber);
   };
   mini(108,251,60,150,oil,["60","105","150"],true);
   mini(108,310,0,5,running?clamp(1.4+rpm*.42,0,5):0,["0","2.5","5"],false);
@@ -8240,7 +8362,7 @@ function drawGT2RSGauge() {
   text("OIL  "+Math.round(oil)+" °C",886,238,15,white);
   text("H2O  "+Math.round(water)+" °C",886,260,15,white);
   text(new Date().toTimeString().slice(0,5),886,301,17,white,"center","monospace");
-  disc(600,211,151,true);
+  disc(600,211,151,"silver");
   scale(600,211,136,8,1,.2,amber,7,138,264,21);
   arc(600,211,140,138+264*7/8,402,"#ea5a28",4);
   text("1/min × 1000",600,161,15,white);
@@ -8252,13 +8374,15 @@ function drawGT2RSGauge() {
 }
 
 function drawGT3RSGauge() {
-  const p=clusterPainter(),{c,arc,line,text,point,pointer}=p;
+  const p=clusterPainter(),{c,arc,line,text,point,pointer,disc,lcd}=p;
   const rpm=clamp((motion.dialRpm??motion.rpm)/1000,0,10),v=Math.round(motion.speed*3.6);
   const yellow="#f5d02a",white="#f1f2f4",muted="#a8adb5";
   const ratio=clamp(rpm/9,0,1),track=String(drivingProfile.name||"").toUpperCase().includes("TRACK");
-  // 992 uses a continuous digital display with a central virtual tachometer.
-  const bg=c.createLinearGradient(0,35,0,435);bg.addColorStop(0,"#11141a");bg.addColorStop(.52,"#06080c");bg.addColorStop(1,"#101219");
-  c.fillStyle=bg;c.beginPath();c.roundRect(15,24,1170,430,26);c.fill();
+  // The two TFT panels sit behind a physical central tachometer.
+  const frame=c.createLinearGradient(0,58,0,416);
+  frame.addColorStop(0,"#22262c"); frame.addColorStop(.45,"#0b0d11"); frame.addColorStop(1,"#2d323a");
+  c.beginPath(); c.roundRect(24,67,1152,346,39); c.fillStyle=frame; c.fill();
+  c.beginPath(); c.roundRect(32,75,1136,329,34); c.fillStyle="#06080c"; c.fill();
   for(const x of [130,350,850,1070])arc(x,240,91,0,360,"#343943",1.7);
   const small=(x,y,a,b,color=white)=>{text(a,x,y,15,muted);text(b,x,y+25,23,color);};
   small(130,198,"TIME",new Date().toTimeString().slice(0,5));
@@ -8278,34 +8402,31 @@ function drawGT3RSGauge() {
   text("ENGINE",1070,205,15,muted);text(Math.round(rpm*1000)+" rpm",1070,237,20,white);
   text(track?"TRACK":"NORMAL",1070,277,15,track?yellow:muted);
   const x=600,y=238,r=180;
-  const g=c.createRadialGradient(x,y,40,x,y,r);g.addColorStop(0,"#080a0e");g.addColorStop(.75,"#14171d");g.addColorStop(1,"#232832");
-  c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle=g;c.fill();
-  arc(x,y,173,138,402,"#414753",2);arc(x,y,148,138,402,"#343943",1);
-  for(let rr=116;rr<=145;rr+=3)arc(x,y,rr,138,402,"#272b34",.8);
+  disc(x,y,r);
+  arc(x,y,163,138,402,"#444851",2);
+  for(let rr=117;rr<=145;rr+=3)arc(x,y,rr,138,402,"#62666e63",.9);
   for(let i=0;i<=100;i++){
     const a=138+264*i/100,major=i%10===0,col=i>=90?"#ef4036":i/100<=rpm/10?yellow:"#b59a29";
-    line(point(x,y,169,a),point(x,y,169-(major?12:5),a),col,major?2.5:1.5);
+    line(point(x,y,159,a),point(x,y,159-(major?12:5),a),col,major?2.5:1.5);
     if(major)text(i/10,...point(x,y,137,a),22,white);
   }
   text("1/min × 1000",600,173,15,"#c8cbd0");
-  text(v,600,296,43,white,"center","monospace");text("km/h",600,322,13,muted);
-  text(gear?((shiftMode===0?"M":"D")+gear):"N",600,352,23,rpm>8.7?"#ff4a32":yellow);
-  pointer(x,y,147,138+264*rpm/10,yellow,false);
-  // Keep the central speed and gear text clear of the moving pointer.
-  const hub=c.createRadialGradient(596,232,1,600,238,13);hub.addColorStop(0,"#e1e4e6");hub.addColorStop(1,"#777e85");
-  c.beginPath();c.arc(600,238,12,0,tau);c.fillStyle=hub;c.fill();
+  pointer(x,y,147,138+264*rpm/10,yellow,"alloy");
+  lcd(555,292,90,66);
+  text(v,600,308,29,white,"center","monospace");text("km/h",600,329,11,muted);
+  text(gear?((shiftMode===0?"M":"D")+gear):"N",600,346,16,rpm>8.7?"#ff4a32":yellow);
   if(track){for(const side of [-1,1]){c.fillStyle="#262b34";c.fillRect(600+side*199-4,139,8,178);
     c.fillStyle=yellow;c.fillRect(600+side*199-4,317-178*ratio,8,178*ratio);}}
   p.done();
 }
 
 function drawW204Gauge() {
-  const p=clusterPainter(),{c,arc,line,text,disc,pointer,scale,lcd,point}=p;
+  const p=clusterPainter(),{c,arc,line,text,disc,pointer,scale,point,metal}=p;
   const v=clamp(motion.speed*3.6,0,320),rpm=clamp((motion.dialRpm??motion.rpm)/1000,0,8);
   const fuel=clamp(1-motion.fuelUsed/66,0,1),water=motion.coolantTemp;
   const silver="#e4e5e6",red="#ef302d";
   // Three overlapping analogue housings, with the multifunction LCD inside the speed dial.
-  disc(273,249,143);disc(927,249,143);
+  disc(273,249,143,"chrome");disc(927,249,143,"chrome");
   arc(273,249,124,145,395,"#d5d6d8",4);
   for(let i=0;i<=20;i++){let a=145+i*250/20;line(point(273,249,122,a),point(273,249,i%2?113:105,a),silver,2);}
   const fuelA=145+95*fuel,waterA=395-95*clamp((water-40)/80,0,1);
@@ -8317,17 +8438,20 @@ function drawW204Gauge() {
   arc(927,249,129,138+264*7/8,402,red,5);
   text("6.3-V8",927,300,17,silver);text("1/min × 1000",927,201,12,"#babcc1");
   pointer(927,249,108,138+264*rpm/8,red);
-  disc(600,232,190);
-  arc(600,232,174,138,402,"#c9cbd0",5);
+  disc(600,232,190,"chrome");
+  arc(600,232,174,138,402,metal(600,232,172,[[0,"#dce0e4"],[.5,"#7d858e"],[1,"#c1c7ce"]]),5);
   scale(600,232,170,320,20,5,silver,Infinity,138,264,18);
   text("km/h",600,134,13,"#c7c9ce");
+  arc(600,232,110,0,360,"#08090b",3);
   c.beginPath();c.arc(600,232,108,0,tau);c.fillStyle="#090b0e";c.fill();
   text(Math.round(v),600,211,42,silver,"center","monospace");
   text("km/h",600,240,13,"#bfc2c6");
   text(gear?((shiftMode===0?"M":shiftMode===2?"S":"C")+gear):"N",600,267,19,silver);
   text(String(Math.floor(totalMetres()/1000)).padStart(6,"0")+" km",600,304,14,"#b3b6bd","center","monospace");
   const speedAngle=138+264*v/320;
-  line(point(600,232,146,speedAngle),point(600,232,170,speedAngle),"#f4e5e0",7);
+  const shadowStart=point(600,232,143,speedAngle),shadowEnd=point(600,232,172,speedAngle);
+  line([shadowStart[0]+2,shadowStart[1]+3],[shadowEnd[0]+2,shadowEnd[1]+3],"#050609",9);
+  line(point(600,232,143,speedAngle),point(600,232,172,speedAngle),"#f4e5e0",7);
   line(point(600,232,147,speedAngle),point(600,232,169,speedAngle),red,3.5);
   p.done();
 }
@@ -8827,6 +8951,14 @@ if(openingCar>0) {
   paintUi();
 }
 requestAnimationFrame(animate);
+
+const spatialAudio = $("spatialAudio");
+try { spatialAudio.checked = localStorage.getItem("ignition.spatialAudio") === "true"; } catch {}
+audio.setSpatial(spatialAudio.checked);
+spatialAudio.addEventListener("change", () => {
+  audio.setSpatial(spatialAudio.checked);
+  try { localStorage.setItem("ignition.spatialAudio",String(spatialAudio.checked)); } catch {}
+});
 
 const mixSelector = $("outputMix");
 try { mixSelector.value = localStorage.getItem("ignition.outputMix") ?? "neutral"; } catch {}
