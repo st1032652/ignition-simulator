@@ -10476,10 +10476,12 @@ function assembleMotor(p,spec,outer){
     if(axis==="x")o.rotation.y=PI/2;
     return o;
   }
-  function pipe(g,m,rad,pts,clamps=false){
+  const pipeRoutes=[],starterKeepOut=[];
+  function pipe(g,m,rad,pts,clamps=false,route=false){
     const path=new T.CatmullRomCurve3(pts.map(a=>V(...a)));
     const o=mesh(g,new T.TubeGeometry(path,Math.max(12,pts.length*7),rad,rad>.1?18:8,false),m,0,0,0);
-    if(clamps && !m.transparent)for(const t of [.06,.1,.9,.94]){
+    if(outer && g===fixed && rad>=.025)pipeRoutes.push({o,rad,pts:pts.map(a=>a.slice()),route,clamps});
+    if(clamps && !route && !m.transparent)for(const t of [.06,.1,.9,.94]){
       const ring=cyl(g,t===.06||t===.94?edge:gun,...path.getPointAt(t).toArray(),rad*1.08,.037);
       ring.quaternion.setFromUnitVectors(V(0,1,0),path.getTangentAt(t));
     }
@@ -10574,11 +10576,24 @@ function assembleMotor(p,spec,outer){
     body.quaternion.setFromUnitVectors(V(0,1,0),v.normalize());
   }
   function line(g,m,r,points){
-    pipe(g,m,r,points);
+    const routed=outer && g===fixed && r>=.025;
+    pipe(g,m,r,points,false,routed?"line":false);
+    if(routed)return;
     for(const list of [points,points.slice().reverse()]){
       const end=V(...list[0]),dir=V(...list[1]).sub(end).normalize();
       socket(g,gun,end.toArray(),end.clone().addScaledVector(dir,2.6*r).toArray(),1.43*r);
       socket(g,edge,end.clone().addScaledVector(dir,1.7*r).toArray(),end.addScaledVector(dir,2.1*r).toArray(),1.53*r);
+    }
+  }
+  function portFlange(point,normal,r,material){
+    if(!outer)return;
+    const p=V(...point),n=V(...normal).normalize();
+    const plate=cyl(fixed,material,...p.clone().addScaledVector(n,.025).toArray(),r*1.48,.065,"y",24);
+    plate.quaternion.setFromUnitVectors(V(0,1,0),n);
+    for(const d of [-1,1]){
+      const b=p.clone().addScaledVector(n,.07);b.z+=d*r*1.18;
+      const bolt=cyl(fixed,gun,...b.toArray(),r*.23,.055,"y",6);
+      bolt.quaternion.copy(plate.quaternion);
     }
   }
   const world=(row,x,y,z)=>[x*Math.cos(row.tilt)-y*Math.sin(row.tilt),x*Math.sin(row.tilt)+y*Math.cos(row.tilt),z];
@@ -10607,9 +10622,16 @@ function assembleMotor(p,spec,outer){
   if(outer){
     // Rear bellhousing starter. The nose meets the ring gear at its pitch
     // circle; the motor and solenoid sit behind the flywheel plane.
-    const theta=family==="S63"?.28:rows.length===1?.42:.48;
+    // The hot-V downpipes occupy both sides of the bellhousing on S63.
+    // Mount the starter at the crown of the ring gear, between those pipes.
+    const theta=family==="S63"?PI/2:rows.length===1?.42:.48;
     const sx=.941*Math.cos(theta),sy=.941*Math.sin(theta);
     const radial=V(Math.cos(theta),Math.sin(theta),0);
+    starterKeepOut.push(
+      {rad:.21,pts:[[sx,sy,-front-.35],[sx,sy,-front-.98]]},
+      {rad:.105,pts:[[sx+radial.x*.23,sy+radial.y*.23,-front-.42],
+        [sx+radial.x*.23,sy+radial.y*.23,-front-.84]]}
+    );
     const starterMotor=group(root,sx,sy,-front);
     starterMotor.name="啟動馬達";
     cyl(starterMotor,alloy,0,0,-.39,.205,.26,"z",32);
@@ -11231,6 +11253,7 @@ function assembleMotor(p,spec,outer){
           flare.quaternion.setFromUnitVectors(V(0,1,0),v.normalize());
         }
         pipe(fixed,itb||family==="S63"?alloy:carbon,Math.min(.194,radius*.4),points,itb);
+        portFlange(a,world(row,-port.sign,0,0),Math.min(.194,radius*.4),alloy);
         if(itb){
           const throttle=group(root,...bend);
           cyl(throttle,bronze,0,0,0,.159,.025);
@@ -11338,6 +11361,15 @@ function assembleMotor(p,spec,outer){
   }
   const bundleOfSnakes=p.audio?.crossPipe===5 && outlets===2 && rows.length===2 && !turbos;
   const s63Collectors=new Set();
+  const collectorMembers=Array.from({length:outlets},()=>[]);
+  for(const port of ports){
+    const bank=Number(port.b>=rows.length/2);
+    const i=outlets===1?0:bundleOfSnakes?port.event%2:hot?port.event%2:inline?Number(port.id>Math.ceil(p.cylinders/2)):bank;
+    collectorMembers[i].push(port);
+  }
+  for(const members of collectorMembers)members.sort((a,b)=>a.z-b.z);
+  const completedCollectors=new Set();
+  const headerRadius=Math.min(.153,radius*.27);
   if(outer)for(const pos of destinations)
     heatSources.push({parent:root,point:V(...pos),radius:turbos?.48:.34,kind:turbos?"turbo":"header"});
   for(const port of ports){
@@ -11356,28 +11388,39 @@ function assembleMotor(p,spec,outer){
     const scroll=s63?Math.floor(port.event/2)%2:0;
     const outlet=s63?[to[0]+(scroll?-.17:.17),to[1]-.23,to[2]-.19]:
       turbos?[to[0],to[1]+.34,to[2]-.195]:[to[0],to[1]+.24,to[2]-.14],n=port.id%3;
+    const members=collectorMembers[i], rank=members.indexOf(port);
+    const spread=members.length>1?Math.min(.58,(members.length-1)*headerRadius*1.15):0;
+    const offset=members.length>1?(rank/(members.length-1)*2-1)*spread:0;
+    const branch=s63?outlet:[outlet[0],outlet[1],outlet[2]+offset];
     // The crossovers run under the two turbine housings. Separate lanes
     // preserve the paired scrolls and avoid passing through the compressor.
     // Leave the inner head face toward the valley. The runners stay above
     // the crankcase and below the turbine, joining their own scroll only.
-    const laneY=to[1]-.43-scroll*.21-(crossedBank?.17:0);
+    const laneY=to[1]-.32-scroll*.32-(crossedBank?.24:0);
     const bankSide=Math.sign(from[0]);
     const junction=s63?[outlet[0],to[1]-.46,to[2]-.19]:null;
     const s63path=s63 && [
       from,elbow,
-      [bankSide*.20,Math.max(laneY,to[1]-.39),port.z],
+      [crossedBank?0:bankSide*.30,laneY,port.z*.72+to[2]*.28],
       [to[0]*.30,laneY,port.z*.46+to[2]*.54],
       junction
     ];
     const path=s63?s63path:crossedBank
-      ? [from,elbow,[sign*.55,head+.78+(port.event%3)*.13,port.z*.75],[-sign*.55,head+.78+(port.event%3)*.13,port.z*.35+to[2]*.65],[to[0]-sign*.24,to[1]+.62,to[2]-.18],outlet]
-      : kit.manifold==="tight"?[from,elbow,outlet]:
-      kit.manifold==="sweep"?[from,elbow,[elbow[0]+sign*(.48+n*.18),elbow[1]-.35,from[2]],[to[0]+sign*.44,to[1]+.54,to[2]-.22],outlet]:
-      kit.manifold==="staged"?[from,elbow,[elbow[0]+sign*.29,to[1]+.92+n*.23,from[2]],[to[0]+sign*.34,to[1]+.92+n*.23,to[2]],outlet]:
-      [from,elbow,[to[0]+sign*.16,to[1]+.59,from[2]*.42+to[2]*.58],outlet];
-    const headerRadius=Math.min(.153,radius*.27);
+      ? [from,elbow,[sign*.55,head+.78+(port.event%3)*.13,port.z*.75],[-sign*.55,head+.78+(port.event%3)*.13,port.z*.35+branch[2]*.65],[to[0]-sign*.24,to[1]+.62,branch[2]],branch]
+      : kit.manifold==="tight"?[from,elbow,branch]:
+      kit.manifold==="sweep"?[from,elbow,[elbow[0]+sign*(.48+n*.18),elbow[1]-.35,from[2]],[to[0]+sign*.44,to[1]+.54,branch[2]],branch]:
+      kit.manifold==="staged"?[from,elbow,[elbow[0]+sign*.29,to[1]+.92+n*.23,from[2]],[to[0]+sign*.34,to[1]+.92+n*.23,branch[2]],branch]:
+      [from,elbow,[to[0]+sign*.16,to[1]+.59,from[2]*.42+branch[2]*.58],branch];
     if(outer){
-      pipe(fixed,sectionPipe,headerRadius,path,!s63);
+      portFlange(from,world(rows[port.b],sign,0,0),headerRadius,alloy);
+      pipe(fixed,sectionPipe,headerRadius,path,!s63,"header");
+      if(!s63 && members.length>1 && !completedCollectors.has(i)){
+        completedCollectors.add(i);
+        pipe(fixed,sectionPipe,headerRadius*1.36,[
+          [outlet[0],outlet[1],outlet[2]-spread],outlet,
+          [outlet[0],outlet[1],outlet[2]+spread]
+        ]);
+      }
       if(s63){
         const key=i+":"+scroll;
         if(!s63Collectors.has(key)){
@@ -11385,7 +11428,8 @@ function assembleMotor(p,spec,outer){
           pipe(fixed,sectionPipe,headerRadius,[junction,outlet]);
         }
       }
-    }else flow(spent,headerRadius,[world(rows[port.b],sign*radius*.52,deck+.03,port.z),...path,...(s63?[outlet]:[])],port,1);
+    }else flow(spent,headerRadius,[world(rows[port.b],sign*radius*.52,deck+.03,port.z),...path,
+      ...(s63||Math.abs(offset)>.001?[outlet]:[])],port,1);
   }
   const exhaustExit=(i,[x,y,z])=>{
     const d=x>0?1:-1;
@@ -11444,7 +11488,9 @@ function assembleMotor(p,spec,outer){
           box(unit,hotTurbine,dx,-.224,-.19,.27,.18,.24,.035);
           hoop(unit,gun,dx,-.294,-.19,.085,.012,"y");
         }
-        pipe(unit,alloy,.105,[[.27,.10,.04],[.33,.22,.10],[.22,.34,.21],[0,.34,.21]]);
+        // The compressor discharge leaves the volute tangentially. Its
+        // separate inlet is the open axial nozzle at local +Z.
+        pipe(unit,alloy,.105,[[d*.25,.08,.02],[d*.33,.12,.05],[d*.40,.17,.12]]);
         // Electric wastegate motor, pivot and link on the outside of the case.
         box(unit,carbon,d*.32,-.13,-.12,.22,.24,.25,.046);
         cyl(unit,gun,d*.42,-.13,-.12,.088,.07,"x",20);
@@ -11524,24 +11570,26 @@ function assembleMotor(p,spec,outer){
         }
         // The charge duct passes around the front face of the heads,
         // clear of the removable cover and the accessory drive.
-        const chargePts=[[x,y+.34,z+.21],[x,y+.36,z+.55],
-          [d*.56,2.38,front+.65],[d*1.60,2.35,front+.75],
-          [d*2.68,1.43,front+.68],local(0,0,.66)];
+        const chargePts=[[x+d*.40,y+.17,z+.12],[x+d*.57,y+.38,z+.32],
+          [d*1.25,Math.max(y+.62,2.72),front+.43],
+          [d*2.12,2.35,front+.48],[d*2.68,1.68,front+.53],local(0,0,.66)];
         const outletPts=[local(0,0,-.66),local(0,-.28,-.82),
           world(row,d*(side+.58),deck+.13,cz-.85)];
         const airCenter=world(row,d*(side+1.60),deck+.10,front*.70);
         const airPort=[airCenter[0],airCenter[1],front*.70+.44];
-        const inletPts=[[x,y,z+.35],[x,y-.04,z+.65],
-          [d*.52,y-.04,front+.65],[d*2.65,.65,front+.78],
-          [d*3.30,.24,front*.70+.65],airPort];
+        const inletPts=[[x,y,z+.35],[x,y,z+.68],[d*.48,y+.50,z+1.20],
+          [d*.48,Math.max(y+.55,2.70),front+.62],[d*2.35,.54,front+1.03],
+          [d*3.30,.24,front*.70+.75],airPort];
         if(outer){
-          pipe(fixed,alloy,.155,chargePts,true);
-          pipe(fixed,alloy,.17,outletPts,true);
-          pipe(fixed,rubber,.18,inletPts,true);
+          pipe(fixed,alloy,.155,chargePts,true,"duct");
+          pipe(fixed,alloy,.17,outletPts,true,"duct");
+          pipe(fixed,rubber,.18,inletPts,true,"duct");
           const air=group(fixed,...airCenter);
           air.name="進氣濾盒 "+(i+1);air.rotation.z=row.tilt;
           housing(air,carbon,[[-.44,.24,-.19,.13],[-.32,.42,-.23,.22],
             [.22,.43,-.23,.23],[.42,.30,-.18,.13]]);
+          cyl(air,carbon,0,0,.43,.205,.22,"z",28);
+          hoop(air,gun,0,0,.525,.194,.022);
           for(let k=-2;k<=2;k++)box(air,gun,k*.12,.223,0,.035,.03,.61,.01);
         }else{
           flow(cold,.17,[...inletPts].reverse());
@@ -11559,7 +11607,7 @@ function assembleMotor(p,spec,outer){
         if(cooler==="top")flow(charge,.18,[end,[-1.09,topY-.1,length*.32],[-1.27,topY-.22,front+.02],[-1.42,deck+.62,front],plenums[0]]);
         else if(outlets>plenums.length)flow(charge,.15,[end,plenums[0]]);
       }
-      const chargeTube=(g,m,r,points,clamps)=>outer?pipe(g,m,r,points,clamps):flow(charge,r,points);
+      const chargeTube=(g,m,r,points,clamps)=>outer?pipe(g,m,r,points,clamps,"duct"):flow(charge,r,points);
       if(cooler==="top"){
         const back=-front-.32-i*.54;
         chargeTube(fixed,carbon,.183,[start,[x+.46+i*.46,y+.76,z+.21],[x+.52+i*.46,head+.14,back],[.42,topY-.11,back],[end[0],end[1],back],end],true);
@@ -11598,7 +11646,7 @@ function assembleMotor(p,spec,outer){
         [[x,y,z+.33],[x,y,z+.63],[intakeX,y+.16,z+.85],inlet];
       if(!outer)flow(cold,.179,duct.slice().reverse());
       else{
-      pipe(fixed,rubber,.179,duct,true);
+      pipe(fixed,rubber,.179,duct,true,"duct");
       cyl(fixed,gun,intakeX,y+(hot?1.37:.81),z+.76,.199,.14);
       if(airCleanerMode)cleaner(intakeX,duct.at(-1)[1],z+.76,hot?-1:1);
       else{
@@ -11662,7 +11710,7 @@ function assembleMotor(p,spec,outer){
   if(outer && family==="S85"){
     // Coolant and oil service lines at the front and outside of both banks.
     for(const d of [-1,1]){
-      pipe(fixed,rubber,.095,[[d*.22,1.05,front+.24],[d*.62,1.40,front+.34],[d*1.13,1.40,front+.24],[d*1.50,1.15,front-.08]],true);
+      pipe(fixed,rubber,.095,[[d*.22,1.05,front+.24],[d*.62,1.40,front+.34],[d*1.13,1.40,front+.24],[d*1.50,1.15,front-.08]],true,"duct");
       pipe(fixed,gun,.040,[[d*1.15,.05,front*.76],[d*1.34,-.10,front*.18],[d*1.36,-.15,-front*.50],[d*1.11,-.42,-front*.82]],true);
       for(const z of [-front*.45,front*.16,front*.62]){
         const clamp=box(fixed,alloy,d*1.35,-.10,z,.10,.08,.15,.015);
@@ -11729,6 +11777,105 @@ function assembleMotor(p,spec,outer){
     pipe(fixed,rubber,.224,[[x,y,z],[x,y,z+.48],[x+d*.69,y-.23,z+.51],[x+d*.91,y-.47,z+.22]],true);
     if(airCleanerMode)cleaner(x+d*.91,y-.47,z+.22,-1);else box(fixed,carbonAirbox?edge:carbon,x+d*.94,y-.49,z-.03,.74,.72,.86,.125);
   }
+  // Resolve the clearance of external ducts and runners in the engine's
+  // coordinate system. Endpoints stay on their original ports. Shared
+  // collector joints are permitted within a small region around the port.
+  function clearPipeRoutes(){
+    if(!outer || !pipeRoutes.length)return;
+    const samples=pts=>new T.CatmullRomCurve3(pts.map(a=>V(...a))).getPoints(24);
+    for(const q of pipeRoutes){
+      q.samples=samples(q.pts);
+      q.bounds=new T.Box3().setFromPoints(q.samples).expandByScalar(q.rad+.04);
+    }
+    const axes=[V(1,0,0),V(-1,0,0),V(0,1,0),V(0,-1,0),V(0,0,1),V(0,0,-1)];
+    const scratch=V(0,0,0),delta=V(0,0,0);
+    for(const q of starterKeepOut){
+      q.samples=samples(q.pts);
+      q.bounds=new T.Box3().setFromPoints(q.samples).expandByScalar(q.rad+.04);
+    }
+    for(const q of pipeRoutes.filter(q=>q.route)){
+      const original=q.pts.map(a=>V(...a)),n=original.length;
+      if(n<3)continue;
+      const reach=q.route==="header"?.32:q.route==="line"?.20:.55;
+      const bounds=q.bounds.clone().expandByScalar(reach);
+      const obstacles=[...pipeRoutes,...starterKeepOut].filter(o=>o!==q&&bounds.intersectsBox(o.bounds));
+      const nearBounds=obstacles.map(o=>o.bounds.clone().expandByScalar(q.rad));
+      const shared=obstacles.map(o=>{
+        const ports=[];
+        for(const end of [original[0],original[n-1]]){
+          const limit=(q.rad+o.rad)*2.3+.04;
+          if(o.samples.some(v=>v.distanceToSquared(end)<limit*limit))ports.push(end);
+        }
+        return ports;
+      });
+      function measure(points){
+        const curve=new T.CatmullRomCurve3(points),s=curve.getPoints(24);
+        let sum=0,peak=0;
+        for(let k=1;k<s.length-1;k++){
+          const p=s[k];let penetration=0;
+          for(let j=0;j<obstacles.length;j++){
+            const o=obstacles[j],r=q.rad+o.rad+.028;
+            if(!nearBounds[j].containsPoint(p))continue;
+            if(shared[j].some(end=>p.distanceToSquared(end)<r*r*5.3))continue;
+            for(let h=0;h<o.samples.length-1;h++){
+              const a=o.samples[h],b=o.samples[h+1];
+              delta.subVectors(b,a);
+              const t=clamp(scratch.subVectors(p,a).dot(delta)/Math.max(1e-9,delta.lengthSq()),0,1);
+              const dx=p.x-a.x-delta.x*t,dy=p.y-a.y-delta.y*t,dz=p.z-a.z-delta.z*t;
+              const d2=dx*dx+dy*dy+dz*dz;
+              if(d2<r*r)penetration=Math.max(penetration,r-Math.sqrt(d2));
+            }
+          }
+          sum+=penetration*penetration;peak=Math.max(peak,penetration);
+        }
+        const movement=points.reduce((s,p,i)=>s+p.distanceToSquared(original[i]),0)/n;
+        return sum/23+peak*peak*.16+movement*.003;
+      }
+      let best=original.map(v=>v.clone()),score=measure(best);
+      if(score>.00012){
+        // Move only intermediate stations. A broad bend is preferred to
+        // a sharp detour, then individual stations refine the clearance.
+        const base=best.map(v=>v.clone());
+        for(const axis of axes)for(const amount of [reach*.45,reach]){
+          const candidate=base.map((v,i)=>v.clone().addScaledVector(axis,amount*Math.sin(PI*i/(n-1))));
+          const cost=measure(candidate);
+          if(cost<score){best=candidate;score=cost}
+        }
+        for(let i=1;i<n-1;i++){
+          const base=best.map(v=>v.clone());
+          for(const axis of axes)for(const amount of [reach*.35,reach*.7]){
+            const candidate=base.map(v=>v.clone());
+            candidate[i].addScaledVector(axis,amount);
+            if(candidate[i].distanceTo(original[i])>reach)continue;
+            const cost=measure(candidate);
+            if(cost<score){best=candidate;score=cost}
+          }
+        }
+      }
+      q.pts=best.map(v=>v.toArray());
+      const path=new T.CatmullRomCurve3(best);
+      q.o.geometry.dispose();
+      q.o.geometry=new T.TubeGeometry(path,Math.max(12,n*7),q.rad,q.rad>.1?18:8,false);
+      q.samples=path.getPoints(24);
+      q.bounds=new T.Box3().setFromPoints(q.samples).expandByScalar(q.rad+.04);
+      if(q.route==="line"){
+        for(const end of [0,1]){
+          const pt=path.getPointAt(end),dir=path.getTangentAt(end).multiplyScalar(end?-1:1);
+          socket(fixed,gun,pt.toArray(),pt.clone().addScaledVector(dir,2.6*q.rad).toArray(),q.rad*1.43);
+          socket(fixed,edge,pt.clone().addScaledVector(dir,1.7*q.rad).toArray(),
+            pt.clone().addScaledVector(dir,2.1*q.rad).toArray(),q.rad*1.53);
+        }
+      }else if(q.route==="duct" && q.clamps){
+        for(const end of [0,1]){
+          const pt=path.getPointAt(end),dir=path.getTangentAt(end).multiplyScalar(end?-1:1);
+          socket(fixed,gun,pt.toArray(),pt.clone().addScaledVector(dir,q.rad*.85).toArray(),q.rad*1.16);
+          socket(fixed,edge,pt.clone().addScaledVector(dir,q.rad*.57).toArray(),
+            pt.clone().addScaledVector(dir,q.rad*.75).toArray(),q.rad*1.23);
+        }
+      }
+    }
+  }
+  clearPipeRoutes();
   // Bake rigid parts once by material. Leave moving subassemblies independent.
   function batch(parent,keepParts=false,smallOnly=false){
     parent.updateMatrixWorld(true);
