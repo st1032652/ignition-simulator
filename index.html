@@ -10045,6 +10045,11 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
   const steps=Math.max(16,Math.ceil(length*18)),samples=curve.getSpacedPoints(steps),basis=curve.computeFrenetFrames(steps,false);
   parent.add(markers,dots);
   gasPaths.push((travel,a,density)=>{
+    if(density<=0){
+      markers.visible=false;dots.visible=false;
+      geo.setDrawRange(0,0);
+      return;
+    }
     if(balance)travel=Math.sin(travel*2)*length*.31+length;
     const phase=((a-event*Math.PI/180)%(4*Math.PI)+4*Math.PI)%(4*Math.PI);
     const open=event<0||Math.floor(phase/Math.PI)===stroke;
@@ -12021,7 +12026,8 @@ function rotaryAssembly(p,spec,outer){
       updateAssembly?.(crankAngle,firingIntensity,throttle);
       if(!isExterior){
         if(rpm>0)gasTravel+=dt*(.55+Math.min(4.5,rpm/1400)+1.5*throttle**2)*(inspectSlow&&!trial ? .45 : 1);
-        const density=trial ? throttle : Math.min(1,.38*rpm/Math.max(1,p.redline||7000)+.62*throttle);
+        const density=trial ? throttle : !running || rpm<=100 ? 0 :
+          Math.min(1,.38*rpm/Math.max(1,p.redline||7000)+.62*throttle);
         for(const animate of gasPaths)animate(gasTravel,crankAngle,density);
       }
       for (const ru of rotaryUnits) {
