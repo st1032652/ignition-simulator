@@ -10269,6 +10269,53 @@ function assembleMotor(p,spec,outer){
   const count=Math.max(...rows.map(b=>b.cylinders.length));
   const length=count*pitch+(w?pitch*.5+.2:rows.length>1?.28:.12), front=length/2;
   const head=deck+.63, side=radius+.19, beltZ=front+.38;
+  // Machined piston skirt. The two wrist-pin openings are cut into the
+  // cylindrical surface, leaving the thrust faces intact.
+  function skirtGeometry(){
+    const r=radius*.925, bottom=-crown*.58, top=crown*.46, hole=.079;
+    const pos=[], idx=[];
+    const point=(a,y)=>[r*Math.sin(a),y,r*Math.cos(a)];
+    for(let j=0;j<=128;j++){
+      const a=j*tau/128, x=r*Math.sin(a);
+      const cut=Math.abs(x)<hole?Math.sqrt(hole*hole-x*x):0;
+      for(const y of [bottom,-cut,cut,top])pos.push(...point(a,y));
+      if(j)for(const k of [0,2]){
+        const n=(j-1)*4+k;
+        idx.push(n,n+4,n+1,n+1,n+4,n+5);
+      }
+    }
+    const geo=new T.BufferGeometry();
+    geo.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+    geo.setIndex(idx);geo.computeVertexNormals();
+    return geo;
+  }
+  const skirtGeo=skirtGeometry();
+  // Continuous machined crown with a shallow dish and a rounded outer rim.
+  const crownGeo=new T.LatheGeometry([
+    [0,0],[radius*.944,0],[radius*.958,crown*.045],
+    [radius*.958,crown*.23],[radius*.944,crown*.30],
+    [radius*.89,crown*.30],[radius*.78,crown*.27],
+    [radius*.56,crown*.245],[0,crown*.245]
+  ].map(([r,y])=>new T.Vector2(r,y)),48);
+  const rodOutline=new T.Shape();
+  rodOutline.moveTo(-.12,-.145);
+  rodOutline.quadraticCurveTo(-.19,.04,-.078,.19);
+  rodOutline.lineTo(-.063,L-.15);
+  rodOutline.quadraticCurveTo(-.13,L,-.075,L+.105);
+  rodOutline.quadraticCurveTo(0,L+.15,.075,L+.105);
+  rodOutline.quadraticCurveTo(.13,L,.063,L-.15);
+  rodOutline.lineTo(.078,.19);
+  rodOutline.quadraticCurveTo(.19,.04,.12,-.145);
+  rodOutline.quadraticCurveTo(0,-.19,-.12,-.145);
+  rodOutline.closePath();
+  for(const [y,r] of [[0,.105],[L,.064]]){
+    const hole=new T.Path();hole.absarc(0,y,r,0,tau,true);rodOutline.holes.push(hole);
+  }
+  const rodGeo=new T.ExtrudeGeometry(rodOutline,{
+    depth:.076,bevelEnabled:true,bevelSize:.012,bevelThickness:.012,
+    bevelSegments:3,curveSegments:16
+  });
+  rodGeo.translate(0,0,-.038);
   const drive=group(root);
   const ports=[], plenums=[], bankOffsets=[];
   // Anchored fittings are aligned with the hose tangent, including angled heads.
@@ -10329,6 +10376,27 @@ function assembleMotor(p,spec,outer){
     const cams=[];
     if(outer){
       box(bank,alloy,0,(deck+.15)/2,offset,side*2,deck-.15,len,.08);
+      // Cast webs between bores and machined oil-gallery plugs.
+      for(const d of [-1,1]){
+        for(let j=0;j<=n;j++){
+          const z=offset+(j-n*.5)*pitch;
+          const ribProfile=new T.Shape(), base= Math.min(pitch*.17,.14);
+          ribProfile.moveTo(-base,deck*.15);
+          ribProfile.quadraticCurveTo(-base*.36,deck*.32,-.029,deck*.66);
+          ribProfile.lineTo(.029,deck*.66);
+          ribProfile.quadraticCurveTo(base*.36,deck*.32,base,deck*.15);
+          ribProfile.closePath();
+          const ribGeo=new T.ExtrudeGeometry(ribProfile,{
+            depth:.045,bevelEnabled:true,bevelSize:.012,bevelThickness:.012,bevelSegments:2,curveSegments:8
+          });
+          const web=mesh(bank,ribGeo,alloy,d*(side-.005),0,z);
+          web.rotation.y=d*PI/2;
+          cyl(bank,gun,d*(side+.052),deck*.25,z,.057,.036,"x",16);
+          cyl(bank,edge,d*(side+.077),deck*.25,z,.042,.031,"x",6);
+        }
+        box(bank,gun,d*(side+.015),deck*.12,offset,.055,.035,len*.96,.012);
+        box(bank,edge,d*(side+.037),deck*.145,offset,.062,.022,len*.93,.008);
+      }
       for(const [h,t,m] of [[deck-.07,.07,gun],[deck+.25,.52,alloy],[deck+.53,.054,rubber],[deck+.65,.22,carbon]]){
         box(bank,m,0,h,offset,side*2+.18,t,len+.09,.04);
       }
@@ -10408,33 +10476,37 @@ function assembleMotor(p,spec,outer){
       webShape.closePath();
       const webGeo=new T.ExtrudeGeometry(webShape,{depth:.058,bevelEnabled:true,bevelThickness:.011,bevelSize:.011,bevelSegments:2});
       webGeo.translate(0,0,-.029);
-      for(const d of [-1,1])mesh(pin,webGeo,gun,0,0,d*.096);
+      for(const d of [-1,1])mesh(pin,webGeo.clone(),gun,0,0,d*.096);
 
       // CNC-machined forged aluminum piston with 3 high-contrast rings, valve pockets, slipper skirt & chrome wrist pin
       const piston=group(unit),rod=group(unit);
-      cyl(piston,chrome,0,crown*.52,0,radius*.958,crown*.96,"y",44);
-      cyl(piston,alloy,0,-crown*.14,0,radius*.925,crown*.72,"y",36);
-      // Crown chamfer + valve relief pockets
-      hoop(piston,edge,0,crown-.004,0,radius*.86,.012,"y");
-      cyl(piston,gun,0,crown+.003,0,radius*.54,.008,"y",28);
-      for(const sx of [-1,1])for(const sz of [-1,1])
-        cyl(piston,gun,sx*radius*.46,crown+.003,sz*radius*.28,radius*.19,.009,"y",16);
-      // 3 distinct piston rings: chrome top compression, dark 2nd scraper, anodized bronze oil-control ring
-      cyl(piston,chrome,0,crown*.82,0,radius*.984,.016,"y",44);
-      cyl(piston,dark,0,crown*.66,0,radius*.982,.017,"y",44);
-      cyl(piston,goldAnod,0,crown*.48,0,radius*.983,.020,"y",44);
-      // Wrist pin + bronze bosses + recessed circlips
-      cyl(piston,chrome,0,0,0,.084,radius*1.86,"z",24);
-      cyl(piston,dark,0,0,0,.052,radius*1.90,"z",20);
-      for(const d of [-1,1])hoop(piston,bronze,0,0,d*radius*.90,.068,.009,"z");
+      mesh(piston,skirtGeo.clone(),alloy,0,0,0);
+      cyl(piston,chrome,0,crown*.57,0,radius*.956,crown*.26,"y",48);
+      mesh(piston,crownGeo.clone(),chrome,0,crown*.70,0);
+      // Separate ring lands and compression/oil rings leave visible grooves.
+      for(const [y,material] of [[.48,goldAnod],[.62,dark],[.79,chrome]]){
+        hoop(piston,material,0,crown*y,0,radius*.971,.010,"y");
+        hoop(piston,gun,0,crown*y-.012,0,radius*.954,.006,"y");
+      }
+      hoop(piston,edge,0,crown*.98,0,radius*.94,.008,"y");
+      // Hollow wrist pin, with recessed retaining clips at both ends.
+      const pinTube=mesh(piston,new T.CylinderGeometry(.074,.074,radius*1.76,28,1,true),chrome,0,0,0);
+      pinTube.rotation.x=PI/2;
+      const pinBore=mesh(piston,new T.CylinderGeometry(.052,.052,radius*1.76,24,1,true),dark,0,0,0);
+      pinBore.rotation.x=PI/2;
+      for(const d of [-1,1]){
+        hoop(piston,chrome,0,0,d*radius*.927,.079,.010,"z");
+        hoop(piston,bronze,0,0,d*radius*.90,.064,.008,"z");
+      }
 
       // Forged H-beam connecting rod with bronze big-end bearing & anodized-gold ARP cap bolts
-      box(rod,gun,0,L*.52,0,.076,L*.84,.052,.012);
-      for(const d of [-1,1])box(rod,chrome,.048*d,L*.52,0,.028,L*.86,.106,.010);
-      cyl(rod,alloy,0,0,0,.162,.132,"z",28);
-      cyl(rod,bronze,0,0,0,.124,.140,"z",24);
-      cyl(rod,chrome,0,L,0,.102,.124,"z",24);
-      cyl(rod,bronze,0,L,0,.086,.128,"z",20);
+      mesh(rod,rodGeo.clone(),alloy,0,0,0);
+      for(const d of [-1,1]){
+        box(rod,chrome,d*.049,L*.52,0,.020,L*.64,.105,.008);
+        hoop(rod,bronze,0,0,d*.045,.108,.012,"z");
+        hoop(rod,bronze,0,L,d*.045,.068,.009,"z");
+        box(rod,gun,0,-.052,d*.045,.225,.016,.012);
+      }
       for(const d of [-1,1]){
         cyl(rod,gun,d*.126,-.018,0,.024,.175,"y",8);
         cyl(rod,goldAnod,d*.126,-.112,0,.034,.036,"y",6);
