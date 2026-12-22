@@ -8,6 +8,15 @@ Photoreal motorsport engineering workshop catalog photography triptych used as o
 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+(() => {
+  const u=new URL(location.href);
+  if(u.searchParams.get("layout-edit")==="1" && u.searchParams.get("layout-frame")!=="1"){
+    const editor=new URL("layout-editor.html",u);
+    editor.search=u.search;location.replace(editor.href);
+  }
+})();
+</script>
 <meta name="theme-color" content="#101110">
 <title>燃點 IGNITION｜聲浪模擬器</title>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" defer></script>
@@ -13247,7 +13256,7 @@ function rotaryAssembly(p,spec,outer){
     ["temps",".temperature-strip","溫度列"],["modelToggle","#toggleEngineModel","引擎模型按鈕"],
     ["theme",".gauge-options label:has(#gaugeTheme)","儀表選擇"],["gauge",".gauge-side > .gauge","儀表板"],
     ["model","#engineModelView","引擎模型區"],["readout",".telemetry .metric:has(#speed)","時速"],
-    ["gear","#editGear","檔位顯示"],["start","#start","啟動／熄火"],
+    ["gear","#editGearbox","檔位顯示"],["start","#start","啟動／熄火"],
     ["valve","#exhaustValve","閥門"],["audio","#audioState","音訊狀態"],
     ["gas","#gas","油門按鈕"],["brake","#brake","煞車按鈕"],
     ["down","#down","降檔"],["up","#up","升檔"],["clutch","#clutchPedal","離合器"],
@@ -13332,11 +13341,12 @@ function rotaryAssembly(p,spec,outer){
   #layoutOutline{position:fixed;pointer-events:none;border:2px solid #58d8ff;background:#58d8ff0c;z-index:2147483644;box-sizing:border-box}
   body.layout-editing.layout-scrolling [data-layout-id]{touch-action:pan-x pan-y!important;cursor:auto}
   #layoutTools button[aria-pressed=true]{background:#17617a}
-  #layoutOutline .lt-handle{position:absolute;width:22px;height:22px;pointer-events:auto;touch-action:none;background:#58d8ff;border:2px solid #142632;border-radius:4px;box-sizing:border-box}
-  #layoutOutline [data-corner=nw]{left:-11px;top:-11px;cursor:nwse-resize}
-  #layoutOutline [data-corner=ne]{right:-11px;top:-11px;cursor:nesw-resize}
-  #layoutOutline [data-corner=sw]{left:-11px;bottom:-11px;cursor:nesw-resize}
-  #layoutOutline [data-corner=se]{right:-11px;bottom:-11px;cursor:nwse-resize}
+  #layoutOutline .lt-handle{position:absolute;width:12px;height:12px;pointer-events:auto;touch-action:none;background:#58d8ff;border:2px solid #142632;border-radius:4px;box-sizing:border-box}
+  #layoutOutline .lt-handle::before{content:"";position:absolute;inset:-7px}
+  #layoutOutline [data-corner=nw]{left:-6px;top:-6px;cursor:nwse-resize}
+  #layoutOutline [data-corner=ne]{right:-6px;top:-6px;cursor:nesw-resize}
+  #layoutOutline [data-corner=sw]{left:-6px;bottom:-6px;cursor:nesw-resize}
+  #layoutOutline [data-corner=se]{right:-6px;bottom:-6px;cursor:nwse-resize}
   #layoutTools{position:fixed;z-index:2147483646;bottom:0;left:0;right:0;background:#17232e;color:#fff;border-top:2px solid #58d8ff;padding:9px 12px calc(9px + env(safe-area-inset-bottom,0px));font:14px/1.4 system-ui,sans-serif;box-shadow:0 -4px 24px #0008;display:grid;gap:7px;max-height:42dvh;overflow:auto;box-sizing:border-box}
   #layoutTools *{box-sizing:border-box;font:inherit;letter-spacing:normal}
   #layoutTools .lt-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -13356,6 +13366,7 @@ function rotaryAssembly(p,spec,outer){
   <div class="lt-row"><span>寬</span><input id="ltW" type="number" min="1" aria-label="寬度"><span>高</span><input id="ltH" type="number" min="1" aria-label="高度"><label><input id="ltLock" type="checkbox" checked> 鎖定比例</label></div>
   <div class="lt-row"><span>拖曳移動，拉四角調整大小。</span><button id="ltExport">匯出位置</button><button id="ltCopy">複製位置</button><button id="ltImport">匯入</button><input id="ltFile" type="file" accept="application/json,.json" hidden style="display:none"></div><output id="ltStatus" aria-live="polite"></output>`;
   document.body.append(outline,tools);
+  if(new URLSearchParams(location.search).get("layout-frame")==="1") tools.style.display="none";
   const q = id => tools.querySelector("#"+id);
   const select=q("ltSelect");
   for(const [id,,name] of items) select.add(new Option(name,id));
@@ -13371,6 +13382,7 @@ function rotaryAssembly(p,spec,outer){
   function selectItem(id) {
     if(!items.some(i=>i[0]===id)) return;
     selected=id;select.value=id;
+    window.dispatchEvent(new CustomEvent("layout-selection",{detail:id}));
     const v=draft[profile()][id]||{x:0,y:0};
     q("ltX").value=v.x;q("ltY").value=v.y;syncSize();
   }
@@ -13380,13 +13392,13 @@ function rotaryAssembly(p,spec,outer){
     const v=current();
     draft[profile()][selected]={...v,x:clamp(x),y:clamp(y)};
     q("ltX").value=draft[profile()][selected].x;q("ltY").value=draft[profile()][selected].y;
-    apply();
+    apply();window.dispatchEvent(new Event("layout-change"));
   }
   function setSize(sx,sy){
     if(!selected)return;
     const clamp=n=>Math.max(.2,Math.min(5,Number(n)||1));
     draft[profile()][selected]={...current(),sx:clamp(sx),sy:clamp(sy)};
-    apply();syncSize();
+    apply();syncSize();window.dispatchEvent(new Event("layout-change"));
   }
   function updateOutline() {
     if(!editing) return;
@@ -13512,6 +13524,33 @@ function rotaryAssembly(p,spec,outer){
   document.addEventListener("pointercancel",up,true);
   document.addEventListener("click",block,true);
   document.addEventListener("keydown",keys,true);
+  window.ignitionLayoutEditor={
+    list:()=>items.map(([id,,label])=>({id,label,visible:!!find(id)?.getClientRects().length})),
+    selected:()=>selected,
+    select:id=>{selectItem(id);},
+    values:()=>({position:{...current()},size:dimensions()}),
+    position:(x,y)=>setPosition(x,y),
+    size:(w,h,lock)=>{const d=dimensions(),v=current(),sx=w/d.w,sy=h/d.h;
+      setSize(sx,lock?(v.sy??1)*sx/(v.sx??1):sy);},
+    focus:()=>find(selected)?.scrollIntoView({block:"center",inline:"center",behavior:"instant"}),
+    recover:()=>{
+      const el=find(selected);if(!el)return;
+      el.scrollIntoView({block:"center",inline:"center",behavior:"instant"});
+      const r=el.getBoundingClientRect(),v=current();
+      const px=r.width/(el.offsetWidth*(v.sx??1)||1)||1,py=r.height/(el.offsetHeight*(v.sy??1)||1)||1;
+      if(r.right<24 || r.left>innerWidth-24 || r.bottom<24 || r.top>innerHeight-24){
+        setPosition(v.x+(innerWidth/2-r.x-r.width/2)/px,v.y+(innerHeight/2-r.y-r.height/2)/py);
+      }
+    },
+    rect:()=>{const r=find(selected)?.getBoundingClientRect();return r?{x:r.x+r.width/2,y:r.y+r.height/2}:null;},
+    action:name=>{if(name==="model")q("ltModel").click();else if(name==="page")q("ltPage").click();
+      else if(name==="scroll" && scrolling!==true)q("ltScroll").click();
+      else if(name==="edit" && scrolling!==false)q("ltScroll").click();},
+    reset:()=>q("ltReset").click(),
+    data:()=>JSON.parse(JSON.stringify(draft)),
+    import:data=>{draft=clean(data);apply();selectItem(selected);},
+    finish:save=>finish(save)
+  };
   requestAnimationFrame(updateOutline);
 })();
 

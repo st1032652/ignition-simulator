@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>燃點 · 暫時介面編輯</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;color:#eef7ff;font:14px/1.35 system-ui,sans-serif}
+body{height:100dvh;display:flex;flex-direction:column}
+button,select,input{font:inherit;color:inherit;background:#243544;border:1px solid #506779;border-radius:8px;min-height:38px;padding:5px 9px}
+button{touch-action:manipulation;cursor:pointer}button[aria-pressed=true],.primary{background:#12627b;border-color:#55d9ff}
+header,footer{flex:none;background:#17232e;padding:6px 9px;display:flex;align-items:center;gap:5px;flex-wrap:wrap;z-index:2}
+header{padding-top:calc(6px + env(safe-area-inset-top,0px));border-bottom:1px solid #365165}
+footer{padding-bottom:calc(6px + env(safe-area-inset-bottom,0px));border-top:1px solid #365165}
+header strong{color:#8be3ff;margin-right:auto}
+#stage{position:relative;flex:1;min-height:0;overflow:hidden;background-color:#101820;background-image:linear-gradient(#29404b 1px,transparent 1px),linear-gradient(90deg,#29404b 1px,transparent 1px);background-size:20px 20px;isolation:isolate}
+#frame{position:absolute;top:0;left:0;border:0;transform-origin:0 0;background:#171815;box-shadow:0 0 0 1px #638096}
+#panLayer{position:absolute;inset:0;touch-action:none;z-index:1;display:none;cursor:grab}
+#panLayer.active{display:block}
+#component{flex:1;min-width:110px;width:0}
+#zoom{min-width:42px;text-align:center;font-variant-numeric:tabular-nums}
+#settings{display:none;flex:1 0 100%;gap:6px;align-items:center;flex-wrap:wrap}
+#settings.open{display:flex}
+#settings input[type=number]{width:66px;min-height:34px;padding:3px 5px}
+#settings label{display:flex;align-items:center;gap:4px}
+#status{flex:1 0 100%;color:#a8d7e6;font-size:12px}
+#status:empty{display:none}
+#hint{display:none;position:absolute;bottom:4px;left:50%;transform:translateX(-50%);background:#101820df;border-radius:5px;padding:3px 7px;color:#b6d2e0;pointer-events:none;white-space:nowrap;font-size:11px;z-index:1}
+</style>
+</head>
+<body>
+<header>
+<strong>介面編輯</strong>
+<button id="edit" aria-pressed="true">移動／縮放</button>
+<button id="pan" aria-pressed="false">平移畫布</button>
+<button id="scroll" aria-pressed="false">捲動畫面</button>
+</header>
+<main id="stage">
+<iframe id="frame" title="可編輯的模擬器預覽"></iframe>
+<div id="panLayer"></div>
+<div id="hint">拖曳元件，拉四角縮放</div>
+</main>
+<footer>
+<select id="component" aria-label="選擇元件"></select>
+<button id="locate">定位</button><button id="recover">找回</button>
+<button id="minus" aria-label="縮小畫布">−</button><output id="zoom">100%</output><button id="plus" aria-label="放大畫布">＋</button>
+<button id="fit">適合畫面</button>
+<button id="more" aria-expanded="false">設定</button>
+<button id="save" class="primary">儲存</button>
+<div id="settings">
+<label>X <input id="x" type="number"></label><label>Y <input id="y" type="number"></label>
+<label>寬 <input id="w" type="number" min="1"></label><label>高 <input id="h" type="number" min="1"></label>
+<label><input id="lock" type="checkbox" checked> 鎖定比例</label>
+<button id="reset">元件歸零</button><button id="model">切換模型</button><button id="page">切換分頁</button>
+<button id="copy">複製位置</button><button id="export">匯出</button><button id="import">匯入</button><input id="file" type="file" accept=".json,application/json" hidden><button id="cancel">取消</button>
+</div>
+<output id="status" aria-live="polite"></output>
+</footer>
+<script>
+const $=id=>document.getElementById(id);
+const frame=$("frame"),stage=$("stage"),select=$("component"),layer=$("panLayer");
+const target=new URL("index.html",location.href);
+target.searchParams.set("layout-edit","1");target.searchParams.set("layout-frame","1");
+let api=null,zoom=1,panX=0,panY=0,fw=0,fh=0,mode="edit",fitMode=false,pointers=new Map(),gesture=null;
+function render(){frame.style.transform='translate('+panX+'px,'+panY+'px) scale('+zoom+')';$("zoom").textContent=Math.round(zoom*100)+'%';}
+function fit(){
+  fw=Math.min(innerWidth,1200);fh=Math.max(400,innerHeight);
+  frame.style.width=fw+'px';frame.style.height=fh+'px';
+  zoom=Math.min(stage.clientWidth/fw,stage.clientHeight/fh)*.97;
+  panX=(stage.clientWidth-fw*zoom)/2;panY=(stage.clientHeight-fh*zoom)/2;render();
+}
+function actualSize(){
+  fw=Math.min(innerWidth,1200);fh=Math.max(400,innerHeight);
+  frame.style.width=fw+'px';frame.style.height=fh+'px';
+  zoom=Math.min(1,stage.clientWidth/fw);panX=(stage.clientWidth-fw*zoom)/2;panY=0;render();
+}
+function zoomTo(z,cx=stage.clientWidth/2,cy=stage.clientHeight/2){
+  fitMode=false;
+  const next=Math.max(.25,Math.min(2.5,z));
+  panX=cx-(cx-panX)*next/zoom;panY=cy-(cy-panY)*next/zoom;zoom=next;render();
+}
+function setMode(m){
+  mode=m;layer.classList.toggle("active",m==="pan");
+  for(const id of ["edit","pan","scroll"]) $(id).setAttribute("aria-pressed",String(m===id));
+  if(api)api.action(m==="scroll"?"scroll":"edit");
+  $("hint").textContent=m==="pan"?"拖曳平移畫布，雙指縮放":m==="scroll"?"在預覽內上下捲動":"拖曳元件，拉四角縮放";
+}
+function sync(){
+  if(!api)return;
+  select.value=api.selected();
+  const v=api.values(),p=v.position,d=v.size;
+  for(const [id,n] of Object.entries({x:p.x,y:p.y,w:Math.round(d.w*(p.sx??1)),h:Math.round(d.h*(p.sy??1))}))
+    if(document.activeElement!==$(id))$(id).value=n;
+}
+frame.onload=()=>{
+  api=frame.contentWindow.ignitionLayoutEditor;
+  if(!api){$("status").textContent="預覽載入失敗，請重新整理。";return;}
+  select.replaceChildren();
+  for(const item of api.list())select.add(new Option(item.label,item.id));
+  frame.contentWindow.addEventListener("layout-selection",sync);
+  frame.contentWindow.addEventListener("layout-change",sync);
+  sync();setMode("edit");
+};
+select.onchange=()=>{if(api){api.select(select.value);api.focus();sync();}};
+$("locate").onclick=()=>{
+  if(!api)return;api.focus();
+  const r=api.rect();if(!r)return;
+  panX=stage.clientWidth/2-r.x*zoom;panY=stage.clientHeight/2-r.y*zoom;render();
+};
+$("recover").onclick=()=>{if(api){api.recover();sync();$("locate").click();}};
+for(const m of ["edit","pan","scroll"])$(m).onclick=()=>setMode(m);
+$("minus").onclick=()=>zoomTo(zoom/1.25);
+$("plus").onclick=()=>zoomTo(zoom*1.25);
+$("fit").onclick=()=>{fitMode=true;fit();};
+$("more").onclick=()=>{const open=$("settings").classList.toggle("open");$("more").setAttribute("aria-expanded",String(open));sync();};
+for(const id of ["x","y"])$(id).onchange=()=>{api?.position(+$("x").value,+$("y").value);sync();};
+for(const id of ["w","h"])$(id).onchange=()=>{
+  if(!api)return;
+  const v=api.values(),w=v.size.w*(v.position.sx??1),h=v.size.h*(v.position.sy??1);
+  if($("lock").checked && id==="h"){
+    api.size(+$("h").value*w/h,+$("h").value,true);
+  }else api.size(id==="w"?+$("w").value:w,id==="h"?+$("h").value:h,$("lock").checked);
+  sync();
+};
+$("reset").onclick=()=>{api?.reset();sync();};
+$("model").onclick=()=>{api?.action("model");sync();};
+$("page").onclick=()=>{api?.action("page");sync();};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(api.data()));$("status").textContent="已複製位置，可貼回對話。";}catch{$("status").textContent="複製失敗，請使用匯出。";}};
+$("export").onclick=()=>{if(!api)return;const u=URL.createObjectURL(new Blob([JSON.stringify(api.data(),null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download="ignition-layout.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);};
+$("import").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+  try{api.import(JSON.parse(await e.target.files[0].text()));sync();$("status").textContent="已匯入位置。";}
+  catch{$("status").textContent="位置檔格式不正確。";}
+  e.target.value="";
+};
+function finish(save){if(!api)return;api.finish(save);location.replace(new URL("index.html",location.href));}
+$("save").onclick=()=>finish(true);$("cancel").onclick=()=>finish(false);
+function measure(){
+  const a=[...pointers.values()];
+  if(a.length===1)return {x:a[0].x,y:a[0].y,d:0};
+  if(a.length>=2)return {x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2,d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)};
+  return null;
+}
+layer.onpointerdown=e=>{layer.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});gesture=measure();};
+layer.onpointermove=e=>{
+  if(!pointers.has(e.pointerId))return;
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const next=measure();
+  if(gesture && next){
+    if(gesture.d && next.d)zoomTo(zoom*next.d/gesture.d,gesture.x-stage.getBoundingClientRect().left,gesture.y-stage.getBoundingClientRect().top);
+    panX+=next.x-gesture.x;panY+=next.y-gesture.y;render();
+  }
+  gesture=next;
+};
+for(const type of ["pointerup","pointercancel"])layer.addEventListener(type,e=>{pointers.delete(e.pointerId);gesture=measure();});
+let resizeTimer;
+addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>fitMode?fit():actualSize(),150);});
+actualSize();frame.src=target.href;
+</script>
+</body>
+</html>
