@@ -10157,7 +10157,8 @@ function assembleMotor(p,spec,outer){
   root.add(fixed);
   const group=(g,x=0,y=0,z=0)=>{const o=new T.Group();o.position.set(x,y,z);g.add(o);return o};
   const metal=(color,metalness,roughness)=>new T.MeshStandardMaterial({color:new T.Color(color).convertSRGBToLinear(),metalness,roughness,envMapIntensity:.88});
-  const alloy=metal(0xbec5cc,.69,.34), edge=metal(0xe3e6ea,.82,.19), gun=metal(0x42474e,.75,.29),
+  const alloy=metal(family==="S63"?0xaeb2b5:0xbec5cc,.69,family==="S63"?.43:.34),
+    edge=metal(family==="S63"?0xc9cdd0:0xe3e6ea,.82,.25), gun=metal(0x42474e,.75,.29),
     rubber=metal(0x101215,.07,.63),carbon=metal(0x212429,.24,.39), iron=metal(0x68625e,.77,.47),
     bronze=metal(0xb88755,.75,.33), copper=metal(0xac552a,.76,.34), dark=metal(0x090b0f,.1,.77),
     blue=metal(0x276db6,.41,.3);
@@ -10174,9 +10175,9 @@ function assembleMotor(p,spec,outer){
   const [coverColor,coverMetal,coverRough]=coverFinishes[family] ??
     (flat?[0x878a8d,.70,.42]:[0x34373a,.23,.55]);
   const coverFinish=new T.MeshStandardMaterial({color:coverColor,metalness:coverMetal,roughness:coverRough});
-  const hotExhaust=new T.MeshStandardMaterial({color:0x96999b,metalness:.78,roughness:.39});
+  const hotExhaust=new T.MeshStandardMaterial({color:family==="S63"?new T.Color(0x777b7e).convertSRGBToLinear():0x96999b,metalness:.78,roughness:.46});
   const hotTurbine=metal(0x645e59,.78,.44);
-  const hotDownpipe=new T.MeshStandardMaterial({color:0x96999b,metalness:.78,roughness:.39});
+  const hotDownpipe=new T.MeshStandardMaterial({color:family==="S63"?new T.Color(0x85898c).convertSRGBToLinear():0x96999b,metalness:.78,roughness:.46});
   const sleeve=metal(0x56606a,.63,.32);
   sleeve.side=T.DoubleSide;
   const cold=0x56cdff,boosted=0x6af59f,spent=0xff873d;
@@ -10202,7 +10203,9 @@ function assembleMotor(p,spec,outer){
     const glow=k*k*(3-2*k);
     const rCol=1, gCol=.02+.32*glow*glow, bCol=.001+.055*glow*glow*glow;
     const patina=Math.max(0,Math.min(1,(temp-320)/460));
-    hotExhaust.color.set(0x96999b).lerp(new THREE.Color(0x997453),patina*.32)
+    hotExhaust.color.set(family==="S63"?0x777b7e:0x96999b);
+    if(family==="S63")hotExhaust.color.convertSRGBToLinear();
+    hotExhaust.color.lerp(family==="S63"?new T.Color(0x997453).convertSRGBToLinear():new T.Color(0x997453),patina*.32)
       .lerp(new THREE.Color(0xe34c13),Math.pow(Math.max(0,Math.min(1,(temp-600)/350)),2)*.72);
     hotExhaust.emissiveIntensity=1.85*Math.pow(k,1.95);
     hotExhaust.emissive.setRGB(rCol,gCol,bCol);
@@ -10372,6 +10375,7 @@ function assembleMotor(p,spec,outer){
   const journals=[];
   for(const [b,row] of rows.entries()){
     const bank=group(fixed), movement=group(root);
+    bank.name="汽缸列 "+(b+1);movement.name="汽門機構 "+(b+1);
     bank.rotation.z=movement.rotation.z=row.tilt;
     const sign=row.tilt>0?-1:1;
     const out=rows.length===1?1:sign*(hot?-1:1);
@@ -10637,7 +10641,8 @@ function assembleMotor(p,spec,outer){
         mesh(lobe,camGeo.translate(0,0,-.034),chrome,0,0,0);
         mechanisms.push({stem,spring,intake});
       }
-      batch(piston);batch(rod);
+      if(family==="S63"){batch(piston,true,true);batch(rod,true,true)}
+      else {batch(piston);batch(rod)}
       updates.push((a,fire,throttle,flowActive)=>{
         const theta=a+c.phase,x=R*Math.sin(theta),y=R*Math.cos(theta);
         const py=y+Math.sqrt(L*L-x*x),cycle=p.cycle*PI,ph=((theta%cycle)+cycle)%cycle;
@@ -10700,7 +10705,7 @@ function assembleMotor(p,spec,outer){
       cyl(wheel,chrome,r*.59*Math.sin(j*PI/3),r*.59*Math.cos(j*PI/3),.125,r*.082,.028,"z",12);
       cyl(wheel,goldAnod,r*.59*Math.sin(j*PI/3),r*.59*Math.cos(j*PI/3),.142,r*.045,.022,"z",6);
     }
-    if(g===root)batch(wheel);
+    if(g===root)batch(wheel,family==="S63",family==="S63");
   }
   pulley(drive,0,0,family==="S85"?.61:.425,1);
   if(outer){
@@ -10787,10 +10792,11 @@ function assembleMotor(p,spec,outer){
   {
     for(const [i,row] of rows.entries()){
       const sign=row.tilt>0?-1:1;
-      const bx=inline?-1.31:flat?sign*1.77:family==="S63"?sign*(head*.71+.42):hot?sign*(head*.71+.81):singlePlenum?0:sign*(w?1.05:.85);
-      const by=inline?deck+.33:flat?1.06:hot?head*.68:topY;
+      const intakeDatum=world(row,sign*(side+.58),deck+.13,0);
+      const bx=inline?-1.31:flat?sign*1.77:family==="S63"?intakeDatum[0]:hot?sign*(head*.71+.81):singlePlenum?0:sign*(w?1.05:.85);
+      const by=inline?deck+.33:flat?1.06:family==="S63"?intakeDatum[1]:hot?head*.68:topY;
       const width=singlePlenum?1.52:cooler==="integrated"?1.04:.81;
-      const plen=group(fixed,bx,by,0);
+      const plen=group(fixed,bx,by,0);plen.name="進氣歧管 "+(i+1);
       if(!singlePlenum||i===0){
         const casing=family==="VR38"||cooler==="integrated"||p.aspiration==="super"?alloy:carbon;
         if(!outer){
@@ -10816,7 +10822,7 @@ function assembleMotor(p,spec,outer){
           // Cast intake manifolds follow each bank, with a tapered end
           // feeding the four short runners from the charge cooler.
           const manifold=group(plen);
-          manifold.rotation.z=-sign*.38;
+          manifold.rotation.z=row.tilt;
           housing(manifold,alloy,[[-.43,.22,-.16,.10],[-.34,.34,-.20,.18],
             [-.05,.37,-.20,.20],[.24,.35,-.20,.19],[.40,.26,-.17,.13]]
             .map(([z,w,lo,hi])=>[z*length,w,lo,hi]));
@@ -10903,7 +10909,7 @@ function assembleMotor(p,spec,outer){
         }
       }
       if(!outer)continue;
-      const cover=group(fixed,0,0,bankOffsets[i]);cover.rotation.z=row.tilt;
+      const cover=group(fixed,0,0,bankOffsets[i]);cover.name="汽缸蓋罩 "+(i+1);cover.rotation.z=row.tilt;
       const coverY=head+.185;
       const coverLength=row.cylinders.length*pitch;
       // Cylinder-head castings and the perimeter seal share the bank datum.
@@ -10926,17 +10932,18 @@ function assembleMotor(p,spec,outer){
         }
       }else{
       if(family==="S63"){
-        const late=/F90/i.test(p.name);
-        box(cover,carbon,0,coverY+.23,0,side*1.66,.18,coverLength*.89,.072);
+        // Separate cast cam cover, stiffening ribs and ignition modules.
+        box(cover,alloy,0,coverY+.12,0,side*1.74,.10,coverLength*.94,.045);
         for(let j=0;j<4;j++){
-          const z=(j-1.5)*pitch*.85;
-          box(cover,late?gun:alloy,0,coverY+.328,z,side*1.42,.029,.086,.012).rotation.y=.19;
+          const z=(j-1.5)*pitch;
+          box(cover,alloy,0,coverY+.175,z,side*1.40,.043,.069,.016);
+          for(const d of [-1,1])fastener(cover,d*side*.82,coverY+.12,z,"y",.022);
         }
-        pipe(cover,gun,.018,[[-side*.64,coverY+.33,-coverLength*.38],[-side*.64,coverY+.33,coverLength*.38]]);
+        pipe(cover,gun,.018,[[-side*.64,coverY+.18,-coverLength*.38],[-side*.64,coverY+.18,coverLength*.38]]);
       }else if(flat){
         for(let j=-3;j<=3;j++)box(cover,alloy,j*.115,coverY+.20,0,.045,.077,coverLength*.82,.016);
       }
-      box(cover,coverFinish,0,coverY,0,side*2+.135,.286,coverLength,.12);
+      box(cover,family==="S63"?alloy:coverFinish,0,coverY,0,side*2+.135,.286,coverLength,.12);
       if(family==="S85"){
         box(cover,alloy,0,coverY+.122,0,side*1.76,.12,coverLength*.94,.06);
         for(let k=0;k<5;k++){
@@ -10988,32 +10995,6 @@ function assembleMotor(p,spec,outer){
       pipe(fixed,rubber,.226,[[-1.09,y,length*.32],[-1.27,y-.12,front+.02],[-1.42,deck+.62,front],[...plenums[0]]],true);
     }
   }
-  // F90 S63 removable central cover over the hot-V assembly.
-  if(outer && family==="S63" && /F90/i.test(p.name+" "+p.id) && !kit.lid){
-    const shell=group(fixed,0,topY+.12,0);
-    housing(shell,coverFinish,[
-      [-length*.46,.67,-.13,.06],[-length*.39,1.02,-.13,.18],
-      [-length*.20,1.12,-.13,.24],[length*.16,1.10,-.13,.24],
-      [length*.36,.88,-.13,.16],[length*.43,.61,-.13,.055]
-    ]);
-    for(const d of [-1,1]){
-      const panel=group(shell,d*.63,.21,0);
-      housing(panel,gun,[[-length*.30,.17,-.035,.008],[-length*.24,.23,-.035,.028],
-        [length*.15,.21,-.035,.028],[length*.24,.13,-.035,.008]]);
-      for(let k=-2;k<=2;k++)box(panel,alloy,k*.055,.035,-length*.035,.019,.018,length*.36,.006);
-      fastener(shell,d*.84,.09,-length*.36,"y",.029);
-      // Front cover mounting feet reach the cylinder banks.
-      socket(fixed,gun,[d*.82,topY+.04,length*.27],[d*.82,topY+.22,length*.27],.065);
-    }
-    box(shell,gun,0,.245,-length*.02,.25,.045,length*.55,.025);
-    // Edge fasteners and recessed service plugs on the removable cover.
-    for(const d of [-1,1]){
-      for(const z of [-.28,-.08,.13,.30])
-        fastener(shell,d*(Math.abs(z)>.25?.86:1.0),.12,z*length,"y",.021);
-      cyl(shell,gun,d*.31,.235,-length*.34,.085,.035,"y",16);
-      hoop(shell,edge,d*.31,.255,-length*.34,.062,.009,"y");
-    }
-  }
   // Collectors are partitioned by cylinder for inline, by bank for opposed
   // engines, or by firing event on cross-bank hot-V manifolds.
   const destinations=[];
@@ -11026,6 +11007,7 @@ function assembleMotor(p,spec,outer){
     destinations.push(pos);
   }
   const bundleOfSnakes=p.audio?.crossPipe===5 && outlets===2 && rows.length===2 && !turbos;
+  const s63Collectors=new Set();
   for(const port of ports){
     const bankIdx=Number(port.b>=rows.length/2);
     const i=outlets===1?0:bundleOfSnakes?(port.event%2):hot?port.event%2:inline?Number(port.id>Math.ceil(p.cylinders/2)):bankIdx;
@@ -11040,15 +11022,20 @@ function assembleMotor(p,spec,outer){
     // The turbine inlet meets the top of the hot volute. The collector
     // flange is shared with the downpipe in both exterior and section views.
     const scroll=s63?Math.floor(port.event/2)%2:0;
-    const outlet=s63?[to[0]+(scroll?-.115:.115),to[1]-.23,to[2]-.19]:
+    const outlet=s63?[to[0]+(scroll?-.17:.17),to[1]-.23,to[2]-.19]:
       turbos?[to[0],to[1]+.34,to[2]-.195]:[to[0],to[1]+.24,to[2]-.14],n=port.id%3;
     // The crossovers run under the two turbine housings. Separate lanes
     // preserve the paired scrolls and avoid passing through the compressor.
+    // Leave the inner head face toward the valley. The runners stay above
+    // the crankcase and below the turbine, joining their own scroll only.
+    const laneY=to[1]-.43-scroll*.21-(crossedBank?.17:0);
+    const bankSide=Math.sign(from[0]);
+    const junction=s63?[outlet[0],to[1]-.46,to[2]-.19]:null;
     const s63path=s63 && [
       from,elbow,
-      [from[0]*.55,to[1]-.59-(port.event%3)*.045,port.z],
-      [to[0]*.58,to[1]-.48-scroll*.075,port.z*.48+to[2]*.52],
-      [outlet[0],to[1]-.37,to[2]-.19],outlet
+      [bankSide*.20,Math.max(laneY,to[1]-.39),port.z],
+      [to[0]*.30,laneY,port.z*.46+to[2]*.54],
+      junction
     ];
     const path=s63?s63path:crossedBank
       ? [from,elbow,[sign*.55,head+.78+(port.event%3)*.13,port.z*.75],[-sign*.55,head+.78+(port.event%3)*.13,port.z*.35+to[2]*.65],[to[0]-sign*.24,to[1]+.62,to[2]-.18],outlet]
@@ -11056,11 +11043,21 @@ function assembleMotor(p,spec,outer){
       kit.manifold==="sweep"?[from,elbow,[elbow[0]+sign*(.48+n*.18),elbow[1]-.35,from[2]],[to[0]+sign*.44,to[1]+.54,to[2]-.22],outlet]:
       kit.manifold==="staged"?[from,elbow,[elbow[0]+sign*.29,to[1]+.92+n*.23,from[2]],[to[0]+sign*.34,to[1]+.92+n*.23,to[2]],outlet]:
       [from,elbow,[to[0]+sign*.16,to[1]+.59,from[2]*.42+to[2]*.58],outlet];
-    if(outer)pipe(fixed,sectionPipe,Math.min(.153,radius*.31),path,true);
-    else flow(spent,Math.min(.153,radius*.31),[world(rows[port.b],sign*radius*.52,deck+.03,port.z),...path],port,1);
+    const headerRadius=Math.min(.153,radius*.27);
+    if(outer){
+      pipe(fixed,sectionPipe,headerRadius,path,!s63);
+      if(s63){
+        const key=i+":"+scroll;
+        if(!s63Collectors.has(key)){
+          s63Collectors.add(key);
+          pipe(fixed,sectionPipe,headerRadius,[junction,outlet]);
+        }
+      }
+    }else flow(spent,headerRadius,[world(rows[port.b],sign*radius*.52,deck+.03,port.z),...path,...(s63?[outlet]:[])],port,1);
   }
   const exhaustExit=(i,[x,y,z])=>{
     const d=x>0?1:-1;
+    if(family==="S63")return [d*1.12,-1.62,-front-2.05];
     return [inline && outlets===2 ? (i? 2.31:1.55) : x+d*(hot?.15:.31),
       flat?-1.46:-.72,-front-1.10];
   };
@@ -11074,6 +11071,7 @@ function assembleMotor(p,spec,outer){
       if(outer || family==="S63"){
       const unit=group(fixed,x,y,z),wheel=group(root,x,y,z+.25);
       turboWheels.push(wheel);
+      unit.name="渦輪本體 "+(i+1);wheel.name="壓縮機葉輪 "+(i+1);
       if(family==="S63"){
         // Cast twin-scroll turbine and aluminum compressor volutes.
         function volute(material,z0,startRadius,endRadius,thickness){
@@ -11110,9 +11108,9 @@ function assembleMotor(p,spec,outer){
           [.155,-.39],[.15,-.33],[.16,-.24]]);
         hoop(unit,gun,0,0,-.375,.195,.022);
         // Two inlet channels meet the turbine flange below the valley.
-        for(const dx of [-.115,.115]){
-          box(unit,hotTurbine,dx,-.224,-.19,.215,.18,.24,.035);
-          hoop(unit,gun,dx,-.294,-.19,.075,.012,"y");
+        for(const dx of [-.17,.17]){
+          box(unit,hotTurbine,dx,-.224,-.19,.27,.18,.24,.035);
+          hoop(unit,gun,dx,-.294,-.19,.085,.012,"y");
         }
         pipe(unit,alloy,.105,[[.27,.10,.04],[.33,.22,.10],[.22,.34,.21],[0,.34,.21]]);
         // Electric wastegate motor, pivot and link on the outside of the case.
@@ -11172,45 +11170,47 @@ function assembleMotor(p,spec,outer){
         fastener(unit,.322*Math.cos(a),.322*Math.sin(a),.319,"z",.024);
       }
       }
-      batch(wheel);
+      batch(wheel,family==="S63",family==="S63");
       }
       if(family==="S63"){
         // Bank-mounted water-to-air coolers and short compressor ducts.
         // The F90 cooler outlets share a pressure-equalization connection.
-        const cx=d*1.92,cy=head*.68+.04,cz=front*.63;
+        const row=rows[d>0?0:1],cz=front*.52;
+        const center=world(row,d*(side+.72),head+.14,cz);
+        const local=(xx,yy,zz)=>world(row,d*(side+.72+xx),head+.14+yy,cz+zz);
         if(outer){
-        const coolerBody=group(fixed,cx,cy,cz);
-        coolerBody.rotation.z=-d*.50;
-        box(coolerBody,alloy,0,0,0,.83,.48,1.05,.065);
-        for(const end of [-1,1]){
-          box(coolerBody,carbon,0,0,end*.51,.82,.47,.16,.045);
-          cyl(coolerBody,gun,0,0,end*.62,.175,.19,"z");
-          hoop(coolerBody,edge,0,0,end*.68,.17,.018);
+          const coolerBody=group(fixed,...center);
+          coolerBody.name="水冷中冷器 "+(i+1);coolerBody.rotation.z=row.tilt;
+          box(coolerBody,alloy,0,0,0,.83,.48,1.05,.065);
+          for(const end of [-1,1]){
+            box(coolerBody,carbon,0,0,end*.51,.82,.47,.16,.045);
+            cyl(coolerBody,gun,0,0,end*.62,.175,.19,"z");
+            hoop(coolerBody,edge,0,0,end*.68,.17,.018);
+          }
+          for(let k=-3;k<=3;k++)
+            box(coolerBody,alloy,k*.105,.248,0,.028,.04,.83,.009);
         }
-        for(let k=-3;k<=3;k++)
-          box(coolerBody,alloy,k*.105,.248,0,.028,.04,.83,.009);
-        }
-        const chargePts=[[x,y+.34,z+.21],[x+d*.33,y+.36,z+.42],
-          [d*1.35,cy+.08,cz-.79],[cx,cy,cz-.66]];
-        const end=[...plenums[i%plenums.length]];
-        const outletPts=[[cx,cy,cz+.66],[cx,cy+.04,cz+.78],
-          [end[0],end[1],cz+.43],end];
-        const inletPts=[[x,y,z+.35],[x,y-.04,z+.65],[d*1.38,y-.17,front+.14],
-          [d*2.30,y-.22,front+.23]];
-        const intakePts=[inletPts.at(-1),[d*2.52,y-.22,front+.19]];
+        // The charge duct passes around the front face of the heads,
+        // clear of the removable cover and the accessory drive.
+        const chargePts=[[x,y+.34,z+.21],[x,y+.36,z+.55],
+          [d*.56,2.38,front+.65],[d*1.60,2.35,front+.75],
+          [d*2.68,1.43,front+.68],local(0,0,.66)];
+        const outletPts=[local(0,0,-.66),local(0,-.28,-.82),
+          world(row,d*(side+.58),deck+.13,cz-.85)];
+        const airCenter=world(row,d*(side+1.60),deck+.10,front*.70);
+        const airPort=[airCenter[0],airCenter[1],front*.70+.44];
+        const inletPts=[[x,y,z+.35],[x,y-.04,z+.65],
+          [d*.52,y-.04,front+.65],[d*2.65,.65,front+.78],
+          [d*3.30,.24,front*.70+.65],airPort];
         if(outer){
-          pipe(fixed,carbon,.17,chargePts,true);
-          pipe(fixed,rubber,.17,outletPts,true);
+          pipe(fixed,alloy,.155,chargePts,true);
+          pipe(fixed,alloy,.17,outletPts,true);
           pipe(fixed,rubber,.18,inletPts,true);
-          pipe(fixed,rubber,.18,intakePts,true);
-          const air=group(fixed,d*2.77,y-.22,front+.17);
+          const air=group(fixed,...airCenter);
+          air.name="進氣濾盒 "+(i+1);air.rotation.z=row.tilt;
           housing(air,carbon,[[-.44,.24,-.19,.13],[-.32,.42,-.23,.22],
             [.22,.43,-.23,.23],[.42,.30,-.18,.13]]);
           for(let k=-2;k<=2;k++)box(air,gun,k*.12,.223,0,.035,.03,.61,.01);
-          if(i===0 && /F90/i.test(p.name+" "+p.id)){
-            pipe(fixed,carbon,.077,[[-1.92,cy+.18,cz+.18],[-.87,cy+.28,cz+.30],
-              [.87,cy+.28,cz+.30],[1.92,cy+.18,cz+.18]],true);
-          }
         }else{
           flow(cold,.17,[...inletPts].reverse());
           flow(charge,.17,chargePts);
@@ -11285,11 +11285,44 @@ function assembleMotor(p,spec,outer){
       const [endX,outletY,endZ]=exhaustExit(i,[x,y,z]);
       const startY=turbos?y:y+.24;
       const outletZ=turbos?z-.35:z-.30;
-      const down=[[x,startY,outletZ],
+      // The close-coupled S63 catalysts sit in the valley directly
+      // behind the turbines. The flex sections descend behind the flywheel.
+      const down=family==="S63"?[
+        [x,y,z-.38],[d*.53,y+.17,z-.65],
+        [d*.53,y+.17,-front+.02],
+        [d*.65,y+.13,-front-.32],
+        [d*1.02,1.15,-front-.76],
+        [d*1.22,.05,-front-1.10],
+        [d*1.25,-.95,-front-1.52],
+        [endX,outletY,endZ]
+      ]:[[x,startY,outletZ],
         [x,y-.17,z-.72],[endX,outletY,Math.max(-front-.23,z-1.15)],
         [endX,outletY,-front-.45],[endX,outletY,endZ]];
-      if(outer)pipe(fixed,sectionPipe,(p.audio.pipeDiameter??65)/200,down,true);
-      else flow(spent,(p.audio.pipeDiameter??65)/200,[[x,turbos?y:y+.24,turbos?z-.28:z-.14],...down]);
+      const bore=(p.audio.pipeDiameter??65)/200;
+      if(outer){
+        pipe(fixed,sectionPipe,bore,down);
+        if(family==="S63"){
+          // Stainless catalyst shell in the hot V, aligned with the
+          // turbine discharge. The smaller flex joint follows the bend.
+          const a=V(...down[1]),b=V(...down[2]),axis=b.clone().sub(a);
+          const len=axis.length(),center=a.clone().lerp(b,.5);
+          const cat=group(fixed,...center.toArray());cat.name="觸媒外殼 "+(i+1);
+          cat.quaternion.setFromUnitVectors(V(0,1,0),axis.normalize());
+          const profile=[[bore*1.02,-len*.51],[bore*1.14,-len*.43],
+            [bore*1.28,-len*.29],[bore*1.28,len*.27],
+            [bore*1.14,len*.43],[bore*1.02,len*.51]];
+          mesh(cat,new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),36),
+            hotDownpipe,0,0,0);
+          for(const h of [-.46,.46])hoop(cat,gun,0,h*len,0,bore*1.12,.024,"y");
+          for(const h of [-.27,.27])hoop(cat,gun,0,h*len,0,bore*1.28,.012,"y");
+          const flexA=V(...down[5]),flexB=V(...down[6]),flexAxis=flexB.clone().sub(flexA).normalize();
+          for(let k=0;k<12;k++){
+            const pt=flexA.clone().lerp(flexB,(k+.5)/12);
+            const ring=mesh(fixed,new T.TorusGeometry(bore*1.025,.018,8,28),gun,...pt.toArray());
+            ring.quaternion.setFromUnitVectors(V(0,0,1),flexAxis);
+          }
+        }
+      }else flow(spent,bore,[[x,turbos?y:y+.24,turbos?z-.28:z-.14],...down]);
     }
   }
   if(outer && family==="S85"){
@@ -11363,11 +11396,15 @@ function assembleMotor(p,spec,outer){
     if(airCleanerMode)cleaner(x+d*.91,y-.47,z+.22,-1);else box(fixed,carbonAirbox?edge:carbon,x+d*.94,y-.49,z-.03,.74,.72,.86,.125);
   }
   // Bake rigid parts once by material. Leave moving subassemblies independent.
-  function batch(parent){
+  function batch(parent,keepParts=false,smallOnly=false){
     parent.updateMatrixWorld(true);
     const inverse=parent.matrixWorld.clone().invert(),sets=new Map();
     parent.traverse(o=>{
-      if(!o.isMesh)return;
+      if(!o.isMesh || !o.visible)return;
+      if(smallOnly){
+        if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
+        if(o.geometry.boundingSphere.radius>.23)return;
+      }
       const m=o.material;
       if(!sets.has(m))sets.set(m,[]);
       sets.get(m).push(o);
@@ -11378,7 +11415,7 @@ function assembleMotor(p,spec,outer){
       const xyz=new Float32Array(size*3),norm=new Float32Array(size*3);
       let cursor=0;
       for(const o of items){
-        const g=o.geometry;
+        const g=keepParts?o.geometry.clone():o.geometry;
         g.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse,o.matrixWorld));
         const {position,normal}=g.attributes;
         const count=(g.index||position).count;
@@ -11386,7 +11423,9 @@ function assembleMotor(p,spec,outer){
           const k=g.index?g.index.getX(j):j;
           for(let t=0;t<3;t++){xyz[cursor]=position.array[3*k+t];norm[cursor++]=normal.array[3*k+t]}
         }
-        o.removeFromParent();g.dispose();
+        if(keepParts){o.visible=false;o.userData.originalPart=true}
+        else o.removeFromParent();
+        g.dispose();
       }
       const geo=new T.BufferGeometry();
       geo.setAttribute("position",new T.BufferAttribute(xyz,3));
@@ -11394,7 +11433,11 @@ function assembleMotor(p,spec,outer){
       mesh(parent,geo,m,0,0,0);
     }
   }
-  batch(fixed);batch(drive);
+  // Retain S63 component meshes and their hierarchy. Only tiny repeated
+  // fittings use a render proxy; larger castings, pipes and housings remain
+  // separate meshes with their own materials and transforms.
+  if(family==="S63"){batch(fixed,true,true);batch(drive,true,true)}
+  else {batch(fixed);batch(drive)}
   if(showExhaust) addFullExhaust(p,destinations.map((v,i)=>exhaustExit(i,v)),front,hotDownpipe);
   updateAssembly=(a,f,t,flowActive=0)=>{for(const fn of updates)fn(a,f,t,flowActive)};
   updateAssembly(crankAngle,0,0);
@@ -11411,7 +11454,8 @@ function assembleMotor(p,spec,outer){
     const kit=p.model?.exhaustKit;
     const isTi=kit==="gtr" || ["titanium","heatTitanium"].includes(p.model?.exhaustMaterial);
     const heatTint=isTi && p.model?.exhaustMaterial==="heatTitanium";
-    const steel=new T.MeshStandardMaterial({color:isTi?0xa9a49a:0x96999b,metalness:.78,roughness:isTi?.32:.39});
+    const s63=engineArchitecture(p).family==="S63";
+    const steel=new T.MeshStandardMaterial({color:s63?new T.Color(0x85898c).convertSRGBToLinear():isTi?0xa9a49a:0x96999b,metalness:.78,roughness:s63?.46:isTi?.32:.39});
     const frontPipeMat=downpipeMat && isExterior ? downpipeMat : steel;
     const brushedTi=new T.MeshStandardMaterial({color:isTi?0xb0aaa0:0x9b9d9e,metalness:.78,roughness:.38});
     const seam=new T.MeshStandardMaterial({color:isTi?0x827564:0x777a7c,metalness:.78,roughness:.42});
@@ -11613,6 +11657,9 @@ function assembleMotor(p,spec,outer){
       tube([source.toArray(),lead.toArray(),bend.toArray(),[x,y,z0],[x,y,join]],r,frontPipeMat);
       const length=Math.min(1.88,(z0-join)*.50),z=z0-length*.57;
       const axis=V([0,0,-1]);
+      // S63 catalysts are already attached to the rear downpipes.
+      const s63CloseCoupled=engineArchitecture(p).family==="S63";
+      if(!s63CloseCoupled){
       // Spun-metal catalytic converter with smooth tapered inlet/outlet cones
       const catProf=[[r*.98,-.5],[r*1.52,-.32],[r*1.55,.32],[r*.98,.5]];
       const catGeo=new T.LatheGeometry(catProf.map(([cr,ch])=>new T.Vector2(cr,ch*length)),32);
@@ -11622,6 +11669,7 @@ function assembleMotor(p,spec,outer){
       guard.quaternion.copy(cat.quaternion);
       for(const sign of [-1,1])vBandClamp(x,y,z+sign*length*.48,r*1.04);
       if(!compact)sensor(x,z+length*.5+.125);
+      }
       flexBellows(V([x,y,join+(z0-join)*.18]),axis,r,compact?.43:.72);
       if(cross===3){
         tube([[x,y,join],[x*.78,y,mid+.74],[0,y,mid+.39]],r);
@@ -12054,7 +12102,7 @@ function assembleMotor(p,spec,outer){
     modelFrame.updateMatrixWorld(true);
     const bounds=new T.Box3();
     (focusEngine?engineRoot:modelFrame).traverse(o=>{
-      if(!o.geometry || o.userData.flow || (focusEngine && o.userData.exhaust))return;
+      if(!o.geometry || !o.visible || o.userData.flow || (focusEngine && o.userData.exhaust))return;
       if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
       bounds.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
     });
@@ -12072,7 +12120,7 @@ function assembleMotor(p,spec,outer){
     let fit=1;
     (focusEngine?engineRoot:modelFrame).traverse(o=>{
       const pos=o.geometry?.attributes.position;
-      if(!pos || o.userData.flow || (focusEngine && o.userData.exhaust))return;
+      if(!pos || !o.visible || o.userData.flow || (focusEngine && o.userData.exhaust))return;
       for(let i=0;i<pos.count;i+=pos.count>30000?5:1){
         v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld).sub(modelCenter);
         fit=Math.max(fit,v.dot(dir)+Math.max(Math.abs(v.dot(right))/(aspect*.93),Math.abs(v.dot(up))/margin)/tan);
