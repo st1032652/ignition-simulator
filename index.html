@@ -10092,18 +10092,24 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     new T.MeshBasicMaterial({color}),n);
   markers.frustumCulled=false;markers.userData.gas=true;
   const geo=new T.BufferGeometry(),coords=new T.BufferAttribute(new Float32Array(capacity*3),3);
+  const thermal=new T.BufferAttribute(new Float32Array(capacity),1);
   geo.setAttribute("position",coords);
+  geo.setAttribute("thermal",thermal);
+  const hotFlow=color===0xff873d;
   const dots=new T.Points(geo,new T.ShaderMaterial({
-    uniforms:{tint:{value:new T.Color(color)},pixel:{value:Math.min(3,window.devicePixelRatio||1)}},
-    vertexShader:`uniform float pixel;void main(){
+    uniforms:{tint:{value:new T.Color(color)},pixel:{value:Math.min(3,window.devicePixelRatio||1)},
+      heat:{value:0},hotFlow:{value:hotFlow?1:0}},
+    vertexShader:`uniform float pixel;attribute float thermal;varying float warmth;void main(){
       vec4 p=modelViewMatrix*vec4(position,1.);
       gl_Position=projectionMatrix*p;
       gl_PointSize=pixel*clamp(32./max(1.,-p.z),2.35,4.2);
+      warmth=thermal;
     }`,
-    fragmentShader:`uniform vec3 tint;void main(){
+    fragmentShader:`uniform vec3 tint;uniform float heat,hotFlow;varying float warmth;void main(){
       float d=length(gl_PointCoord-.5);
       if(d>.5)discard;
-      gl_FragColor=vec4(tint,.94*(1.-smoothstep(.32,.5,d)));
+      vec3 color=mix(vec3(.32,.37,.42),tint,clamp(heat*warmth,0.,1.));
+      gl_FragColor=vec4(mix(tint,color,hotFlow),.94*(1.-smoothstep(.32,.5,d)));
       #include <encodings_fragment>
     }`,transparent:true,depthWrite:false
   }));
@@ -10118,6 +10124,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
       return;
     }
     if(balance)travel=Math.sin(travel*2)*length*.31+length;
+    if(hotFlow)dots.material.uniforms.heat.value=clamp(((motion.egt??24)-80)/650,0,1);
     const phase=((a-event*Math.PI/180)%(4*Math.PI)+4*Math.PI)%(4*Math.PI);
     const open=event<0||Math.floor(phase/Math.PI)===stroke;
     markers.visible=open&&length>.53&&!balance;dots.visible=open;
@@ -10137,8 +10144,9 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
       const radius=r*(.12+.75*((j*.41421356)%1)),theta=j*2.4;
       pos.addScaledVector(basis.normals[k],radius*Math.cos(theta)).addScaledVector(basis.binormals[k],radius*Math.sin(theta));
       coords.setXYZ(j,pos.x,pos.y,pos.z);
+      if(hotFlow)thermal.setX(j,Math.exp(-Math.max(0,-pos.z-2)/19));
     }
-    geo.setDrawRange(0,count);coords.needsUpdate=true;
+    geo.setDrawRange(0,count);coords.needsUpdate=true;thermal.needsUpdate=true;
   });
 }
 function assembleMotor(p,spec,outer){
@@ -10532,7 +10540,7 @@ function assembleMotor(p,spec,outer){
       // Resolve the flame front along the view ray inside the cylindrical bore.
       const gas=new T.ShaderMaterial({
         transparent:true,depthWrite:false,
-        uniforms:{four:{value:p.cycle===4?1:0},sideSign:{value:out},phase:{value:0},power:{value:0},aspect:{value:1},seed:{value:c.id*2.17}},
+        uniforms:{four:{value:p.cycle===4?1:0},sideSign:{value:out},phase:{value:0},power:{value:0},aspect:{value:1},seed:{value:c.id*2.17},flowActive:{value:0}},
         vertexShader:`
           varying vec3 localPos,eye;
           void main(){
@@ -10545,7 +10553,7 @@ function assembleMotor(p,spec,outer){
           }`,
         fragmentShader:`
           varying vec3 localPos,eye;
-          uniform float phase,power,aspect,seed,four,sideSign;
+          uniform float phase,power,aspect,seed,four,sideSign,flowActive;
           void main(){
             vec3 dir=normalize(eye);
             float radial=dot(dir.xz,dir.xz),b=dot(localPos.xz,dir.xz);
@@ -10565,23 +10573,28 @@ function assembleMotor(p,spec,outer){
               float flow=sin(depth*13.-direction*phase*8.+seed+q.z*3.);
               stream+=exp(-5.*axis*axis-3.*q.z*q.z)*(.66+.34*flow);
               q.y=-depth*aspect;
-              float ripple=sin(q.x*12.+seed+phase*9.)*sin(q.z*15.-phase*7.)*sin(q.y*10.+seed);
-              float dist=length(q)+.066*ripple;
-              float front=.075+phase*1.62;
-              glow+=1.-smoothstep(front-.18,front+.06,dist);
-              core+=1.-smoothstep(.015,.21,abs(dist-front));
+              float ripple=sin(q.x*12.+seed+phase*5.)*sin(q.z*15.-phase*4.)*sin(q.y*10.+seed);
+              ripple+=.38*sin(q.x*29.-q.y*19.+phase*7.)*sin(q.z*26.+seed);
+              float dist=length(q)+(.018+.052*smoothstep(.05,.65,phase))*ripple;
+              float front=.024+phase*1.48;
+              float burned=1.-smoothstep(front-.14,front+.025,dist);
+              float reaction=1.-smoothstep(.008,.085,abs(dist-front));
+              float wall=1.-.50*smoothstep(.83,1.,length(q.xz));
+              glow+=burned*wall;
+              core+=reaction*wall;
             }
             float f=clamp(glow/7.,0.,1.);
-            vec3 col=mix(vec3(1.,.17,.022),vec3(1.,.67,.10),f*(1.-smoothstep(.38,1.7,phase)));
-            col=mix(col,vec3(1.,.96,.76),min(1.,core*.29));
-            float alpha=(f*.78+core*.085)*power*(1.-smoothstep(.53,2.58,phase))*smoothstep(.0,.26,span);
+            float cooling=smoothstep(.32,2.25,phase);
+            vec3 col=mix(vec3(1.,.53,.09),vec3(.72,.075,.012),cooling);
+            col=mix(col,vec3(1.,.93,.65),min(1.,core*.19));
+            float alpha=(f*.62+core*.065)*power*(1.-cooling)*smoothstep(.0,.26,span);
             if(four>.5){
               float jet=stream/7.*abs(sin(phase));
               vec3 charge=mix(vec3(.11,.50,.95),vec3(.42,.87,1.),density);
               vec3 spent=mix(vec3(.96,.37,.10),vec3(.62,.60,.56),smoothstep(.5,1.28,stage));
               float hot=smoothstep(.0,.33,stage)*step(.001,power)*(1.-fresh);
               vec3 base=mix(charge,spent,hot)+vec3(.29)*jet;
-              float opacity=(.23+.23*density+.42*jet)*smoothstep(.0,.34,span);
+              float opacity=(.16+.19*density+.30*jet)*smoothstep(.0,.34,span)*flowActive;
               col=mix(base,col,smoothstep(.0,.4,alpha));
               alpha=max(alpha,opacity);
             }
@@ -10625,7 +10638,7 @@ function assembleMotor(p,spec,outer){
         mechanisms.push({stem,spring,intake});
       }
       batch(piston);batch(rod);
-      updates.push((a,fire)=>{
+      updates.push((a,fire,throttle,flowActive)=>{
         const theta=a+c.phase,x=R*Math.sin(theta),y=R*Math.cos(theta);
         const py=y+Math.sqrt(L*L-x*x),cycle=p.cycle*PI,ph=((theta%cycle)+cycle)%cycle;
         piston.position.y=py;rod.position.set(x,y,0);rod.rotation.z=Math.atan2(x,py-y);
@@ -10637,7 +10650,7 @@ function assembleMotor(p,spec,outer){
         const h=Math.max(.001,deck-py-crown-.017);
         chamber.scale.set(radius*.965,h,radius*.965);
         chamber.position.y=deck-.006-h*.5;
-        chamber.visible=p.cycle===4 ? a>0 : fire>.003 && ph<2.58;
+        chamber.visible=flowActive>0 && (p.cycle===4 ? a>0 : fire>.003 && ph<2.58);
         if(c.id===1 && p.cycle===4 && a>0 && (inspectSlow||trial)){
           const stage=Math.floor(ph/PI);
           const label=stage===0?(fire>.003?(ph<.17?"點火":ph<1.04?"燃燒":"膨脹"):"斷油膨脹"):["","排氣","進氣","壓縮"][stage];
@@ -10645,6 +10658,7 @@ function assembleMotor(p,spec,outer){
         }
         gas.uniforms.phase.value=ph;
         gas.uniforms.power.value=Math.sqrt(fire);
+        gas.uniforms.flowActive.value=flowActive;
         gas.uniforms.aspect.value=h/(radius*.965);
       });
     }
@@ -11240,7 +11254,7 @@ function assembleMotor(p,spec,outer){
   }
   batch(fixed);batch(drive);
   if(showExhaust) addFullExhaust(p,destinations.map((v,i)=>exhaustExit(i,v)),front,hotDownpipe);
-  updateAssembly=(a,f,t)=>{for(const fn of updates)fn(a,f,t)};
+  updateAssembly=(a,f,t,flowActive=0)=>{for(const fn of updates)fn(a,f,t,flowActive)};
   updateAssembly(crankAngle,0,0);
 }
 
@@ -11726,51 +11740,70 @@ function assembleMotor(p,spec,outer){
     flowAttributes={position,size,alpha,heat};
     flowParticles=Array.from({length:count},(_,i)=>({life:0,port:Math.floor(i/perPort),spark:0}));
     for(const port of flowEmitters)port.credit=0;
-    // Soft edge-feathered additive plasma jet (no hard geometric edges or wobble)
-    const flameMat=(colorHex,baseAlpha,powFalloff)=>new T.ShaderMaterial({
-      transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,
-      uniforms:{uColor:{value:new T.Color(colorHex)},uAlpha:{value:baseAlpha},uPow:{value:powFalloff}},
+    // A short, turbulent volume appears only when a recorded exhaust event
+    // reaches the outlet. The box bounds the ray march and is never rendered.
+    const flameMat=()=>new T.ShaderMaterial({
+      transparent:true,depthWrite:false,side:T.FrontSide,
+      uniforms:{uAge:{value:0},uPower:{value:0},uSeed:{value:0}},
       vertexShader:`
-        varying vec2 vUv;
-        varying vec3 vNormalView;
-        varying vec3 vViewPos;
+        varying vec3 localPos,ray;
         void main(){
-          vUv=uv;
-          vec4 mv=modelViewMatrix*vec4(position,1.0);
-          vViewPos=-mv.xyz;
-          vNormalView=normalize(normalMatrix*normal);
+          localPos=position;
+          vec4 mv=modelViewMatrix*vec4(position,1.);
+          mat3 m=mat3(modelViewMatrix);
+          ray=vec3(dot(mv.xyz,m[0]),dot(mv.xyz,m[1]),dot(mv.xyz,m[2]))/
+            vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
           gl_Position=projectionMatrix*mv;
         }`,
       fragmentShader:`
-        uniform vec3 uColor;
-        uniform float uAlpha;
-        uniform float uPow;
-        varying vec2 vUv;
-        varying vec3 vNormalView;
-        varying vec3 vViewPos;
+        varying vec3 localPos,ray;
+        uniform float uAge,uPower,uSeed;
+        float turbulence(vec3 p){
+          return .48*sin(p.x*8.1+p.z*5.3)*sin(p.y*7.7-p.z*4.1)
+            +.30*sin(p.x*17.3-p.y*9.2+p.z*11.8)
+            +.16*sin(p.y*27.1+p.x*21.4-p.z*19.2);
+        }
         void main(){
-          float fres=abs(dot(normalize(vNormalView),normalize(vViewPos)));
-          float tipFade=smoothstep(0.0,0.75,vUv.y)*smoothstep(1.0,0.82,vUv.y);
-          float a=pow(fres,uPow)*tipFade*uAlpha;
-          if(a<0.005)discard;
-          gl_FragColor=vec4(uColor,a);
+          vec3 d=normalize(ray);
+          vec3 safeD=mix(vec3(-1.),vec3(1.),step(vec3(0.),d))*max(abs(d),vec3(.0001));
+          vec3 exitT=(sign(d)-localPos)/safeD;
+          float span=max(0.,min(exitT.x,min(exitT.y,exitT.z)));
+          vec3 rgb=vec3(0.);
+          float opacity=0.;
+          for(int j=0;j<12;j++){
+            vec3 q=localPos+d*span*(float(j)+.5)/12.;
+            float z=clamp((1.-q.z)*.5,0.,1.);
+            vec3 adv=q*vec3(1.2,1.2,1.6)+vec3(uSeed,0.,uAge*13.);
+            float n=turbulence(adv);
+            vec2 center=vec2(sin(z*7.+uAge*9.+uSeed),cos(z*9.-uAge*7.))*z*.19;
+            float radius=(.57+.32*sin(min(1.,z*2.)*3.14159))*pow(max(.001,1.-z),.72);
+            float distanceToAxis=length(q.xy-center);
+            float density=1.-smoothstep(radius*.52,radius*1.19,distanceToAxis+n*.17);
+            density*=smoothstep(0.,.045,z)*(1.-smoothstep(.76,1.,z));
+            float a=clamp(density*uPower*span*.19,0.,.75);
+            vec3 blue=vec3(.20,.43,1.);
+            vec3 orange=mix(vec3(1.,.57,.13),vec3(.93,.11,.015),z);
+            vec3 c=mix(blue,orange,smoothstep(.08,.31,z));
+            c=mix(c,vec3(1.,.91,.65),density*density*(1.-z)*.65);
+            rgb+=(1.-opacity)*a*c;
+            opacity+=(1.-opacity)*a;
+          }
+          if(opacity<.008)discard;
+          gl_FragColor=vec4(rgb/max(.001,opacity),opacity);
+          #include <encodings_fragment>
         }`
     });
-    flameGroups=flowEmitters.map(port=>{
+    const bounds=new T.BoxGeometry(2,2,2);
+    flameGroups=flowEmitters.map((port,i)=>{
       const group=new T.Group();
-      const addJet=(rad,len,col,alpha,pow)=>{
-        const m=new T.Mesh(new T.ConeGeometry(rad,len,20,1,true),flameMat(col,alpha,pow));
-        m.rotation.x=-Math.PI/2;
-        m.position.z=-len/2;
-        group.add(m);
-      };
-      addJet(port.r*1.25,2.4,0x4b86ff,.42,1.8);
-      addJet(port.r*.95,1.95,0xff5a18,.78,1.5);
-      addJet(port.r*.52,1.25,0xfff2c2,.95,1.2);
-      const flashLight=new T.PointLight(0xff6b22,0,4.5);
-      flashLight.position.set(0,0,-.45);
+      const jet=new T.Mesh(bounds,flameMat());
+      jet.position.z=-1;
+      group.add(jet);
+      const flashLight=new T.PointLight(0xff6b22,0,3.0);
+      flashLight.position.set(0,0,-.32);
       group.add(flashLight);
       group.position.set(port.x,port.y,port.z);
+      group.userData.seed=i*2.17;
       group.visible=false;mountFrame.add(group);
       return group;
     });
@@ -11779,24 +11812,34 @@ function assembleMotor(p,spec,outer){
     if(!flowCloud)return;
     const nowMs=performance.now();
     const age=(nowMs-lastExhaustBurst.time)/1000;
-    const life=.09+Math.min(1,lastExhaustBurst.strength)*.12;
-    const burstActive=active && age>=0 && age<life && lastExhaustBurst.strength>.10;
+    const life=.075+Math.min(1,lastExhaustBurst.strength)*.095;
+    const burstActive=active && age>=0 && age<life && lastExhaustBurst.strength>.22;
     for(let i=0;i<flameGroups.length;i++){
       const flame=flameGroups[i];
       flame.visible=burstActive;
       if(burstActive){
         const envelope=Math.sin(Math.PI*Math.min(1,age/life))**.42;
         const flicker=.85+.25*Math.sin(nowMs*.08+i*1.9);
-        const power=Math.min(1.5,lastExhaustBurst.strength)*envelope*flicker;
-        flame.scale.set(.78+power*.38,.78+power*.38,Math.max(.08,power*(.85+load*.70)));
-        flame.children.forEach((child,idx)=>{
-          if(child.isPointLight) child.intensity=power*2.8;
-          else if(child.material?.uniforms?.uAlpha) child.material.uniforms.uAlpha.value=(idx===0?.42:idx===1?.78:.95)*envelope;
-        });
+        // Separate banks receive different pulses. Paired tips on one bank
+        // share the pulse; a merged pipe distributes it more evenly.
+        const bank=flowEmitters[i].x<0?-1:1;
+        const pulseBank=Math.sin(lastExhaustBurst.time*.017)>0?1:-1;
+        const merged=engine.audio?.crossPipe===3;
+        const share=merged?.80:bank===pulseBank?1:.26;
+        const power=Math.min(1.5,Math.max(0,(lastExhaustBurst.strength-.22)/.78))*envelope*flicker*share;
+        const jet=flame.children[0],light=flame.children[1];
+        const radius=flowEmitters[i].r*(.92+power*.19);
+        const length=radius*(2.8+power*(3.5+load*2.1));
+        jet.scale.set(radius,radius,length*.5);
+        jet.position.z=-length*.5;
+        jet.material.uniforms.uAge.value=age;
+        jet.material.uniforms.uPower.value=power*1.3;
+        jet.material.uniforms.uSeed.value=flame.userData.seed;
+        light.intensity=power*1.8;
       }
     }
     flowCloud.material.uniforms.pixelScale.value=height/(2*Math.tan(camera.fov*Math.PI/360));
-    const rate=active ? Math.min(2.2,.32+rpm/5500*.85+load*.6) : 0;
+    const rate=active ? Math.min(2.2,(Math.max(0,rpm)/3500)*(.19+.81*load)) : 0;
     for(const port of flowEmitters)port.credit=active?Math.min(12,port.credit+dt*rate*68):0;
     const {position,size,alpha,heat}=flowAttributes;
     for(let i=0;i<flowParticles.length;i++){
@@ -11807,7 +11850,7 @@ function assembleMotor(p,spec,outer){
         q.vx*=Math.exp(-1.5*dt);q.vy+=.36*dt;
       }else if(port.credit>=1){
         port.credit--;
-        const isSpark=burstActive && Math.random()<.28;
+        const isSpark=burstActive && lastExhaustBurst.strength>.85 && Math.random()<.035;
         const a=Math.random()*Math.PI*2,rad=Math.sqrt(Math.random())*port.r*.76;
         q.x=port.x+Math.cos(a)*rad;q.y=port.y+Math.sin(a)*rad;q.z=port.z;
         q.spark=isSpark?1:0;
@@ -11825,8 +11868,13 @@ function assembleMotor(p,spec,outer){
           heat.setX(i,1.4);
         }else{
           size.setX(i,port.r*(1.35+ageP*7.2));
-          const condensation=.32+.68*Math.exp(-Math.max(0,rpm-800)/2200);
-          alpha.setX(i,(.07+.025*rate)*condensation*Math.min(1,ageP*10)*(1-ageP)**1.45);
+          // Water vapour is visible mainly while the exhaust is cold.
+          const ambient=engine.vehicle.ambientTemp??24;
+          const wall=motion.exhaustTemp??ambient;
+          const cold=1-clamp((wall-ambient-12)/95,0,1);
+          const humidity=clamp((35-ambient)/45,.08,1);
+          const condensation=cold*humidity;
+          alpha.setX(i,(.035+.018*rate)*condensation*Math.min(1,ageP*10)*(1-ageP)**1.45);
           heat.setX(i,0);
         }
       }else {size.setX(i,1);alpha.setX(i,0);heat.setX(i,0);}
@@ -12173,7 +12221,8 @@ function rotaryAssembly(p,spec,outer){
       updateExhaustFlow(Math.min(.05,dt),rpm,throttle,!trial && running && rpm>100 && (!startup || startup.caught),h);
       if (crankPulley) crankPulley.rotation.z = -crankAngle;
 
-      updateAssembly?.(crankAngle,firingIntensity,throttle);
+      updateAssembly?.(crankAngle,firingIntensity,throttle,
+        trial ? Number(throttle>0) : Number(running && rpm>40));
       if(!isExterior){
         if(rpm>0)gasTravel+=dt*(.55+Math.min(4.5,rpm/1400)+1.5*throttle**2)*(inspectSlow&&!trial ? .45 : 1);
         const density=trial ? throttle : !running || rpm<=100 ? 0 :
