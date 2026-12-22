@@ -25,6 +25,11 @@ header strong{color:#8be3ff;margin-right:auto}
 #settings label{display:flex;align-items:center;gap:4px}
 #status{flex:1 0 100%;color:#a8d7e6;font-size:12px}
 #status:empty{display:none}
+@media(max-width:520px){
+  header strong{display:none}
+  header{justify-content:space-between;flex-wrap:nowrap}
+  header button{font-size:13px;padding:4px 6px;min-width:0}
+}
 #hint{display:none;position:absolute;bottom:4px;left:50%;transform:translateX(-50%);background:#101820df;border-radius:5px;padding:3px 7px;color:#b6d2e0;pointer-events:none;white-space:nowrap;font-size:11px;z-index:1}
 </style>
 </head>
@@ -34,6 +39,7 @@ header strong{color:#8be3ff;margin-right:auto}
 <button id="edit" aria-pressed="true">移動／縮放</button>
 <button id="pan" aria-pressed="false">平移畫布</button>
 <button id="scroll" aria-pressed="false">捲動畫面</button>
+<button id="ratio" aria-pressed="false">自由拉伸</button>
 </header>
 <main id="stage">
 <iframe id="frame" title="可編輯的模擬器預覽"></iframe>
@@ -50,7 +56,7 @@ header strong{color:#8be3ff;margin-right:auto}
 <div id="settings">
 <label>X <input id="x" type="number"></label><label>Y <input id="y" type="number"></label>
 <label>寬 <input id="w" type="number" min="1"></label><label>高 <input id="h" type="number" min="1"></label>
-<label><input id="lock" type="checkbox" checked> 鎖定比例</label>
+<span>寬高可獨立調整</span>
 <button id="reset">元件歸零</button><button id="model">切換模型</button><button id="page">切換分頁</button>
 <button id="copy">複製位置</button><button id="export">匯出</button><button id="import">匯入</button><input id="file" type="file" accept=".json,application/json" hidden><button id="cancel">取消</button>
 </div>
@@ -61,6 +67,7 @@ const $=id=>document.getElementById(id);
 const frame=$("frame"),stage=$("stage"),select=$("component"),layer=$("panLayer");
 const target=new URL("index.html",location.href);
 target.searchParams.set("layout-edit","1");target.searchParams.set("layout-frame","1");
+let locked=false;
 let api=null,zoom=1,panX=0,panY=0,fw=0,fh=0,mode="edit",fitMode=false,pointers=new Map(),gesture=null;
 function render(){frame.style.transform='translate('+panX+'px,'+panY+'px) scale('+zoom+')';$("zoom").textContent=Math.round(zoom*100)+'%';}
 function fit(){
@@ -99,7 +106,7 @@ frame.onload=()=>{
   for(const item of api.list())select.add(new Option(item.label,item.id));
   frame.contentWindow.addEventListener("layout-selection",sync);
   frame.contentWindow.addEventListener("layout-change",sync);
-  sync();setMode("edit");
+  api.lock(locked);sync();setMode("edit");
 };
 select.onchange=()=>{if(api){api.select(select.value);api.focus();sync();}};
 $("locate").onclick=()=>{
@@ -108,6 +115,11 @@ $("locate").onclick=()=>{
   panX=stage.clientWidth/2-r.x*zoom;panY=stage.clientHeight/2-r.y*zoom;render();
 };
 $("recover").onclick=()=>{if(api){api.recover();sync();$("locate").click();}};
+$("ratio").onclick=()=>{
+  locked=!locked;api?.lock(locked);
+  $("ratio").textContent=locked?"鎖定比例":"自由拉伸";
+  $("ratio").setAttribute("aria-pressed",String(locked));
+};
 for(const m of ["edit","pan","scroll"])$(m).onclick=()=>setMode(m);
 $("minus").onclick=()=>zoomTo(zoom/1.25);
 $("plus").onclick=()=>zoomTo(zoom*1.25);
@@ -117,9 +129,9 @@ for(const id of ["x","y"])$(id).onchange=()=>{api?.position(+$("x").value,+$("y"
 for(const id of ["w","h"])$(id).onchange=()=>{
   if(!api)return;
   const v=api.values(),w=v.size.w*(v.position.sx??1),h=v.size.h*(v.position.sy??1);
-  if($("lock").checked && id==="h"){
+  if(locked && id==="h"){
     api.size(+$("h").value*w/h,+$("h").value,true);
-  }else api.size(id==="w"?+$("w").value:w,id==="h"?+$("h").value:h,$("lock").checked);
+  }else api.size(id==="w"?+$("w").value:w,id==="h"?+$("h").value:h,locked);
   sync();
 };
 $("reset").onclick=()=>{api?.reset();sync();};

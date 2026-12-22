@@ -13366,6 +13366,12 @@ function rotaryAssembly(p,spec,outer){
   #layoutOutline [data-corner=ne]{right:-6px;top:-6px;cursor:nesw-resize}
   #layoutOutline [data-corner=sw]{left:-6px;bottom:-6px;cursor:nesw-resize}
   #layoutOutline [data-corner=se]{right:-6px;bottom:-6px;cursor:nwse-resize}
+  #layoutOutline :is([data-corner=n],[data-corner=s]){width:26px;height:10px;left:50%;margin-left:-13px;cursor:ns-resize}
+  #layoutOutline [data-corner=n]{top:-5px}
+  #layoutOutline [data-corner=s]{bottom:-5px}
+  #layoutOutline :is([data-corner=e],[data-corner=w]){width:10px;height:26px;top:50%;margin-top:-13px;cursor:ew-resize}
+  #layoutOutline [data-corner=e]{right:-5px}
+  #layoutOutline [data-corner=w]{left:-5px}
   #layoutTools{position:fixed;z-index:2147483646;bottom:0;left:0;right:0;background:#17232e;color:#fff;border-top:2px solid #58d8ff;padding:9px 12px calc(9px + env(safe-area-inset-bottom,0px));font:14px/1.4 system-ui,sans-serif;box-shadow:0 -4px 24px #0008;display:grid;gap:7px;max-height:42dvh;overflow:auto;box-sizing:border-box}
   #layoutTools *{box-sizing:border-box;font:inherit;letter-spacing:normal}
   #layoutTools .lt-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -13378,11 +13384,11 @@ function rotaryAssembly(p,spec,outer){
   `;
   document.head.append(style);
   const outline=document.createElement("div");outline.id="layoutOutline";outline.hidden=true;
-  outline.innerHTML=["nw","ne","sw","se"].map(c=>'<span class="lt-handle" data-corner="'+c+'"></span>').join("");
+  outline.innerHTML=["nw","n","ne","e","se","s","sw","w"].map(c=>'<span class="lt-handle" data-corner="'+c+'"></span>').join("");
   const tools=document.createElement("section");tools.id="layoutTools";
   tools.innerHTML=`<div class="lt-row"><strong>暫時介面編輯</strong><span id="ltProfile"></span><button id="ltSave" class="lt-save">儲存並結束</button><button id="ltCancel">取消</button><button id="ltScroll" aria-pressed="false">捲動模式</button><button id="ltModel">切換模型</button><button id="ltPage">切換分頁</button></div>
   <div class="lt-row"><select id="ltSelect" aria-label="選擇元件"></select><span>X</span><input id="ltX" type="number" step="1" aria-label="水平位移"><span>Y</span><input id="ltY" type="number" step="1" aria-label="垂直位移"><button id="ltReset">歸零</button></div>
-  <div class="lt-row"><span>寬</span><input id="ltW" type="number" min="1" aria-label="寬度"><span>高</span><input id="ltH" type="number" min="1" aria-label="高度"><label><input id="ltLock" type="checkbox" checked> 鎖定比例</label></div>
+  <div class="lt-row"><span>寬</span><input id="ltW" type="number" min="1" aria-label="寬度"><span>高</span><input id="ltH" type="number" min="1" aria-label="高度"><label><input id="ltLock" type="checkbox"> 鎖定比例</label></div>
   <div class="lt-row"><span>拖曳移動，拉四角調整大小。</span><button id="ltExport">匯出位置</button><button id="ltCopy">複製位置</button><button id="ltImport">匯入</button><input id="ltFile" type="file" accept="application/json,.json" hidden style="display:none"></div><output id="ltStatus" aria-live="polite"></output>`;
   document.body.append(outline,tools);
   if(new URLSearchParams(location.search).get("layout-frame")==="1") tools.style.display="none";
@@ -13475,11 +13481,18 @@ function rotaryAssembly(p,spec,outer){
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     if(drag.corner){
       const west=drag.corner.includes("w"),north=drag.corner.includes("n");
-      let ax=Math.max(.2/drag.sx,Math.min(5/drag.sx,(drag.w+(west?-dx:dx))/drag.w));
-      let ay=Math.max(.2/drag.sy,Math.min(5/drag.sy,(drag.h+(north?-dy:dy))/drag.h));
-      if(q("ltLock").checked){const f=Math.abs(ax-1)>Math.abs(ay-1)?ax:ay;ax=ay=f;}
+      const horizontal=/[we]/.test(drag.corner),vertical=/[ns]/.test(drag.corner);
+      let ax=horizontal?Math.max(.2/drag.sx,Math.min(5/drag.sx,(drag.w+(west?-dx:dx))/drag.w)):1;
+      let ay=vertical?Math.max(.2/drag.sy,Math.min(5/drag.sy,(drag.h+(north?-dy:dy))/drag.h)):1;
+      const locked=q("ltLock").checked;
+      if(locked){
+        const f=horizontal && vertical?(Math.abs(ax-1)>Math.abs(ay-1)?ax:ay):horizontal?ax:ay;
+        ax=ay=Math.max(Math.max(.2/drag.sx,.2/drag.sy),Math.min(Math.min(5/drag.sx,5/drag.sy),f));
+      }
       setSize(drag.sx*ax,drag.sy*ay);
-      setPosition(drag.ox+(west?drag.w*(1-ax)/drag.px:0),drag.oy+(north?drag.h*(1-ay)/drag.py:0));
+      const shiftX=west?drag.w*(1-ax):locked && !horizontal?drag.w*(1-ax)/2:0;
+      const shiftY=north?drag.h*(1-ay):locked && !vertical?drag.h*(1-ay)/2:0;
+      setPosition(drag.ox+shiftX/drag.px,drag.oy+shiftY/drag.py);
     }else{
       // Keep part of the object reachable at the preview edge.
       const b=drag.bounds;
@@ -13554,6 +13567,7 @@ function rotaryAssembly(p,spec,outer){
   window.ignitionLayoutEditor={
     list:()=>items.map(([id,,label])=>({id,label,visible:!!find(id)?.getClientRects().length})),
     selected:()=>selected,
+    lock:value=>{q("ltLock").checked=!!value;},
     select:id=>{selectItem(id);},
     values:()=>({position:{...current()},size:dimensions()}),
     position:(x,y)=>setPosition(x,y),
