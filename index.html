@@ -13231,6 +13231,210 @@ function rotaryAssembly(p,spec,outer){
   }
 })();
 
+
+/* Temporary layout calibration. Enabled only by ?layout-edit=1. */
+(() => {
+  const enabled = new URLSearchParams(location.search).get("layout-edit") === "1";
+  const key = "ignition-layout-calibration-v1";
+  const items = [
+    ["monitor",".top-monitor","頂部路面列"],["header",".top-inner","頂部導覽列"],
+    ["brand",".brand","品牌"],["navigation",".primary-pages","分頁選單"],
+    ["driveTab","[data-main-page=drivingPage]","駕駛分頁"],["tuneTab","[data-main-page=tuningPage]","調校分頁"],
+    ["soundTab","[data-main-page=soundPage]","聲浪分頁"],["garage","#openGarage","車庫按鈕"],
+    ["selectors","#driveSelectors","檔位選擇與彈射"],["vehicle",".current-vehicle","車名"],
+    ["panelHead",".instrument > .panel-head","駕駛台標題列"],["mode",".instrument .segmented","拉轉／行駛切換"],
+    ["park","#park","原地拉轉"],["drive","#drive","行駛模式"],["launch","#launchMode","彈射起步"],
+    ["temps",".temperature-strip","溫度列"],["modelToggle","#toggleEngineModel","引擎模型按鈕"],
+    ["theme",".gauge-options label:has(#gaugeTheme)","儀表選擇"],["gauge",".gauge-side > .gauge","儀表板"],
+    ["model","#engineModelView","引擎模型區"],["readout",".telemetry .metric:has(#speed)","時速"],
+    ["gear","#editGear","檔位顯示"],["start","#start","啟動／熄火"],
+    ["valve","#exhaustValve","閥門"],["audio","#audioState","音訊狀態"],
+    ["gas","#gas","油門按鈕"],["brake","#brake","煞車按鈕"],
+    ["down","#down","降檔"],["up","#up","升檔"],["clutch","#clutchPedal","離合器"],
+    ["gasLevel",".pedal-level:has(#gasLevel)","油門滑塊"],["brakeLevel",".pedal-level:has(#brakeLevel)","煞車滑塊"],
+    ["viewMode","#emViewMode","剖面按鈕"],["slow","#emSlow","慢動作"],["expand","#emExpand","放大"],
+    ["focus","#emFocus","全段視角"],["camera","#emResetCam","重設視角"]
+  ];
+  // Include individual controls on the other pages as well.
+  const registered=new Set(items.map(([,selector])=>{try{return document.querySelector(selector)}catch{return null}}));
+  for(const el of document.querySelectorAll("button[id],select[id],input[type=range][id]")){
+    if(registered.has(el) || el.closest(".pedal-level")) continue;
+    const label=(el.getAttribute("aria-label") || el.textContent || el.id).trim().replace(/\s+/g," ").slice(0,32);
+    items.push(["control-"+el.id,"#"+CSS.escape(el.id),"控制 · "+label]);
+    registered.add(el);
+  }
+  const profile = () => matchMedia("(max-width:750px)").matches ? "mobile" : "desktop";
+  let saved = {version:1,mobile:{},desktop:{}};
+  const clean = data => {
+    if(!data || data.version !== 1) throw Error("格式不符");
+    const out={version:1,mobile:{},desktop:{}};
+    for(const p of ["mobile","desktop"]) for(const [id] of items) {
+      const v=data[p]?.[id];
+      if(v && Number.isFinite(v.x) && Number.isFinite(v.y))
+        out[p][id]={x:Math.max(-3000,Math.min(3000,v.x)),y:Math.max(-3000,Math.min(3000,v.y))};
+    }
+    return out;
+  };
+  try { const raw=localStorage.getItem(key); if(raw) saved=clean(JSON.parse(raw)); } catch {}
+  let draft=JSON.parse(JSON.stringify(saved)), editing=false, selected="", drag=null, previewAction=false;
+  const find = id => {
+    const item=items.find(i=>i[0]===id);
+    if(!item) return null;
+    try{return document.querySelector(item[1]);}catch{return null;}
+  };
+  const persistentStyle=document.createElement("style");
+  persistentStyle.textContent=".layout-offset{z-index:5}.layout-static-offset{position:relative}.instrument:has(.layout-offset){overflow:visible}";
+  document.head.append(persistentStyle);
+  const data = () => editing ? draft : saved;
+  function apply() {
+    const offsets=data()[profile()];
+    for(const [id] of items) {
+      const el=find(id); if(!el) continue;
+      el.dataset.layoutId=id;
+      const v=offsets[id];
+      if(v && (v.x || v.y)) {
+        el.style.setProperty("translate",v.x+"px "+v.y+"px");
+        if(getComputedStyle(el).position==="static") el.classList.add("layout-static-offset");
+        el.classList.add("layout-offset");
+      } else {
+        el.style.removeProperty("translate");el.classList.remove("layout-offset","layout-static-offset");
+      }
+    }
+  }
+  apply();
+  matchMedia("(max-width:750px)").addEventListener("change",()=>{drag=null;apply();});
+  if(!enabled) return;
+  const style=document.createElement("style");
+  style.textContent=`
+  body.layout-editing [data-layout-id]{touch-action:none!important;user-select:none!important;-webkit-user-select:none!important;cursor:move}
+  #layoutOutline{position:fixed;pointer-events:none;border:2px solid #58d8ff;background:#58d8ff0c;z-index:2147483644;box-sizing:border-box}
+  #layoutTools{position:fixed;z-index:2147483646;bottom:0;left:0;right:0;background:#17232e;color:#fff;border-top:2px solid #58d8ff;padding:9px 12px calc(9px + env(safe-area-inset-bottom,0px));font:14px/1.4 system-ui,sans-serif;box-shadow:0 -4px 24px #0008;display:grid;gap:7px;max-height:42dvh;overflow:auto;box-sizing:border-box}
+  #layoutTools *{box-sizing:border-box;font:inherit;letter-spacing:normal}
+  #layoutTools .lt-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  #layoutTools button,#layoutTools select,#layoutTools input{background:#263746;color:white;border:1px solid #587082;border-radius:6px;min-height:34px;padding:4px 8px;max-width:100%}
+  #layoutTools button{cursor:pointer}
+  #layoutTools select{flex:1;min-width:100px}
+  #layoutTools input[type=number]{width:69px}
+  #layoutTools strong{color:#85e4ff}
+  #layoutTools .lt-save{background:#17617a}
+  `;
+  document.head.append(style);
+  const outline=document.createElement("div");outline.id="layoutOutline";outline.hidden=true;
+  const tools=document.createElement("section");tools.id="layoutTools";
+  tools.innerHTML=`<div class="lt-row"><strong>暫時介面編輯</strong><span id="ltProfile"></span><button id="ltSave" class="lt-save">儲存並結束</button><button id="ltCancel">取消</button><button id="ltModel">切換模型</button><button id="ltPage">切換分頁</button></div>
+  <div class="lt-row"><select id="ltSelect" aria-label="選擇元件"></select><span>X</span><input id="ltX" type="number" step="1" aria-label="水平位移"><span>Y</span><input id="ltY" type="number" step="1" aria-label="垂直位移"><button id="ltReset">歸零</button></div>
+  <div class="lt-row"><span>拖曳元件或輸入位移。空白處可捲動。</span><button id="ltExport">匯出位置</button><button id="ltCopy">複製位置</button><button id="ltImport">匯入</button><input id="ltFile" type="file" accept="application/json,.json" hidden style="display:none"></div><output id="ltStatus" aria-live="polite"></output>`;
+  document.body.append(outline,tools);
+  const q = id => tools.querySelector("#"+id);
+  const select=q("ltSelect");
+  for(const [id,,name] of items) select.add(new Option(name,id));
+  function selectItem(id) {
+    if(!items.some(i=>i[0]===id)) return;
+    selected=id;select.value=id;
+    const v=draft[profile()][id]||{x:0,y:0};
+    q("ltX").value=v.x;q("ltY").value=v.y;
+  }
+  function setPosition(x,y) {
+    if(!selected) return;
+    const clamp=n=>Math.max(-3000,Math.min(3000,Math.round(Number(n)||0)));
+    draft[profile()][selected]={x:clamp(x),y:clamp(y)};
+    q("ltX").value=draft[profile()][selected].x;q("ltY").value=draft[profile()][selected].y;
+    apply();
+  }
+  function updateOutline() {
+    if(!editing) return;
+    const el=find(selected),r=el?.getBoundingClientRect();
+    const visible=r && r.width>0 && r.height>0 && r.bottom>0 && r.top<innerHeight && r.right>0 && r.left<innerWidth;
+    outline.hidden=!visible;
+    if(visible) Object.assign(outline.style,{left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px"});
+    q("ltProfile").textContent=profile()==="mobile"?"手機配置":"電腦配置";
+    requestAnimationFrame(updateOutline);
+  }
+  function finish(save) {
+    drag=null;editing=false;document.body.classList.remove("layout-editing");
+    if(save) {
+      saved=clean(draft);
+      try{localStorage.setItem(key,JSON.stringify(saved));}catch{alert("無法儲存本機資料，請先匯出位置。");}
+    }
+    apply();tools.remove();outline.remove();style.remove();
+    const url=new URL(location.href);url.searchParams.delete("layout-edit");
+    history.replaceState(null,"",url);
+    document.removeEventListener("pointerdown",down,true);
+    document.removeEventListener("pointermove",move,true);
+    document.removeEventListener("pointerup",up,true);
+    document.removeEventListener("pointercancel",up,true);
+    document.removeEventListener("click",block,true);
+    document.removeEventListener("keydown",keys,true);
+  }
+  function down(e) {
+    if(!editing || tools.contains(e.target) || e.button!==0) return;
+    const el=e.target.closest("[data-layout-id]");
+    if(!el) return;
+    e.preventDefault();e.stopImmediatePropagation();
+    selectItem(el.dataset.layoutId);
+    const v=draft[profile()][selected]||{x:0,y:0};
+    drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,ox:v.x,oy:v.y};
+    try{el.setPointerCapture(e.pointerId);}catch{}
+  }
+  function move(e) {
+    if(!drag || e.pointerId!==drag.pointer) return;
+    e.preventDefault();e.stopImmediatePropagation();
+    setPosition(drag.ox+e.clientX-drag.x,drag.oy+e.clientY-drag.y);
+  }
+  function up(e){if(drag && e.pointerId===drag.pointer){drag=null;e.stopImmediatePropagation();}}
+  function block(e){if(editing && !previewAction && !tools.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}}
+  function keys(e){
+    if(!editing) return;
+    if(tools.contains(e.target) && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)) {
+      e.preventDefault();e.stopImmediatePropagation();
+      const v=draft[profile()][selected]||{x:0,y:0},n=e.shiftKey?10:1;
+      setPosition(v.x+(e.key==="ArrowRight"?n:e.key==="ArrowLeft"?-n:0),v.y+(e.key==="ArrowDown"?n:e.key==="ArrowUp"?-n:0));
+    } else if(!tools.contains(e.target)) {e.stopImmediatePropagation();}
+  }
+  select.onchange=()=>{selectItem(select.value);const el=find(selected);if(el)el.scrollIntoView({block:"center",inline:"nearest"});};
+  q("ltX").onchange=q("ltY").onchange=()=>setPosition(q("ltX").value,q("ltY").value);
+  q("ltReset").onclick=()=>setPosition(0,0);
+  function previewClick(selector){
+    const el=document.querySelector(selector);
+    if(!el) return;
+    previewAction=true;
+    try{el.click();}finally{previewAction=false;apply();}
+  }
+  q("ltModel").onclick=()=>previewClick("#toggleEngineModel");
+  let pageIndex=0;
+  q("ltPage").onclick=()=>{
+    const pages=["drivingPage","tuningPage","soundPage"];
+    pageIndex=(pageIndex+1)%pages.length;
+    previewClick('[data-main-page="'+pages[pageIndex]+'"]');
+    q("ltStatus").textContent=["駕駛","調校","聲浪"][pageIndex];
+  };
+  q("ltSave").onclick=()=>finish(true);q("ltCancel").onclick=()=>finish(false);
+  q("ltExport").onclick=()=>{
+    const url=URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="ignition-layout.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+    q("ltStatus").textContent="已要求下載位置檔。";
+  };
+  q("ltCopy").onclick=async()=>{
+    try {await navigator.clipboard.writeText(JSON.stringify(draft));q("ltStatus").textContent="位置已複製，請貼回對話。";}
+    catch {q("ltStatus").textContent="無法複製，請使用匯出位置。";}
+  };
+  q("ltImport").onclick=()=>q("ltFile").click();
+  q("ltFile").onchange=async e=>{
+    try{draft=clean(JSON.parse(await e.target.files[0].text()));apply();selectItem(selected);q("ltStatus").textContent="已匯入位置。";}
+    catch{q("ltStatus").textContent="位置檔格式不正確。";}
+    e.target.value="";
+  };
+  editing=true;document.body.classList.add("layout-editing");selectItem("gear");
+  document.addEventListener("pointerdown",down,true);
+  document.addEventListener("pointermove",move,{capture:true,passive:false});
+  document.addEventListener("pointerup",up,true);
+  document.addEventListener("pointercancel",up,true);
+  document.addEventListener("click",block,true);
+  document.addEventListener("keydown",keys,true);
+  requestAnimationFrame(updateOutline);
+})();
+
 </script>
 </body>
 </html>
