@@ -8,15 +8,6 @@ Photoreal motorsport engineering workshop catalog photography triptych used as o
 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>
-(() => {
-  const u=new URL(location.href);
-  if(u.searchParams.get("layout-edit")==="1" && u.searchParams.get("layout-frame")!=="1"){
-    const editor=new URL("layout-editor.html",u);
-    editor.search=u.search;location.replace(editor.href);
-  }
-})();
-</script>
 <meta name="theme-color" content="#101110">
 <title>燃點 IGNITION｜聲浪模擬器</title>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" defer></script>
@@ -1480,25 +1471,6 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
 #gasKey{position:absolute;bottom:42px;left:50%;transform:translateX(-50%);background:#080c13dd;padding:4px 10px;border-radius:10px;white-space:nowrap;font-size:clamp(10px,1vw,13px);pointer-events:none}
 #partBench #gasKey{bottom:8px;left:auto;right:5px;transform:none}
 @media(max-width:620px){#partBench #installationFields{grid-template-columns:repeat(2,minmax(0,1fr))}#partBench #emLayoutBadge{display:none}}
-
-.top-inner{justify-content:flex-end}
-.current-vehicle{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.instrument .gauge-options .segmented{display:flex;align-items:center;flex:none}
-.instrument .gauge-options .segmented button{min-height:34px;padding:4px 9px}
-@media(max-width:750px){
- .instrument .gauge-options .segmented button{min-height:30px;padding:3px 6px;font-size:11px}
- .instrument .gauge-options{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
-}
-
-.instrument .gauge-options{display:flex!important;flex-wrap:wrap!important;align-items:center!important;justify-content:space-between;gap:6px!important}
-.instrument .gauge-options #toggleEngineModel,.instrument .gauge-options .segmented,.instrument .gauge-options>label:has(#gaugeTheme){width:auto!important;flex:0 0 auto!important;min-width:0}
-@media(max-width:760px){
-.instrument .gauge-options .temperature-strip{width:auto!important;flex:1 1 100%!important;justify-content:space-between;order:-1}
-.instrument .gauge-options .segmented button{min-height:30px;padding:3px 5px;font-size:11px}
-.instrument .gauge-options #toggleEngineModel{min-height:30px;padding:3px 7px;font-size:11px}
-.instrument .gauge-options>label:has(#gaugeTheme){font-size:11px;gap:3px}
-.instrument .gauge-options #gaugeTheme{min-height:30px;max-width:96px;font-size:11px}
-}
 </style></head>
 <body>
 <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
@@ -1513,6 +1485,7 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
 <div class="scope top-monitor"><button class="monitor-switch" id="monitorSwitch" type="button" aria-label="切換路面、聲浪波形和頻譜"><span class="scope-dot"></span><span id="monitorLabel">路面</span><span class="monitor-arrow" aria-hidden="true">↔</span></button><canvas id="scope" aria-hidden="true"></canvas><output class="sprint-banner" id="sprintReadout" aria-live="off">0–100 等待起步</output><span class="scope-unit" id="monitorReadout">0 km/h</span></div>
 <header class="top">
   <div class="top-inner">
+    <a class="brand" href="#" aria-label="燃點 IGNITION 首頁"><span class="mark" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none"><path d="M4 16h4l3-7 4 13 4-16 3 10h3" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>IGNITION<span class="brand-zh">燃點</span></span></a>
     <nav class="primary-pages" aria-label="介面切換">
       <button type="button" data-main-page="drivingPage" aria-controls="drivingPage" aria-pressed="true">駕駛</button>
       <button type="button" data-main-page="tuningPage" aria-controls="tuningPage" aria-pressed="false">調校</button>
@@ -1523,14 +1496,14 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
 </header>
 <main class="shell">
   <div class="main-grid" id="drivingPage">
-    <section class="panel instrument" aria-label="駕駛台">
+    <section class="panel instrument" aria-labelledby="instrumentTitle">
       <div class="current-vehicle"><span id="dashName"></span></div>
+      <div class="panel-head"><h2 id="instrumentTitle"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 17a8 8 0 1 1 15 0h-15ZM12 14l3-4m-8 3h1m4-6v1m5 5h1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>駕駛台</span></h2><div class="segmented" role="group" aria-label="模擬模式"><button id="park" type="button" aria-pressed="false">原地拉轉</button><button id="drive" type="button" aria-pressed="true">行駛模式</button></div></div>
       <div class="gauge-options">
-        <div class="segmented" role="group" aria-label="模擬模式"><button id="park" type="button" aria-pressed="false">原地拉轉</button><button id="drive" type="button" aria-pressed="true">行駛模式</button></div>
         <div class="temperature-strip" aria-label="引擎溫度">
-          <div><span id="coolantLabel">水溫</span> <output id="coolantTemp">24 °C</output></div>
-          <div><span id="oilLabel">油溫</span> <output id="oilTemp">24 °C</output></div>
-          <div class="egt-readout" title="引擎出口排氣氣體的估計溫度"><span id="egtLabel">排溫（氣體）</span> <output id="egtTemp">24 °C</output></div>
+          <div>水溫 <output id="coolantTemp">24 °C</output></div>
+          <div>油溫 <output id="oilTemp">24 °C</output></div>
+          <div class="egt-readout" title="引擎出口排氣氣體的估計溫度"><span>排溫（氣體）</span> <output id="egtTemp">24 °C</output></div>
         </div>
         <div id="raceBar" hidden><button type="button" id="deploy" class="shift-mode"></button><output id="soc"></output><button type="button" id="wing" class="shift-mode"></button></div><button type="button" id="toggleEngineModel" class="shift-mode engine-model-btn" aria-pressed="false">引擎模型</button><label>儀表 <select id="gaugeTheme"><option value="auto">依車型</option><option value="f80">F80 指針</option><option value="g80">G80 數位</option><option value="f10">F10 M5</option><option value="f90">F90 M5</option><option value="e60">E60 M5</option><option value="f1">F1 賽車</option></select></label>
       </div>
@@ -1684,7 +1657,7 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
       <div><span>排氣量</span><output id="derivedCc">—</output></div>
       <div><span>峰值功率</span><output id="derivedPower">—</output></div>
       <div><span>峰值扭力</span><output id="derivedTorque">—</output></div>
-      <div><span>功率重量比</span><output id="derivedRatio">—</output></div>
+      <div><span>推重比</span><output id="derivedRatio">—</output></div>
     </div>
     <div class="builder-tabs" role="group" aria-label="車輛參數">
       <button type="button" data-panel="geometry" aria-pressed="true">引擎本體</button>
@@ -6802,7 +6775,7 @@ const telemetryHome=document.createComment("telemetry home");
 telemetryNode.before(telemetryHome);
 const mobileReadout=document.createElement("div");
 mobileReadout.id="mobileReadout";
-document.querySelector(".current-vehicle").append(mobileReadout);
+document.getElementById("instrumentTitle").after(mobileReadout);
 const mobileSelectors=document.createElement("div");
 mobileSelectors.id="mobileSelectors";
 document.getElementById("driverControls").after(mobileSelectors);
@@ -8533,7 +8506,7 @@ const fieldGroups = {
   hybridFields: [
     ["vehicle.hybrid","油電系統",null,null,{options:[[0,"無"],[1,"KERS"],[2,"ERS"]]}],
     ["vehicle.batteryKJ","可用電池容量","kJ"],["vehicle.batteryStart","起始電量","%",null,{scale:100}],
-    ["vehicle.motorKW","馬達功率","kW"],["vehicle.motorTorque","馬達扭力上限","N·m"],
+    ["vehicle.motorKW","馬達功率","kW"],["vehicle.motorTorque","馬達扭力上限","Nm"],
     ["vehicle.regenKW","最大回收功率","kW"],["vehicle.regenEfficiency","回收效率","%",null,{scale:100}],
     ["vehicle.liftRegen","ERS 收油回收","%",null,{scale:100}]
   ],
@@ -13256,442 +13229,6 @@ function rotaryAssembly(p,spec,outer){
 
     rafId = requestAnimationFrame(loop);
   }
-})();
-
-
-/* Temporary layout calibration. Enabled only by ?layout-edit=1. */
-(() => {
-  const enabled = new URLSearchParams(location.search).get("layout-edit") === "1";
-  const key = "ignition-layout-calibration-v1";
-  const items = [
-    ["monitor",".top-monitor","頂部路面列"],["header",".top-inner","頂部導覽列"],
-    ["navigation",".primary-pages","分頁選單"],
-    ["driveTab","[data-main-page=drivingPage]","駕駛分頁"],["tuneTab","[data-main-page=tuningPage]","調校分頁"],
-    ["soundTab","[data-main-page=soundPage]","聲浪分頁"],["garage","#openGarage","車庫按鈕"],
-    ["selectors","#driveSelectors","檔位選擇與彈射"],["vehicle",".current-vehicle","車名列"],["vehicleName","#dashName","車名"],
-    ["mode",".instrument .segmented","拉轉／行駛切換"],
-    ["park","#park","原地拉轉"],["drive","#drive","行駛模式"],["launch","#launchMode","彈射起步"],
-    ["temps",".temperature-strip","溫度列"],["modelToggle","#toggleEngineModel","引擎模型按鈕"],
-    ["theme",".gauge-options label:has(#gaugeTheme)","儀表選擇"],["gauge",".gauge-side > .gauge","儀表板"],
-    ["model","#engineModelView","引擎模型區"],["readout",".telemetry .metric:has(#speed)","時速"],
-    ["gear","#editGearbox","檔位顯示"],["start","#start","啟動／熄火"],
-    ["valve","#exhaustValve","閥門"],["audio","#audioState","音訊狀態"],
-    ["gas","#gas","油門按鈕"],["brake","#brake","煞車按鈕"],
-    ["down","#down","降檔"],["up","#up","升檔"],["clutch","#clutchPedal","離合器"],
-    ["gasLevel",".pedal-level:has(#gasLevel)","油門滑塊"],["brakeLevel",".pedal-level:has(#brakeLevel)","煞車滑塊"],
-    ["viewMode","#emViewMode","剖面按鈕"],["slow","#emSlow","慢動作"],["expand","#emExpand","放大"],
-    ["focus","#emFocus","全段視角"],["camera","#emResetCam","重設視角"]
-  ];
-  items.push(
-    ["bodyArea",".instrument-body","儀表與模型區"],["gaugeArea",".gauge-side","儀表容器"],
-    ["telemetryArea",".telemetry","時速與檔位區"],["driverArea","#driverControls","駕駛操作區"],
-    ["pedalArea",".pedal-levels","踏板區"],["shiftArea",".driving-controls","操作按鈕區"],
-    ["ignitionArea",".ignition-controls","啟動與閥門區"],["optionsArea",".gauge-options","溫度與儀表設定區"],
-    ["modelHud",".engine-model-top-hud","模型工具列"],["modelInfo",".engine-model-hud","模型數據列"],
-    ["tuningArea","#tuningPage","調校頁"],["soundArea","#soundPage","聲浪頁"]
-  );
-  items.push(
-    ["water",".temperature-strip > div:nth-child(1)","水溫顯示"],
-    ["oil",".temperature-strip > div:nth-child(2)","油溫顯示"],
-    ["egt",".temperature-strip > div:nth-child(3)","排溫顯示"],
-    ["waterLabel","#coolantLabel","水溫標籤"],["oilLabel","#oilLabel","油溫標籤"],["egtLabel","#egtLabel","排溫標籤"],
-    ["gearLabel",".gear-editor-heading > span","檔位標籤"],["speedLabel",".telemetry .metric:has(#speed) > span","時速標籤"],
-    ["waterValue","#coolantTemp","水溫數值"],["oilValue","#oilTemp","油溫數值"],["egtValue","#egtTemp","排溫數值"],
-    ["speedValue","#speed","時速數字"],["motionState","#drivingState","行駛狀態文字"],
-    ["gearBadge","#gearboxBadge","變速箱標籤"],["gearValue","#gear","檔位字母／數字"],
-    ["gearMax","#gearMax","最高檔位文字"],["gaugeCanvas","#tach","儀表畫布"],
-    ["modelCanvas","#engineModelCanvas","引擎畫布"],
-    ["modelRpm","#emRpm","模型轉速"],["modelBoost","#emBoost","模型油門／增壓"],
-    ["modelHeat","#emHeat","模型溫度"],["modelLayout","#emLayoutBadge","引擎規格"]
-  );
-  // Include individual controls on the other pages as well.
-  const registered=new Set(items.map(([,selector])=>{try{return document.querySelector(selector)}catch{return null}}));
-  for(const el of document.querySelectorAll("button[id],select[id],input[type=range][id]")){
-    if(registered.has(el) || el.closest(".pedal-level")) continue;
-    const label=(el.getAttribute("aria-label") || el.textContent || el.id).trim().replace(/\s+/g," ").slice(0,32);
-    items.push(["control-"+el.id,"#"+CSS.escape(el.id),"控制 · "+label]);
-    registered.add(el);
-  }
-  const profile = () => matchMedia("(max-width:750px)").matches ? "mobile" : "desktop";
-  let saved = {version:1,mobile:{},desktop:{}};
-  const clean = data => {
-    if(!data || data.version !== 1) throw Error("格式不符");
-    const out={version:1,mobile:{},desktop:{}};
-    for(const p of ["mobile","desktop"]) for(const [id] of items) {
-      const v=data[p]?.[id];
-      if(v && Number.isFinite(v.x) && Number.isFinite(v.y))
-        out[p][id]={x:Math.max(-10000,Math.min(10000,v.x)),y:Math.max(-10000,Math.min(10000,v.y)),
-          sx:Number.isFinite(v.sx)?Math.max(.2,Math.min(5,v.sx)):1,
-          sy:Number.isFinite(v.sy)?Math.max(.2,Math.min(5,v.sy)):1};
-    }
-    return out;
-  };
-  try { const raw=localStorage.getItem(key); if(raw) saved=clean(JSON.parse(raw)); } catch {}
-  let draft=JSON.parse(JSON.stringify(saved)), editing=false, selected="", drag=null, previewAction=false, scrolling=false, groupMode=false, interacting=false, resizing=false;
-  const find = id => {
-    const item=items.find(i=>i[0]===id);
-    if(!item) return null;
-    try{return document.querySelector(item[1]);}catch{return null;}
-  };
-  let groupIds=new Set();
-  function refreshGroups(){
-    groupIds=new Set();
-    for(const [id] of items){
-      const el=find(id);if(!el)continue;
-      for(let p=el.parentElement;p;p=p.parentElement){
-        if(p.dataset.layoutId)groupIds.add(p.dataset.layoutId);
-      }
-    }
-  }
-  function isGroup(id){return groupIds.has(id);}
-  function childrenOf(id){
-    const el=find(id);if(!el)return [];
-    const descendants=items.filter(([other])=>other!==id && find(other) && el!==find(other) && el.contains(find(other)));
-    return descendants.filter(([other])=>!descendants.some(([mid])=>mid!==other && find(mid)!==find(other) && find(mid).contains(find(other))));
-  }
-  const persistentStyle=document.createElement("style");
-  persistentStyle.textContent=".layout-offset{z-index:5}.layout-static-offset{position:relative}.layout-inline-offset{display:inline-block!important}.instrument:has(.layout-offset),.layout-open-parent{overflow:visible!important;clip-path:none!important}.layout-lift-parent{z-index:1000!important;isolation:auto!important}.layout-lift-static{position:relative}.layout-offset{z-index:1001!important}.layout-lift-active{z-index:2000!important}.layout-offset.layout-lift-active{z-index:2001!important}";
-  document.head.append(persistentStyle);
-  const data = () => editing ? draft : saved;
-  const controlSizes=new WeakMap(),waitingControls=new WeakSet();
-  const controlObserver=new ResizeObserver(entries=>{
-    for(const {target,contentRect} of entries)if(contentRect.width>0 && contentRect.height>0){
-      controlObserver.unobserve(target);waitingControls.delete(target);
-      requestAnimationFrame(apply);
-    }
-  });
-  function nativeControl(el){return el.matches("button,select");}
-  function clearControlSize(el){
-    if(!controlSizes.has(el))return;
-    for(const prop of ["width","height","min-width","min-height","max-width","max-height","flex-shrink"])el.style.removeProperty(prop);
-    controlSizes.delete(el);
-  }
-  function controlBase(el){
-    if(!controlSizes.has(el))controlSizes.set(el,{w:el.offsetWidth||1,h:el.offsetHeight||1});
-    return controlSizes.get(el);
-  }
-  function sizeControl(el,sx,sy){
-    if(!el.offsetWidth || !el.offsetHeight){
-      if(!waitingControls.has(el)){waitingControls.add(el);controlObserver.observe(el);}
-      return;
-    }
-    const base=controlBase(el);
-    for(const [prop,value] of Object.entries({width:base.w*sx+"px",height:base.h*sy+"px","min-width":"0","min-height":"0","max-width":"none","max-height":"none","flex-shrink":"0"}))el.style.setProperty(prop,value);
-  }
-  const undoStack=[],redoStack=[];
-  function rememberEdit(){
-    if(!editing)return;
-    undoStack.push(JSON.stringify(draft));if(undoStack.length>80)undoStack.shift();
-    redoStack.length=0;
-  }
-  function historyStep(from,to){
-    if(!from.length)return false;
-    to.push(JSON.stringify(draft));draft=clean(JSON.parse(from.pop()));apply();selectItem(selected);
-    window.dispatchEvent(new Event("layout-change"));return true;
-  }
-  let liftSignature=[];
-  function liftLayers(){
-    const moved=[...document.querySelectorAll(".layout-offset")];
-    const signature=[editing?find(selected):null];
-    for(const el of moved){signature.push(el);for(let p=el.parentElement;p && p!==document.body;p=p.parentElement)signature.push(p);}
-    if(signature.length===liftSignature.length && signature.every((v,i)=>v===liftSignature[i]))return;
-    liftSignature=signature;
-    document.querySelectorAll(".layout-open-parent,.layout-lift-parent,.layout-lift-static,.layout-lift-active").forEach(el=>
-      el.classList.remove("layout-open-parent","layout-lift-parent","layout-lift-static","layout-lift-active"));
-    function lift(el,active){
-      for(let p=el.parentElement;p && p!==document.body && p!==document.documentElement;p=p.parentElement){
-        const cs=getComputedStyle(p);
-        if(["hidden","clip"].includes(cs.overflowX)||["hidden","clip"].includes(cs.overflowY))p.classList.add("layout-open-parent");
-        if(cs.position==="static")p.classList.add("layout-lift-static");
-        p.classList.add("layout-lift-parent");
-        if(active)p.classList.add("layout-lift-active");
-      }
-      if(active)el.classList.add("layout-lift-active");
-    }
-    moved.forEach(el=>lift(el,false));
-    if(editing && selected){
-      const el=find(selected);
-      if(el?.classList.contains("layout-offset"))lift(el,true);
-    }
-  }
-  function apply() {
-    const offsets=data()[profile()];
-    for(const [id] of items) {
-      const el=find(id); if(!el) continue;
-      el.dataset.layoutId=id;
-      const v=offsets[id];
-      if(v && (v.x || v.y || (v.sx??1)!==1 || (v.sy??1)!==1)) {
-        el.style.setProperty("translate",v.x+"px "+v.y+"px");
-        if((v.sx??1)!==1 || (v.sy??1)!==1){
-          if(nativeControl(el)){
-            sizeControl(el,v.sx??1,v.sy??1);
-            el.style.removeProperty("scale");el.style.removeProperty("transform-origin");
-          }else{
-            el.style.setProperty("scale",(v.sx??1)+" "+(v.sy??1));
-            el.style.setProperty("transform-origin","top left");
-          }
-        }else{clearControlSize(el);el.style.removeProperty("scale");el.style.removeProperty("transform-origin");}
-        if(!el.classList.contains("layout-offset")){
-          const cs=getComputedStyle(el);
-          if(cs.position==="static")el.classList.add("layout-static-offset");
-          if(cs.display==="inline")el.classList.add("layout-inline-offset");
-        }
-        el.classList.add("layout-offset");
-      } else {
-        clearControlSize(el);el.style.removeProperty("translate");el.style.removeProperty("scale");el.style.removeProperty("transform-origin");
-        el.classList.remove("layout-offset","layout-static-offset","layout-inline-offset");
-      }
-    }
-    refreshGroups();liftLayers();
-  }
-  apply();
-  matchMedia("(max-width:750px)").addEventListener("change",()=>{drag=null;apply();});
-  if(!enabled) return;
-  const style=document.createElement("style");
-  style.textContent=`
-  body.layout-editing .layout-picked{filter:brightness(1.35) drop-shadow(0 0 5px #5ed8ff88)!important}
-  body.layout-editing [data-layout-id]{touch-action:none!important;user-select:none!important;-webkit-user-select:none!important;cursor:move}
-  body.layout-editing.layout-scrolling [data-layout-id]{touch-action:pan-x pan-y!important;cursor:auto}
-  body.layout-editing.layout-interacting [data-layout-id]{touch-action:auto!important;cursor:auto}
-  #layoutTools button[aria-pressed=true]{background:#17617a}
-  #layoutTools{position:fixed;z-index:2147483646;bottom:0;left:0;right:0;background:#17232e;color:#fff;border-top:2px solid #58d8ff;padding:9px 12px calc(9px + env(safe-area-inset-bottom,0px));font:14px/1.4 system-ui,sans-serif;box-shadow:0 -4px 24px #0008;display:grid;gap:7px;max-height:42dvh;overflow:auto;box-sizing:border-box}
-  #layoutTools *{box-sizing:border-box;font:inherit;letter-spacing:normal}
-  #layoutTools .lt-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-  #layoutTools button,#layoutTools select,#layoutTools input{background:#263746;color:white;border:1px solid #587082;border-radius:6px;min-height:34px;padding:4px 8px;max-width:100%}
-  #layoutTools button{cursor:pointer}
-  #layoutTools select{flex:1;min-width:100px}
-  #layoutTools input[type=number]{width:69px}
-  #layoutTools strong{color:#85e4ff}
-  #layoutTools .lt-save{background:#17617a}
-  `;
-  document.head.append(style);
-  const tools=document.createElement("section");tools.id="layoutTools";
-  tools.innerHTML=`<div class="lt-row"><strong>暫時介面編輯</strong><span id="ltProfile"></span><button id="ltSave" class="lt-save">儲存並結束</button><button id="ltCancel">取消</button><button id="ltScroll" aria-pressed="false">捲動模式</button><button id="ltModel">切換模型</button><button id="ltPage">切換分頁</button></div>
-  <div class="lt-row"><select id="ltSelect" aria-label="選擇元件"></select><span>X</span><input id="ltX" type="number" step="1" aria-label="水平位移"><span>Y</span><input id="ltY" type="number" step="1" aria-label="垂直位移"><button id="ltReset">歸零</button></div>
-  <div class="lt-row"><span>寬</span><input id="ltW" type="number" min="1" aria-label="寬度"><span>高</span><input id="ltH" type="number" min="1" aria-label="高度"><label><input id="ltLock" type="checkbox"> 鎖定比例</label></div>
-  <div class="lt-row"><span>拖曳移動，拉四角調整大小。</span><button id="ltExport">匯出位置</button><button id="ltCopy">複製位置</button><button id="ltImport">匯入</button><input id="ltFile" type="file" accept="application/json,.json" hidden style="display:none"></div><output id="ltStatus" aria-live="polite"></output>`;
-  document.body.append(tools);
-  if(new URLSearchParams(location.search).get("layout-frame")==="1") tools.style.display="none";
-  const q = id => tools.querySelector("#"+id);
-  const select=q("ltSelect");
-  for(const [id,,name] of items) select.add(new Option(name,id));
-  function current(){return draft[profile()][selected]||{x:0,y:0,sx:1,sy:1};}
-  function dimensions(){
-    const el=find(selected);
-    return (el && controlSizes.get(el)) || {w:el?.offsetWidth||1,h:el?.offsetHeight||1};
-  }
-  function syncSize(){
-    const v=current(),d=dimensions();
-    q("ltW").value=Math.round(d.w*(v.sx??1));q("ltH").value=Math.round(d.h*(v.sy??1));
-  }
-  let pickTimer=0;
-  function selectItem(id) {
-    if(!items.some(i=>i[0]===id)) return;
-    selected=id;select.value=id;
-    document.querySelectorAll(".layout-picked").forEach(el=>el.classList.remove("layout-picked"));
-    const picked=find(id);
-    if(picked){picked.classList.add("layout-picked");clearTimeout(pickTimer);pickTimer=setTimeout(()=>picked.classList.remove("layout-picked"),750);}
-    liftLayers();
-    window.dispatchEvent(new CustomEvent("layout-selection",{detail:id}));
-    const v=draft[profile()][id]||{x:0,y:0};
-    q("ltX").value=v.x;q("ltY").value=v.y;syncSize();
-  }
-  function setPosition(x,y) {
-    if(!selected) return;
-    const clamp=n=>Math.max(-10000,Math.min(10000,Math.round(Number(n)||0)));
-    const v=current();
-    draft[profile()][selected]={...v,x:clamp(x),y:clamp(y)};
-    q("ltX").value=draft[profile()][selected].x;q("ltY").value=draft[profile()][selected].y;
-    apply();window.dispatchEvent(new Event("layout-change"));
-  }
-  function setSize(sx,sy){
-    if(!selected)return;
-    const clamp=n=>Math.max(.2,Math.min(5,Number(n)||1));
-    draft[profile()][selected]={...current(),sx:clamp(sx),sy:clamp(sy)};
-    apply();syncSize();window.dispatchEvent(new Event("layout-change"));
-  }
-  function finish(save) {
-    drag=null;editing=false;document.body.classList.remove("layout-editing","layout-scrolling");
-    if(save) {
-      saved=clean(draft);
-      try{localStorage.setItem(key,JSON.stringify(saved));}catch{alert("無法儲存本機資料，請先匯出位置。");}
-    }
-    apply();tools.remove();style.remove();
-    const url=new URL(location.href);url.searchParams.delete("layout-edit");
-    history.replaceState(null,"",url);
-    document.removeEventListener("pointerdown",down,true);
-    document.removeEventListener("pointermove",move,true);
-    document.removeEventListener("pointerup",up,true);
-    document.removeEventListener("pointercancel",up,true);
-    document.removeEventListener("click",block,true);
-    document.removeEventListener("keydown",keys,true);
-  }
-  function down(e) {
-    if(!editing || interacting || tools.contains(e.target) || e.button!==0) return;
-    if(scrolling)return;
-    let el=e.target.closest("[data-layout-id]");
-    if(!el) return;
-    e.preventDefault();e.stopImmediatePropagation();
-    if(groupMode){
-      while(el && !isGroup(el.dataset.layoutId))el=el.parentElement?.closest("[data-layout-id]");
-      if(!el)return;
-    }else if(isGroup(el.dataset.layoutId))return;
-    selectItem(el.dataset.layoutId);
-    rememberEdit();
-    const v=draft[profile()][selected]||{x:0,y:0};
-    const r=el.getBoundingClientRect();
-    drag={pointer:e.pointerId,x:e.clientX,y:e.clientY,ox:v.x,oy:v.y,
-      px:r.width/(el.offsetWidth*(nativeControl(el)?1:(v.sx??1))||1)||1,py:r.height/(el.offsetHeight*(nativeControl(el)?1:(v.sy??1))||1)||1,
-      bounds:{left:r.left,right:r.right,top:r.top,bottom:r.bottom}};
-    if(resizing){
-      drag.corner="se";drag.sx=v.sx??1;drag.sy=v.sy??1;drag.w=r.width;drag.h=r.height;
-    }
-    try{el.setPointerCapture(e.pointerId);}catch{}
-  }
-  function move(e) {
-    if(!drag || e.pointerId!==drag.pointer) return;
-    e.preventDefault();e.stopImmediatePropagation();
-    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    if(drag.corner){
-      const west=drag.corner.includes("w"),north=drag.corner.includes("n");
-      const horizontal=/[we]/.test(drag.corner),vertical=/[ns]/.test(drag.corner);
-      let ax=horizontal?Math.max(.2/drag.sx,Math.min(5/drag.sx,(drag.w+(west?-dx:dx))/drag.w)):1;
-      let ay=vertical?Math.max(.2/drag.sy,Math.min(5/drag.sy,(drag.h+(north?-dy:dy))/drag.h)):1;
-      const locked=q("ltLock").checked;
-      if(locked){
-        const f=horizontal && vertical?(Math.abs(ax-1)>Math.abs(ay-1)?ax:ay):horizontal?ax:ay;
-        ax=ay=Math.max(Math.max(.2/drag.sx,.2/drag.sy),Math.min(Math.min(5/drag.sx,5/drag.sy),f));
-      }
-      setSize(drag.sx*ax,drag.sy*ay);
-      const shiftX=west?drag.w*(1-ax):locked && !horizontal?drag.w*(1-ax)/2:0;
-      const shiftY=north?drag.h*(1-ay):locked && !vertical?drag.h*(1-ay)/2:0;
-      setPosition(drag.ox+shiftX/drag.px,drag.oy+shiftY/drag.py);
-    }else{
-      // Keep part of the object reachable at the preview edge.
-      const b=drag.bounds;
-      const mx=Math.max(24-b.right,Math.min(innerWidth-24-b.left,dx));
-      const my=Math.max(24-b.bottom,Math.min(innerHeight-24-b.top,dy));
-      setPosition(drag.ox+mx/drag.px,drag.oy+my/drag.py);
-    }
-  }
-  function up(e){if(drag && e.pointerId===drag.pointer){drag=null;e.stopImmediatePropagation();}}
-  function block(e){if(editing && !interacting && !previewAction && !tools.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}}
-  function keys(e){
-    if(!editing || interacting) return;
-    if(tools.contains(e.target) && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-    if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)) {
-      e.preventDefault();e.stopImmediatePropagation();
-      const v=draft[profile()][selected]||{x:0,y:0},n=e.shiftKey?10:1;
-      setPosition(v.x+(e.key==="ArrowRight"?n:e.key==="ArrowLeft"?-n:0),v.y+(e.key==="ArrowDown"?n:e.key==="ArrowUp"?-n:0));
-    } else if(!tools.contains(e.target)) {e.stopImmediatePropagation();}
-  }
-  select.onchange=()=>{selectItem(select.value);const el=find(selected);if(el)el.scrollIntoView({block:"center",inline:"nearest"});};
-  q("ltX").onchange=q("ltY").onchange=()=>setPosition(q("ltX").value,q("ltY").value);
-  q("ltScroll").onclick=()=>{
-    scrolling=!scrolling;document.body.classList.toggle("layout-scrolling",scrolling);
-    q("ltScroll").setAttribute("aria-pressed",String(scrolling));
-  };
-  q("ltReset").onclick=()=>{draft[profile()][selected]={x:0,y:0,sx:1,sy:1};apply();selectItem(selected);};
-  q("ltW").onchange=()=>{
-    const d=dimensions(),v=current(),sx=Number(q("ltW").value)/d.w;
-    setSize(sx,q("ltLock").checked?(v.sy??1)*sx/(v.sx??1):v.sy??1);
-  };
-  q("ltH").onchange=()=>{
-    const d=dimensions(),v=current(),sy=Number(q("ltH").value)/d.h;
-    setSize(q("ltLock").checked?(v.sx??1)*sy/(v.sy??1):v.sx??1,sy);
-  };
-  function previewClick(selector){
-    const el=document.querySelector(selector);
-    if(!el) return;
-    previewAction=true;
-    try{el.click();}finally{previewAction=false;apply();}
-  }
-  q("ltModel").onclick=()=>previewClick("#toggleEngineModel");
-  let pageIndex=0;
-  q("ltPage").onclick=()=>{
-    const pages=["drivingPage","tuningPage","soundPage"];
-    pageIndex=(pageIndex+1)%pages.length;
-    previewClick('[data-main-page="'+pages[pageIndex]+'"]');
-    q("ltStatus").textContent=["駕駛","調校","聲浪"][pageIndex];
-  };
-  q("ltSave").onclick=()=>finish(true);q("ltCancel").onclick=()=>finish(false);
-  q("ltExport").onclick=()=>{
-    const url=URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:"application/json"}));
-    const a=document.createElement("a");a.href=url;a.download="ignition-layout.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
-    q("ltStatus").textContent="已要求下載位置檔。";
-  };
-  q("ltCopy").onclick=async()=>{
-    try {await navigator.clipboard.writeText(JSON.stringify(draft));q("ltStatus").textContent="位置已複製，請貼回對話。";}
-    catch {q("ltStatus").textContent="無法複製，請使用匯出位置。";}
-  };
-  q("ltImport").onclick=()=>q("ltFile").click();
-  q("ltFile").onchange=async e=>{
-    try{draft=clean(JSON.parse(await e.target.files[0].text()));apply();selectItem(selected);q("ltStatus").textContent="已匯入位置。";}
-    catch{q("ltStatus").textContent="位置檔格式不正確。";}
-    e.target.value="";
-  };
-  editing=true;document.body.classList.add("layout-editing");selectItem("start");
-  document.addEventListener("pointerdown",down,true);
-  document.addEventListener("pointermove",move,{capture:true,passive:false});
-  document.addEventListener("pointerup",up,true);
-  document.addEventListener("pointercancel",up,true);
-  document.addEventListener("click",block,true);
-  document.addEventListener("keydown",keys,true);
-  window.ignitionLayoutEditor={
-    list:()=>items.map(([id,,label])=>({id,label,group:isGroup(id),visible:!!find(id)?.getClientRects().length})),
-    selected:()=>selected,
-    undo:()=>historyStep(undoStack,redoStack),
-    redo:()=>historyStep(redoStack,undoStack),
-    resetProfile:()=>{rememberEdit();draft[profile()]={};apply();selectItem(selected);window.dispatchEvent(new Event("layout-change"));},
-    checkpoint:rememberEdit,
-    groups:value=>{groupMode=!!value;},
-    resize:value=>{resizing=!!value;},
-    interact:value=>{interacting=!!value;document.body.classList.toggle("layout-interacting",interacting);if(!interacting)apply();},
-    split:()=>{
-      if(!isGroup(selected))return false;
-      const parent=find(selected),v=current(),p=profile();
-      const children=childrenOf(selected).map(([id])=>({id,el:find(id),rect:find(id).getBoundingClientRect(),v:{...(draft[p][id]||{x:0,y:0,sx:1,sy:1})}}));
-      if(!children.length || !parent.getClientRects().length || !children.some(c=>c.rect.width && c.rect.height))return false;
-      delete draft[p][selected];apply();
-      for(const c of children){
-        if(!c.rect.width || !c.rect.height)continue;
-        const r=c.el.getBoundingClientRect();
-        if(!r.width || !r.height)continue;
-        const sx=Math.max(.2,Math.min(5,(c.v.sx??1)*c.rect.width/r.width));
-        const sy=Math.max(.2,Math.min(5,(c.v.sy??1)*c.rect.height/r.height));
-        draft[p][c.id]={...c.v,sx,sy};apply();
-        const n=c.el.getBoundingClientRect(),px=n.width/(c.el.offsetWidth*sx||1)||1,py=n.height/(c.el.offsetHeight*sy||1)||1;
-        draft[p][c.id].x+= (c.rect.left-n.left)/px;
-        draft[p][c.id].y+= (c.rect.top-n.top)/py;
-        apply();
-      }
-      window.dispatchEvent(new Event("layout-change"));return true;
-    },
-    lock:value=>{q("ltLock").checked=!!value;},
-    select:id=>{selectItem(id);},
-    values:()=>({position:{...current()},size:dimensions()}),
-    position:(x,y)=>setPosition(x,y),
-    size:(w,h,lock)=>{const d=dimensions(),v=current(),sx=w/d.w,sy=h/d.h;
-      setSize(sx,lock?(v.sy??1)*sx/(v.sx??1):sy);},
-    focus:()=>find(selected)?.scrollIntoView({block:"center",inline:"center",behavior:"instant"}),
-    recover:()=>{
-      const el=find(selected);if(!el)return;
-      el.scrollIntoView({block:"center",inline:"center",behavior:"instant"});
-      const r=el.getBoundingClientRect(),v=current();
-      const px=r.width/(el.offsetWidth*(v.sx??1)||1)||1,py=r.height/(el.offsetHeight*(v.sy??1)||1)||1;
-      if(r.right<24 || r.left>innerWidth-24 || r.bottom<24 || r.top>innerHeight-24){
-        setPosition(v.x+(innerWidth/2-r.x-r.width/2)/px,v.y+(innerHeight/2-r.y-r.height/2)/py);
-      }
-    },
-    rect:()=>{const r=find(selected)?.getBoundingClientRect();return r?{x:r.x+r.width/2,y:r.y+r.height/2}:null;},
-    action:name=>{if(name==="model")q("ltModel").click();else if(name==="page")q("ltPage").click();
-      else if(name==="scroll" && scrolling!==true)q("ltScroll").click();
-      else if(name==="edit" && scrolling!==false)q("ltScroll").click();},
-    reset:()=>q("ltReset").click(),
-    data:()=>JSON.parse(JSON.stringify(draft)),
-    import:data=>{draft=clean(data);apply();selectItem(selected);},
-    finish:save=>finish(save)
-  };
 })();
 
 </script>
