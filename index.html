@@ -8243,7 +8243,7 @@ function drawGT2RSGauge() {
   disc(600,211,151,true);
   scale(600,211,136,8,1,.2,amber,7,138,264,21);
   arc(600,211,140,138+264*7/8,402,"#ea5a28",4);
-  text("GT2 RS",600,161,22,white);
+  text("1/min × 1000",600,161,15,white);
   text(gear?((shiftMode===0?"M":"D")+gear):"N",629,269,16,amber);
   pointer(600,211,114,138+264*rpm/8,amber);
   lcd(547,312,106,33);
@@ -8287,8 +8287,7 @@ function drawGT3RSGauge() {
     line(point(x,y,169,a),point(x,y,169-(major?12:5),a),col,major?2.5:1.5);
     if(major)text(i/10,...point(x,y,137,a),22,white);
   }
-  c.save();c.translate(600,173);c.transform(1,0,-.22,1,0,0);
-  text("GT3 RS",0,0,25,"#c8cbd0");c.restore();
+  text("1/min × 1000",600,173,15,"#c8cbd0");
   text(v,600,296,43,white,"center","monospace");text("km/h",600,322,13,muted);
   text(gear?((shiftMode===0?"M":"D")+gear):"N",600,352,23,rpm>8.7?"#ff4a32":yellow);
   pointer(x,y,147,138+264*rpm/10,yellow,false);
@@ -8327,7 +8326,6 @@ function drawW204Gauge() {
   text("km/h",600,240,13,"#bfc2c6");
   text(gear?((shiftMode===0?"M":shiftMode===2?"S":"C")+gear):"N",600,267,19,silver);
   text(String(Math.floor(totalMetres()/1000)).padStart(6,"0")+" km",600,304,14,"#b3b6bd","center","monospace");
-  text("AMG",600,365,17,silver);
   const speedAngle=138+264*v/320;
   line(point(600,232,146,speedAngle),point(600,232,170,speedAngle),"#f4e5e0",7);
   line(point(600,232,147,speedAngle),point(600,232,169,speedAngle),red,3.5);
