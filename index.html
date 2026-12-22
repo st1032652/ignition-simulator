@@ -8162,420 +8162,168 @@ function drawE60Gauge(maximum) {
   c.restore();
 }
 
-function drawGT2RSGauge() {
-  const c = tachCtx, D = Math.PI / 180, white = "#f7f8fa", ice = "#dce8f5";
+function clusterPainter() {
+  const c = tachCtx, rad = Math.PI / 180;
   c.save();
   c.setTransform(tach.width / 1200, 0, 0, tach.height / 480, 0, 0);
-  c.fillStyle = "#030407"; c.fillRect(0, 0, 1200, 480);
-  const rpm = clamp((motion.dialRpm ?? motion.rpm) / 1000, 0, 8);
-  const v = Math.min(400, motion.speed * 3.6);
-  const boostBar = Math.max(0, motion.boost ?? 0);
-  const oilT = Math.round(motion.oilTemp);
-  const waterT = Math.round(motion.coolantTemp);
-  const fuelFrac = clamp(1 - motion.fuelUsed / 64, 0, 1);
-  const oilBar = running ? clamp(1.4 + (motion.rpm / 7200) * 3.4 - Math.max(0, oilT - 90) * .012, .8, 5) : 0;
-  const pos = (x, y, r, a) => [x + r * Math.cos(a * D), y + r * Math.sin(a * D)];
-  function arc(x, y, r, a, b, col, w) {
-    c.beginPath(); c.arc(x, y, r, a * D, b * D); c.strokeStyle = col; c.lineWidth = w; c.stroke();
-  }
-  function line(p, q, col, w) {
-    c.beginPath(); c.moveTo(...p); c.lineTo(...q); c.strokeStyle = col; c.lineWidth = w; c.stroke();
-  }
-  function label(s, x, y, h, col = white, sc = .86, align = "center") {
-    c.save(); c.translate(x, y); c.scale(sc, 1); c.fillStyle = col;
-    c.font = "600 " + h + "px Arial,sans-serif"; c.textAlign = align; c.textBaseline = "middle";
-    c.fillText(String(s), 0, 0); c.restore();
-  }
-  function pod(x, y, r, satin = false) {
-    c.save();
-    c.shadowColor = "rgba(0,0,0,.9)"; c.shadowBlur = 22; c.shadowOffsetY = 6;
-    c.beginPath(); c.arc(x, y, r + 9, 0, tau); c.fillStyle = "#050609"; c.fill();
-    c.shadowBlur = c.shadowOffsetY = 0;
-    const g = c.createRadialGradient(x - r * .28, y - r * .28, 0, x, y, r);
-    if (satin) {
-      g.addColorStop(0, "#2f333c"); g.addColorStop(.78, "#181b22"); g.addColorStop(1, "#090b0f");
-    } else {
-      g.addColorStop(0, "#232730"); g.addColorStop(.80, "#101218"); g.addColorStop(1, "#050609");
+  c.fillStyle = "#030405"; c.fillRect(0, 0, 1200, 480);
+  const point = (x,y,r,a) => [x+r*Math.cos(a*rad),y+r*Math.sin(a*rad)];
+  const arc = (x,y,r,a,b,color,width) => {
+    c.beginPath(); c.arc(x,y,r,a*rad,b*rad); c.strokeStyle=color; c.lineWidth=width; c.stroke();
+  };
+  const line = (a,b,color,width) => {
+    c.beginPath();c.moveTo(...a);c.lineTo(...b);c.strokeStyle=color;c.lineWidth=width;c.stroke();
+  };
+  const text = (s,x,y,size,color="#e4e6e9",align="center",font="Arial") => {
+    c.fillStyle=color;c.font="500 "+size+"px "+font+",sans-serif";c.textAlign=align;c.textBaseline="middle";c.fillText(String(s),x,y);
+  };
+  const disc = (x,y,r,light=false) => {
+    c.save();c.shadowColor="#000";c.shadowBlur=16;c.shadowOffsetY=5;
+    c.beginPath();c.arc(x,y,r+5,0,tau);c.fillStyle="#08090a";c.fill();c.restore();
+    const g=c.createRadialGradient(x-r*.22,y-r*.25,r*.05,x,y,r);
+    g.addColorStop(0,light?"#505155":"#24262a");g.addColorStop(.8,light?"#333539":"#14171c");g.addColorStop(1,"#08090b");
+    c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle=g;c.fill();
+    arc(x,y,r,0,360,"#292b30",3);arc(x,y,r-4,190,350,"#44474b",1.5);
+  };
+  const pointer = (x,y,r,angle,color="#ffaf24",hub=true) => {
+    c.save();c.translate(x,y);c.rotate(angle*rad);
+    c.beginPath();c.moveTo(-r*.12,-3);c.lineTo(r*.9,-2.5);c.lineTo(r,0);c.lineTo(r*.9,2.5);c.lineTo(-r*.12,3);c.closePath();
+    c.fillStyle=color;c.fill();line([0,0],[r*.93,0],"#fff0b4",1.1);c.restore();
+    if(hub){const g=c.createRadialGradient(x-4,y-5,1,x,y,r*.13);g.addColorStop(0,"#66676a");g.addColorStop(1,"#17191c");
+      c.beginPath();c.arc(x,y,r*.13,0,tau);c.fillStyle=g;c.fill();}
+  };
+  const scale = (x,y,r,max,major,minor,accent,redStart=Infinity,start=138,sweep=264,numberSize=18) => {
+    for(let i=0;i<=Math.round(max/minor);i++){
+      const n=i*minor,a=start+sweep*n/max,isMajor=Math.abs(n/major-Math.round(n/major))<.001;
+      line(point(x,y,r,a),point(x,y,r-(isMajor?15:7),a),n>=redStart?"#ed3b30":accent,isMajor?2.6:1.4);
+      if(isMajor)text(Math.round(n),...point(x,y,r-31,a),numberSize,"#e5e6e8");
     }
-    c.beginPath(); c.arc(x, y, r, 0, tau); c.fillStyle = g; c.fill();
-    const rim = c.createLinearGradient(x - r, y - r, x + r, y + r);
-    ["#2f333e", "#e8eef7", "#5b6270", "#f4f8ff", "#313640"].forEach((s, i) => rim.addColorStop(i / 4, s));
-    arc(x, y, r + 4, 0, 360, rim, 7.5);
-    arc(x, y, r - 2, 0, 360, "#ffffff14", 1.4);
-    c.restore();
-  }
-  function needle(x, y, r, a, h) {
-    c.save(); c.translate(x, y); c.rotate(a * D);
-    c.shadowBlur = 10; c.shadowColor = "#ff1826";
-    line([-h * .7, 0], [r, 0], "#e81c28", 5.5);
-    line([-h * .5, 0], [r * .96, 0], "#ff9d88", 2);
-    c.shadowBlur = 0;
-    const hub = c.createRadialGradient(-h * .25, -h * .25, 1, 0, 0, h);
-    hub.addColorStop(0, "#5a606e"); hub.addColorStop(.55, "#1b1e25"); hub.addColorStop(1, "#07080b");
-    c.beginPath(); c.arc(0, 0, h, 0, tau); c.fillStyle = hub; c.fill();
-    arc(0, 0, h, 0, 360, "#8f98a6", 1.2);
-    c.restore();
-  }
+  };
+  const lcd = (x,y,w,h) => {
+    c.fillStyle="#07090c";c.beginPath();c.roundRect(x,y,w,h,5);c.fill();
+  };
+  return {c,rad,point,arc,line,text,disc,pointer,scale,lcd,done:()=>c.restore()};
+}
 
-  // 1. Far-Left Pod: Oil Temp (60-150 °C) on visible left crescent
-  pod(124, 248, 102);
-  for (let i = 0; i <= 12; i++) {
-    const a = 122 + i * (116 / 12);
-    line(pos(124, 248, 92, a), pos(124, 248, i % 3 === 0 ? 79 : 85, a), i >= 10 ? "#e8222a" : white, i % 3 === 0 ? 3 : 1.5);
-  }
-  label("60", ...pos(124, 248, 63, 124), 14, ice);
-  label("105", ...pos(124, 248, 63, 180), 14, ice);
-  label("150", ...pos(124, 248, 63, 236), 14, "#ff3b36");
-  label("°C", 88, 248, 12, "#8c96a6");
-  needle(124, 248, 86, 122 + clamp((oilT - 60) / 90, 0, 1) * 116, 11);
-
-  // 5. Far-Right Pod: Fuel (0-1) on visible right crescent
-  pod(1076, 248, 102);
-  for (let i = 0; i <= 8; i++) {
-    const a = 58 - i * (116 / 8);
-    line(pos(1076, 248, 92, a), pos(1076, 248, i % 2 === 0 ? 79 : 85, a), i === 0 ? "#e8222a" : white, i % 2 === 0 ? 3 : 1.5);
-  }
-  label("0", ...pos(1076, 248, 64, 56), 14, "#ff3b36");
-  label("½", ...pos(1076, 248, 64, 0), 14, ice);
-  label("1", ...pos(1076, 248, 64, -56), 14, ice);
-  label("FUEL", 1110, 248, 11, "#8c96a6");
-  needle(1076, 248, 86, 58 - fuelFrac * 116, 11);
-
-  // 2. Mid-Left Pod: 0-400 km/h Speedometer
-  pod(348, 244, 152);
-  arc(348, 244, 134, 138, 402, "#ffffff0c", 20);
-  const spdA = s => 138 + (s / 400) * 264;
-  for (let s = 0; s <= 400; s += 10) {
-    const a = spdA(s), maj = s % 50 === 0;
-    line(pos(348, 244, 142, a), pos(348, 244, maj ? 124 : 133, a), white, maj ? 3.2 : 1.4);
-    if (maj) label(s, ...pos(348, 244, 102, a), 21);
-  }
-  label("km/h", 348, 186, 14, "#9ca6b6");
-  c.fillStyle = "#06080c"; c.beginPath(); c.roundRect(298, 326, 100, 26, 4); c.fill();
-  c.strokeStyle = "#2b323e"; c.lineWidth = 1; c.stroke();
-  label(String(Math.floor(totalMetres() / 1000)).padStart(6, "0") + " km", 348, 339, 13, ice, .9);
-  needle(348, 244, 136, spdA(v), 17);
-
-  // 4. Mid-Right Pod: 4.6" Color Circular TFT
-  pod(852, 244, 152);
-  c.save(); c.beginPath(); c.arc(852, 244, 144, 0, tau); c.clip();
-  const tft = c.createRadialGradient(852, 220, 10, 852, 244, 148);
-  tft.addColorStop(0, "#121923"); tft.addColorStop(1, "#05070b");
-  c.fillStyle = tft; c.fillRect(700, 90, 310, 310);
-  c.fillStyle = "#d92228"; c.fillRect(748, 146, 208, 2);
-  label(new Date().toTimeString().slice(0, 5), 852, 130, 14, "#b8c3d4", .9);
-  // Boost bar
-  label("BOOST", 760, 174, 13, "#8b98ac", .9, "left");
-  label(boostBar.toFixed(2) + " bar", 944, 174, 15, boostBar > 1.1 ? "#ff574d" : white, .9, "right");
-  c.fillStyle = "#1b222e"; c.fillRect(760, 188, 184, 8);
-  const bf = clamp(boostBar / 1.55, 0, 1);
-  if (bf > .01) {
-    const bg = c.createLinearGradient(760, 0, 944, 0);
-    bg.addColorStop(0, "#d8e4f2"); bg.addColorStop(1, "#e8222a");
-    c.fillStyle = bg; c.fillRect(760, 188, 184 * bf, 8);
-  }
-  [["OIL", oilT + " °C", oilT > 125 ? "#ff574d" : white],
-   ["WATER", waterT + " °C", waterT > 108 ? "#ff574d" : white],
-   ["PRESS", oilBar.toFixed(1) + " bar", ice],
-   ["VALVE", aftermarketValveOpen ? "OPEN" : "CLOSED", aftermarketValveOpen ? "#ffcf40" : "#7e8a9c"]
-  ].forEach(([k, val, col], idx) => {
-    const y = 224 + idx * 30;
-    c.fillStyle = "#ffffff10"; c.fillRect(760, y + 14, 184, 1);
-    label(k, 760, y, 13, "#8b98ac", .9, "left");
-    label(val, 944, y, 15, col, .9, "right");
-  });
-  label(drivingProfile.name || "SPORT", 852, 356, 12, "#ffcf40", .9);
-  c.restore();
-
-  // 3. Center HERO Pod: 0-8,000 RPM Tachometer (refined brushed anthracite, zero logos)
-  pod(600, 240, 188, true);
-  arc(600, 240, 166, 138, 402, "#ffffff0c", 26);
-  const tA = n => 138 + (n / 8) * 264;
-  arc(600, 240, 171, tA(7.0), tA(8.0), "#d91d24", 10);
-  for (let i = 0; i <= 40; i++) {
-    const n = i / 5, a = tA(n), maj = i % 5 === 0;
-    line(pos(600, 240, 177, a), pos(600, 240, maj ? 154 : 166, a), n >= 7 ? "#ff2c34" : white, maj ? 4 : 1.6);
-    if (maj) label(n, ...pos(600, 240, 130, a), 32, n >= 7 ? "#ff383f" : white);
-  }
-  label("1/min × 1000", 600, 166, 14, "#9ca6b6");
-  // Inset bottom digital speed & gear LCD
-  c.fillStyle = "#06080c"; c.beginPath(); c.roundRect(532, 314, 136, 62, 6); c.fill();
-  c.strokeStyle = "#313844"; c.lineWidth = 1.4; c.stroke();
-  label(Math.round(v), 584, 340, 32, white, .9);
-  label("km/h", 584, 364, 11, "#8e99aa", .9);
-  c.fillStyle = "#262d38"; c.fillRect(622, 322, 1, 46);
-  label(gear ? (shiftMode === 0 ? "M" + gear : "D" + gear) : "N", 645, 345, 22, "#ffcf40", .88);
-  needle(600, 240, 168, tA(rpm), 22);
-  c.restore();
+function drawGT2RSGauge() {
+  const p=clusterPainter(),{c,arc,line,text,disc,pointer,scale,lcd,point}=p;
+  const rpm=clamp((motion.dialRpm??motion.rpm)/1000,0,8),v=clamp(motion.speed*3.6,0,400);
+  const oil=motion.oilTemp,water=motion.coolantTemp,fuel=clamp(1-motion.fuelUsed/64,0,1);
+  const amber="#ffad29",white="#e8e8eb";
+  // Five instrument housings, with the tachometer raised above the adjacent dials.
+  disc(108,280,91);disc(1092,280,91);
+  const mini=(x,y,lo,hi,value,labels,upper)=>{
+    const start=upper?195:15,r=46;
+    arc(x,y,r,start,start+150,"#55422b",1.5);
+    for(let i=0;i<=10;i++){
+      const a=start+150*i/10;
+      line(point(x,y,r,a),point(x,y,r-(i%2?4:7),a),amber,i%2?1.2:2);
+    }
+    for(let i=0;i<3;i++)text(labels[i],...point(x,y,r-12,start+75*i),10,white);
+    pointer(x,y,35,start+150*clamp((value-lo)/(hi-lo),0,1),amber,false);
+  };
+  mini(108,251,60,150,oil,["60","105","150"],true);
+  mini(108,310,0,5,running?clamp(1.4+rpm*.42,0,5):0,["0","2.5","5"],false);
+  mini(1092,251,60,120,water,["60","90","120"],true);
+  mini(1092,310,0,1,fuel,["0","½","1"],false);
+  disc(314,244,126);
+  scale(314,244,112,400,50,10,amber,Infinity,138,264,15);
+  text("km/h",314,190,13,"#c5c7ca");
+  text(String(Math.floor(totalMetres()/1000))+" km",314,322,15,white,"center","monospace");
+  pointer(314,244,96,138+264*v/400,amber);
+  disc(886,244,126);
+  lcd(790,163,192,157);
+  text("BOOST",800,179,12,"#adb2ba","left");
+  text(Math.max(0,motion.boost??0).toFixed(2)+" bar",971,200,16,white,"right");
+  c.fillStyle="#34383c";c.fillRect(801,214,170,4);
+  c.fillStyle=amber;c.fillRect(801,214,170*clamp((motion.boost??0)/Math.max(.1,engine.boostPressure),0,1),4);
+  text("OIL  "+Math.round(oil)+" °C",886,238,15,white);
+  text("H2O  "+Math.round(water)+" °C",886,260,15,white);
+  text(new Date().toTimeString().slice(0,5),886,301,17,white,"center","monospace");
+  disc(600,211,151,true);
+  scale(600,211,136,8,1,.2,amber,7,138,264,21);
+  arc(600,211,140,138+264*7/8,402,"#ea5a28",4);
+  text("GT2 RS",600,161,22,white);
+  text(gear?((shiftMode===0?"M":"D")+gear):"N",629,269,16,amber);
+  pointer(600,211,114,138+264*rpm/8,amber);
+  lcd(547,312,106,33);
+  text(Math.round(v),587,328,24,white,"center","monospace");text("km/h",630,332,10);
+  p.done();
 }
 
 function drawGT3RSGauge() {
-  const c = tachCtx, D = Math.PI / 180, white = "#f7f9fc", ice = "#d8e9fa";
-  c.save();
-  c.setTransform(tach.width / 1200, 0, 0, tach.height / 480, 0, 0);
-  c.fillStyle = "#020306"; c.fillRect(0, 0, 1200, 480);
-  const rpm = clamp((motion.dialRpm ?? motion.rpm) / 1000, 0, 10);
-  const ratio = clamp((motion.dialRpm ?? motion.rpm) / engine.redline, 0, 1.05);
-  const v = Math.round(motion.speed * 3.6);
-  const oilT = Math.round(motion.oilTemp);
-  const waterT = Math.round(motion.coolantTemp);
-  const oilBar = running ? clamp(1.5 + (motion.rpm / 9000) * 3.8, .8, 5.5) : 0;
-  const fuelFrac = clamp(1 - motion.fuelUsed / 64, 0, 1);
-  const pos = (x, y, r, a) => [x + r * Math.cos(a * D), y + r * Math.sin(a * D)];
-  function arc(x, y, r, a, b, col, w) {
-    c.beginPath(); c.arc(x, y, r, a * D, b * D); c.strokeStyle = col; c.lineWidth = w; c.stroke();
+  const p=clusterPainter(),{c,arc,line,text,point,pointer}=p;
+  const rpm=clamp((motion.dialRpm??motion.rpm)/1000,0,10),v=Math.round(motion.speed*3.6);
+  const yellow="#f5d02a",white="#f1f2f4",muted="#a8adb5";
+  const ratio=clamp(rpm/9,0,1),track=String(drivingProfile.name||"").toUpperCase().includes("TRACK");
+  // 992 uses a continuous digital display with a central virtual tachometer.
+  const bg=c.createLinearGradient(0,35,0,435);bg.addColorStop(0,"#11141a");bg.addColorStop(.52,"#06080c");bg.addColorStop(1,"#101219");
+  c.fillStyle=bg;c.beginPath();c.roundRect(15,24,1170,430,26);c.fill();
+  for(const x of [130,350,850,1070])arc(x,240,91,0,360,"#343943",1.7);
+  const small=(x,y,a,b,color=white)=>{text(a,x,y,15,muted);text(b,x,y+25,23,color);};
+  small(130,198,"TIME",new Date().toTimeString().slice(0,5));
+  text(Math.round(motion.ambientTemp??24)+" °C",130,267,19,white);
+  text("TRIP",350,204,14,muted);text((totalMetres()/1000).toFixed(1)+" km",350,234,24,white);
+  text("TOTAL",350,270,14,muted);text(Math.floor(totalMetres()/1000)+" km",350,295,18,white);
+  small(850,190,"OIL",Math.round(motion.oilTemp)+" °C");
+  text("WATER  "+Math.round(motion.coolantTemp)+" °C",850,266,16,white);
+  text("ENGINE",1070,205,15,muted);text(Math.round(rpm*1000)+" rpm",1070,237,20,white);
+  text(track?"TRACK":"NORMAL",1070,277,15,track?yellow:muted);
+  const x=600,y=238,r=180;
+  const g=c.createRadialGradient(x,y,40,x,y,r);g.addColorStop(0,"#080a0e");g.addColorStop(.75,"#14171d");g.addColorStop(1,"#232832");
+  c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle=g;c.fill();
+  arc(x,y,173,138,402,"#414753",2);arc(x,y,148,138,402,"#343943",1);
+  for(let rr=116;rr<=145;rr+=3)arc(x,y,rr,138,402,"#272b34",.8);
+  for(let i=0;i<=100;i++){
+    const a=138+264*i/100,major=i%10===0,col=i>=90?"#ef4036":i/100<=rpm/10?yellow:"#b59a29";
+    line(point(x,y,169,a),point(x,y,169-(major?12:5),a),col,major?2.5:1.5);
+    if(major)text(i/10,...point(x,y,137,a),22,white);
   }
-  function line(p, q, col, w) {
-    c.beginPath(); c.moveTo(...p); c.lineTo(...q); c.strokeStyle = col; c.lineWidth = w; c.stroke();
-  }
-  function label(s, x, y, h, col = white, sc = .88, align = "center") {
-    c.save(); c.translate(x, y); c.scale(sc, 1); c.fillStyle = col;
-    c.font = "600 " + h + "px Arial,sans-serif"; c.textAlign = align; c.textBaseline = "middle";
-    c.fillText(String(s), 0, 0); c.restore();
-  }
-  function digiRing(x, y, r) {
-    const g = c.createRadialGradient(x, y, r * .1, x, y, r);
-    g.addColorStop(0, "#121720"); g.addColorStop(.82, "#080b10"); g.addColorStop(1, "#030407");
-    c.beginPath(); c.arc(x, y, r, 0, tau); c.fillStyle = g; c.fill();
-    arc(x, y, r, 0, 360, "#242c38", 2.4);
-    arc(x, y, r - 6, 138, 402, "#ffffff0c", 12);
-  }
-
-  // 1. Far-Left Digital Ring: Active Aero / Tires
-  digiRing(126, 250, 100);
-  arc(126, 250, 88, 125, 235, motion.wing ? "#49e37c" : "#2e394a", 5);
-  label(motion.wing ? "DRS" : "AERO", 126, 224, 16, motion.wing ? "#6bff95" : ice);
-  label("2.1  2.1", 126, 256, 13, "#96a5ba");
-  label("2.3  2.3", 126, 276, 13, "#96a5ba");
-  label("bar", 126, 298, 11, "#6f7d91");
-
-  // 5. Far-Right Digital Ring: Fuel & Valve
-  digiRing(1074, 250, 100);
-  arc(1074, 250, 88, -55, 55, "#1f2733", 6);
-  arc(1074, 250, 88, 55 - fuelFrac * 110, 55, fuelFrac < .15 ? "#ff3b36" : ice, 6);
-  label(Math.round(fuelFrac * 100) + "%", 1074, 234, 18, white);
-  label("FUEL", 1074, 258, 11, "#7c8a9e");
-  label(aftermarketValveOpen ? "VALVE ON" : "VALVE OFF", 1074, 286, 11, aftermarketValveOpen ? "#f5cc2c" : "#6c798c");
-
-  // 2. Inner-Left Digital Ring: 992 Digital Speedometer
-  digiRing(356, 246, 148);
-  arc(356, 246, 132, 138, 402, "#1c2330", 8);
-  const sf = clamp(v / 320, 0, 1);
-  if (sf > .005) arc(356, 246, 132, 138, 138 + 264 * sf, white, 8);
-  for (let s = 0; s <= 320; s += 40) {
-    const a = 138 + (s / 320) * 264;
-    line(pos(356, 246, 138, a), pos(356, 246, 126, a), "#ffffff55", 1.8);
-  }
-  label(v, 356, 232, 62, white, .92);
-  label("km/h", 356, 276, 15, "#8d9bb0");
-  label(drivingProfile.name || "TRACK", 356, 326, 13, "#ff5c54");
-
-  // 4. Inner-Right Digital Ring: 992 Digital Temps & Oil Pressure
-  digiRing(844, 246, 148);
-  // Oil Temp left-upper arc, Water Temp right-upper arc
-  arc(844, 246, 132, 150, 262, "#1c2330", 7);
-  arc(844, 246, 132, 150, 150 + 112 * clamp((oilT - 50) / 100, 0, 1), oilT > 130 ? "#ff3b36" : "#f5cc2c", 7);
-  arc(844, 246, 132, 278, 390, "#1c2330", 7);
-  arc(844, 246, 132, 278, 278 + 112 * clamp((waterT - 50) / 80, 0, 1), waterT > 108 ? "#ff3b36" : "#4ec0ff", 7);
-  label("OIL", 792, 212, 12, "#8c9ab0"); label(oilT + "°", 792, 238, 24, white);
-  label("H2O", 896, 212, 12, "#8c9ab0"); label(waterT + "°", 896, 238, 24, white);
-  c.fillStyle = "#ffffff18"; c.fillRect(768, 268, 152, 1);
-  label("OIL PRESS  " + oilBar.toFixed(1) + " bar", 844, 294, 14, ice);
-  label("EGT  " + Math.round(motion.egt) + " °C", 844, 322, 13, "#99a7bc");
-
-  // Dual-Wing Motorsport Shift Lights curving above central tach
-  const flash = ratio > .982 && Math.floor(performance.now() / 75) % 2 === 0;
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 6; i++) {
-      const lit = ratio >= .83 + i * .026;
-      const col = flash ? "#5cc8ff" : (i < 3 ? "#f5cc2c" : "#ff2c26");
-      const a = (-90 + side * (48 - i * 7.6)) * D;
-      const lx = 600 + Math.cos(a) * 212, ly = 246 + Math.sin(a) * 212;
-      c.save(); c.translate(lx, ly); c.rotate(a + Math.PI / 2);
-      c.shadowBlur = lit ? 12 : 0; c.shadowColor = col;
-      c.fillStyle = lit ? col : "#1c222c";
-      c.beginPath(); c.roundRect(-10, -4, 20, 8, 2); c.fill();
-      c.restore();
-    }
-  }
-
-  // 3. Center HERO Physical-Style 992 10,000 RPM Tachometer (zero logos)
-  c.save();
-  c.shadowColor = "rgba(0,0,0,.92)"; c.shadowBlur = 28;
-  c.beginPath(); c.arc(600, 246, 196, 0, tau); c.fillStyle = "#05070a"; c.fill();
-  c.shadowBlur = 0;
-  const g = c.createRadialGradient(545, 195, 10, 600, 246, 190);
-  g.addColorStop(0, "#232833"); g.addColorStop(.80, "#0e1117"); g.addColorStop(1, "#050609");
-  c.beginPath(); c.arc(600, 246, 188, 0, tau); c.fillStyle = g; c.fill();
-  const rim = c.createLinearGradient(420, 70, 780, 420);
-  ["#2d333f", "#dce5f2", "#555e6e", "#eef4ff", "#2a2f3a"].forEach((s, i) => rim.addColorStop(i / 4, s));
-  arc(600, 246, 192, 0, 360, rim, 7.5);
-  arc(600, 246, 168, 138, 402, "#ffffff0c", 26);
-
-  const tA = n => 138 + (n / 10) * 264;
-  arc(600, 246, 173, tA(9.0), tA(10.0), "#e01e26", 10);
-  for (let i = 0; i <= 50; i++) {
-    const n = i / 5, a = tA(n), maj = i % 5 === 0;
-    line(pos(600, 246, 179, a), pos(600, 246, maj ? 156 : 168, a), n >= 9 ? "#ff3036" : white, maj ? 4 : 1.5);
-    if (maj) label(n, ...pos(600, 246, 132, a), 30, n >= 9 ? "#ff3a40" : white);
-  }
-  label("1/min × 1000", 600, 172, 13, "#8f9bb0");
-  // Clean inset OLED gear box
-  c.fillStyle = "#05070b"; c.beginPath(); c.roundRect(546, 314, 108, 74, 8); c.fill();
-  c.strokeStyle = "#2b3340"; c.lineWidth = 1.4; c.stroke();
-  label(gear || "N", 600, 348, 48, ratio > .96 ? "#ff3b36" : white, .92);
-  label(gear ? (shiftMode === 0 ? "MAN" : "AUTO") : "NEUTRAL", 600, 377, 11, "#f5cc2c");
-
-  // Luminous yellow motorsport needle
-  c.save(); c.translate(600, 246); c.rotate(tA(rpm) * D);
-  c.shadowBlur = 11; c.shadowColor = "#f5cc2c";
-  line([-16, 0], [170, 0], "#f5cc2c", 5.5);
-  line([-12, 0], [164, 0], "#fff4b8", 2);
-  c.shadowBlur = 0;
-  const hub = c.createRadialGradient(-5, -5, 1, 0, 0, 22);
-  hub.addColorStop(0, "#666e7d"); hub.addColorStop(.55, "#1f232c"); hub.addColorStop(1, "#07080b");
-  c.beginPath(); c.arc(0, 0, 22, 0, tau); c.fillStyle = hub; c.fill();
-  arc(0, 0, 22, 0, 360, "#9ba5b5", 1.4);
-  c.restore();
-  c.restore();
-  c.restore();
+  c.save();c.translate(600,173);c.transform(1,0,-.22,1,0,0);
+  text("GT3 RS",0,0,25,"#c8cbd0");c.restore();
+  text(v,600,296,43,white,"center","monospace");text("km/h",600,322,13,muted);
+  text(gear?((shiftMode===0?"M":"D")+gear):"N",600,352,23,rpm>8.7?"#ff4a32":yellow);
+  pointer(x,y,147,138+264*rpm/10,yellow,false);
+  // Keep the central speed and gear text clear of the moving pointer.
+  const hub=c.createRadialGradient(596,232,1,600,238,13);hub.addColorStop(0,"#e1e4e6");hub.addColorStop(1,"#777e85");
+  c.beginPath();c.arc(600,238,12,0,tau);c.fillStyle=hub;c.fill();
+  if(track){for(const side of [-1,1]){c.fillStyle="#262b34";c.fillRect(600+side*199-4,139,8,178);
+    c.fillStyle=yellow;c.fillRect(600+side*199-4,317-178*ratio,8,178*ratio);}}
+  p.done();
 }
 
 function drawW204Gauge() {
-  const c = tachCtx, D = Math.PI / 180, white = "#f7f9fc", ice = "#d8e9fa";
-  c.save();
-  c.setTransform(tach.width / 1200, 0, 0, tach.height / 480, 0, 0);
-  c.fillStyle = "#030407"; c.fillRect(0, 0, 1200, 480);
-  const rpm = clamp((motion.dialRpm ?? motion.rpm) / 1000, 0, 8);
-  const ratio = clamp((motion.dialRpm ?? motion.rpm) / engine.redline, 0, 1.05);
-  const v = Math.min(320, motion.speed * 3.6);
-  const oilT = Math.round(motion.oilTemp);
-  const waterT = Math.round(motion.coolantTemp);
-  const fuelFrac = clamp(1 - motion.fuelUsed / 66, 0, 1);
-  const pos = (x, y, r, a) => [x + r * Math.cos(a * D), y + r * Math.sin(a * D)];
-  function arc(x, y, r, a, b, col, w) {
-    c.beginPath(); c.arc(x, y, r, a * D, b * D); c.strokeStyle = col; c.lineWidth = w; c.stroke();
-  }
-  function line(p, q, col, w) {
-    c.beginPath(); c.moveTo(...p); c.lineTo(...q); c.strokeStyle = col; c.lineWidth = w; c.stroke();
-  }
-  function label(s, x, y, h, col = white, sc = .88, align = "center") {
-    c.save(); c.translate(x, y); c.scale(sc, 1); c.fillStyle = col;
-    c.font = "600 " + h + "px Arial,sans-serif"; c.textAlign = align; c.textBaseline = "middle";
-    c.fillText(String(s), 0, 0); c.restore();
-  }
-  function tube(x, y, r) {
-    c.save();
-    c.shadowColor = "rgba(0,0,0,.92)"; c.shadowBlur = 24; c.shadowOffsetY = 6;
-    c.beginPath(); c.arc(x, y, r + 12, 0, tau); c.fillStyle = "#050609"; c.fill();
-    c.shadowBlur = c.shadowOffsetY = 0;
-    const g = c.createRadialGradient(x - r * .25, y - r * .25, 0, x, y, r);
-    g.addColorStop(0, "#262b35"); g.addColorStop(.80, "#11141c"); g.addColorStop(1, "#06070a");
-    c.beginPath(); c.arc(x, y, r, 0, tau); c.fillStyle = g; c.fill();
-    const rim = c.createLinearGradient(x - r, y - r, x + r, y + r);
-    ["#3a3f4a", "#f2f6fc", "#68707e", "#ffffff", "#3e4450"].forEach((s, i) => rim.addColorStop(i / 4, s));
-    arc(x, y, r + 5.5, 0, 360, rim, 10);
-    arc(x, y, r - 2, 0, 360, "#ffffff1a", 1.5);
-    c.restore();
-  }
-  function needle(x, y, r, a, h) {
-    c.save(); c.translate(x, y); c.rotate(a * D);
-    c.shadowBlur = 10; c.shadowColor = "#ff1826";
-    line([-h * .65, 0], [r, 0], "#ef212b", 5.5);
-    line([-h * .45, 0], [r * .95, 0], "#ffa08e", 2);
-    c.shadowBlur = 0;
-    const hub = c.createRadialGradient(-h * .25, -h * .25, 1, 0, 0, h);
-    hub.addColorStop(0, "#767f8e"); hub.addColorStop(.52, "#242932"); hub.addColorStop(1, "#08090c");
-    c.beginPath(); c.arc(0, 0, h, 0, tau); c.fillStyle = hub; c.fill();
-    arc(0, 0, h, 0, 360, "#cfd7e3", 1.5);
-    c.restore();
-  }
-
-  // 1. Left Tube: Separate upper Coolant sub-dial & lower Fuel sub-dial (zero overlapping needles!)
-  tube(254, 244, 152);
-  // Upper Coolant Temp (pivot at y=214, arc 205..335)
-  for (let i = 0; i <= 8; i++) {
-    const a = 206 + i * (128 / 8);
-    line(pos(254, 214, 118, a), pos(254, 214, i % 2 === 0 ? 103 : 110, a), i >= 7 ? "#ef212b" : white, i % 2 === 0 ? 3 : 1.5);
-  }
-  label("40", ...pos(254, 214, 84, 208), 16, ice);
-  label("80", ...pos(254, 214, 84, 270), 16, ice);
-  label("120", ...pos(254, 214, 84, 332), 16, "#ff3b36");
-  label("°C", 254, 178, 12, "#8f9bb0");
-  needle(254, 214, 108, 206 + clamp((waterT - 40) / 80, 0, 1) * 128, 12);
-
-  // Subtle horizontal divider
-  c.fillStyle = "#ffffff18"; c.fillRect(142, 244, 224, 1);
-
-  // Lower Fuel Level (pivot at y=274, arc 25..155)
-  for (let i = 0; i <= 8; i++) {
-    const a = 154 - i * (128 / 8);
-    line(pos(254, 274, 118, a), pos(254, 274, i % 2 === 0 ? 103 : 110, a), i === 0 ? "#ef212b" : white, i % 2 === 0 ? 3 : 1.5);
-  }
-  label("0", ...pos(254, 274, 84, 152), 16, "#ff3b36");
-  label("½", ...pos(254, 274, 84, 90), 16, ice);
-  label("1/1", ...pos(254, 274, 84, 28), 16, ice);
-  label("FUEL", 254, 314, 11, "#8f9bb0");
-  needle(254, 274, 108, 154 - fuelFrac * 128, 12);
-
-  // 3. Right Tube: 0-8,000 RPM Tachometer (zero logos)
-  tube(946, 244, 152);
-  arc(946, 244, 134, 138, 402, "#ffffff0c", 22);
-  const tA = n => 138 + (n / 8) * 264;
-  arc(946, 244, 138, tA(7.2), tA(8.0), "#ef212b", 9);
-  for (let i = 0; i <= 40; i++) {
-    const n = i / 5, a = tA(n), maj = i % 5 === 0;
-    line(pos(946, 244, 144, a), pos(946, 244, maj ? 124 : 134, a), n >= 7.2 ? "#ff353c" : white, maj ? 3.8 : 1.5);
-    if (maj) label(n, ...pos(946, 244, 102, a), 27, n >= 7 ? "#ff3b42" : white);
-  }
-  label("1/min × 1000", 946, 184, 13, "#96a2b4");
-  needle(946, 244, 136, tA(rpm), 19);
-
-  // 2. Center HERO Tube: 0-320 km/h Speedometer + Recessed IC204 Obsidian TFT
-  tube(600, 240, 194);
-  arc(600, 240, 174, 138, 402, "#ffffff0c", 26);
-  const sA = s => 138 + (s / 320) * 264;
-  // Subtle checkered inner track
-  for (let k = 0; k < 44; k++) {
-    const a = 138 + k * 6;
-    line(pos(600, 240, 118, a), pos(600, 240, 125, a), k % 2 ? "#ffffff16" : "#ffffff06", 4);
-  }
-  for (let s = 0; s <= 320; s += 10) {
-    const a = sA(s), maj = s % 40 === 0, mid = s % 20 === 0;
-    line(pos(600, 240, 185, a), pos(600, 240, maj ? 164 : mid ? 171 : 176, a), white, maj ? 3.4 : mid ? 2 : 1.2);
-    if (maj) label(s, ...pos(600, 240, 142, a), 21);
-  }
-  // Red perimeter pointer riding outside the central TFT ring
-  c.save(); c.translate(600, 240); c.rotate(sA(v) * D);
-  c.shadowBlur = 10; c.shadowColor = "#ff1826";
-  line([112, 0], [182, 0], "#ef212b", 5.5);
-  line([116, 0], [178, 0], "#ffa08e", 2);
-  c.restore();
-
-  // Recessed central obsidian TFT display
-  c.save();
-  c.beginPath(); c.arc(600, 240, 108, 0, tau); c.fillStyle = "#06080d"; c.fill();
-  const tftRim = c.createLinearGradient(492, 132, 708, 348);
-  ["#3f4652", "#e8eef7", "#5a6372", "#ffffff", "#3a404c"].forEach((s, i) => tftRim.addColorStop(i / 4, s));
-  arc(600, 240, 108, 0, 360, tftRim, 3.5);
-  c.clip();
-  const upFlash = ratio > .91;
-  if (upFlash) {
-    c.fillStyle = "rgba(220,25,30,.28)"; c.fillRect(490, 132, 220, 40);
-  }
-  c.fillStyle = upFlash ? "#ef212b" : "#ffffff24"; c.fillRect(512, 174, 176, 1.5);
-  const gMode = shiftMode === 0 ? "M" : shiftMode === 2 ? "S+" : "C";
-  label(upFlash ? "UP" : gMode + (gear || "N"), 600, 156, 20, upFlash ? "#ff4942" : white, .95);
-  // Crisp large digital speed
-  label(Math.round(v), 600, 224, 54, white, .9);
-  label("km/h", 600, 260, 13, "#8b98ac");
-  c.fillStyle = "#ffffff20"; c.fillRect(516, 278, 168, 1);
-  // Oil temp (ice blue when cold <80°C, white when warm) & Water temp
-  label("OIL " + oilT + "°", 560, 298, 15, oilT < 80 ? "#5cc2ff" : white, .9);
-  label("H2O " + waterT + "°", 640, 298, 15, waterT > 108 ? "#ff4d45" : white, .9);
-  label(String(Math.floor(totalMetres() / 1000)).padStart(6, "0") + " km", 600, 324, 12, "#7c889b", .9);
-  c.restore();
-  c.restore();
+  const p=clusterPainter(),{c,arc,line,text,disc,pointer,scale,lcd,point}=p;
+  const v=clamp(motion.speed*3.6,0,320),rpm=clamp((motion.dialRpm??motion.rpm)/1000,0,8);
+  const fuel=clamp(1-motion.fuelUsed/66,0,1),water=motion.coolantTemp;
+  const silver="#e4e5e6",red="#ef302d";
+  // Three overlapping analogue housings, with the multifunction LCD inside the speed dial.
+  disc(273,249,143);disc(927,249,143);
+  arc(273,249,124,145,395,"#d5d6d8",4);
+  for(let i=0;i<=20;i++){let a=145+i*250/20;line(point(273,249,122,a),point(273,249,i%2?113:105,a),silver,2);}
+  const fuelA=145+95*fuel,waterA=395-95*clamp((water-40)/80,0,1);
+  pointer(257,249,89,fuelA,red);pointer(289,249,89,waterA,red);
+  text("0",166,303,15);text("½",184,208,15);text("1/1",228,154,14);
+  text("40",319,154,14);text("80",361,208,15);text("120",380,303,15);
+  text("⛽",236,310,16);text("°C",309,310,15);
+  scale(927,249,126,8,1,.25,silver,7,138,264,20);
+  arc(927,249,129,138+264*7/8,402,red,5);
+  text("6.3-V8",927,300,17,silver);text("1/min × 1000",927,201,12,"#babcc1");
+  pointer(927,249,108,138+264*rpm/8,red);
+  disc(600,232,190);
+  arc(600,232,174,138,402,"#c9cbd0",5);
+  scale(600,232,170,320,20,5,silver,Infinity,138,264,18);
+  text("km/h",600,134,13,"#c7c9ce");
+  c.beginPath();c.arc(600,232,108,0,tau);c.fillStyle="#090b0e";c.fill();
+  text(Math.round(v),600,211,42,silver,"center","monospace");
+  text("km/h",600,240,13,"#bfc2c6");
+  text(gear?((shiftMode===0?"M":shiftMode===2?"S":"C")+gear):"N",600,267,19,silver);
+  text(String(Math.floor(totalMetres()/1000)).padStart(6,"0")+" km",600,304,14,"#b3b6bd","center","monospace");
+  text("AMG",600,365,17,silver);
+  const speedAngle=138+264*v/320;
+  line(point(600,232,146,speedAngle),point(600,232,170,speedAngle),"#f4e5e0",7);
+  line(point(600,232,147,speedAngle),point(600,232,169,speedAngle),red,3.5);
+  p.done();
 }
 
 function drawGauge() {
