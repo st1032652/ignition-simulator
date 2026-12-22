@@ -1510,9 +1510,9 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
       <div class="panel-head"><h2 id="instrumentTitle"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 17a8 8 0 1 1 15 0h-15ZM12 14l3-4m-8 3h1m4-6v1m5 5h1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>駕駛台</span></h2><div class="segmented" role="group" aria-label="模擬模式"><button id="park" type="button" aria-pressed="false">原地拉轉</button><button id="drive" type="button" aria-pressed="true">行駛模式</button></div></div>
       <div class="gauge-options">
         <div class="temperature-strip" aria-label="引擎溫度">
-          <div>水溫 <output id="coolantTemp">24 °C</output></div>
-          <div>油溫 <output id="oilTemp">24 °C</output></div>
-          <div class="egt-readout" title="引擎出口排氣氣體的估計溫度"><span>排溫（氣體）</span> <output id="egtTemp">24 °C</output></div>
+          <div><span id="coolantLabel">水溫</span> <output id="coolantTemp">24 °C</output></div>
+          <div><span id="oilLabel">油溫</span> <output id="oilTemp">24 °C</output></div>
+          <div class="egt-readout" title="引擎出口排氣氣體的估計溫度"><span id="egtLabel">排溫（氣體）</span> <output id="egtTemp">24 °C</output></div>
         </div>
         <div id="raceBar" hidden><button type="button" id="deploy" class="shift-mode"></button><output id="soc"></output><button type="button" id="wing" class="shift-mode"></button></div><button type="button" id="toggleEngineModel" class="shift-mode engine-model-btn" aria-pressed="false">引擎模型</button><label>儀表 <select id="gaugeTheme"><option value="auto">依車型</option><option value="f80">F80 指針</option><option value="g80">G80 數位</option><option value="f10">F10 M5</option><option value="f90">F90 M5</option><option value="e60">E60 M5</option><option value="f1">F1 賽車</option></select></label>
       </div>
@@ -1666,7 +1666,7 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
       <div><span>排氣量</span><output id="derivedCc">—</output></div>
       <div><span>峰值功率</span><output id="derivedPower">—</output></div>
       <div><span>峰值扭力</span><output id="derivedTorque">—</output></div>
-      <div><span>推重比</span><output id="derivedRatio">—</output></div>
+      <div><span>功率重量比</span><output id="derivedRatio">—</output></div>
     </div>
     <div class="builder-tabs" role="group" aria-label="車輛參數">
       <button type="button" data-panel="geometry" aria-pressed="true">引擎本體</button>
@@ -4323,8 +4323,7 @@ const ratioFormat = new Intl.NumberFormat("en-US", {minimumFractionDigits: 1, ma
 function formatPowerToWeight(powerKw, massKg) {
   const [minimum, maximum] = engineFields["vehicle.mass"];
   if (!inRange(massKg, minimum, maximum)) return "—";
-  const wattsPerPS = 75 * 9.80665;
-  return ratioFormat.format(powerKw * 1000 / wattsPerPS / (massKg / 1000)) + " PS/t";
+  return ratioFormat.format(powerKw / (massKg / 1000)) + " kW/t";
 }
 
 function getAudioConfig(engine) {
@@ -7878,7 +7877,7 @@ function drawFormulaGauge() {
     label((kw>0?"+":"")+kw+" kW",340,230,29,kw<0?mint:kw>0?amber:gray);
   } else {
     label("GEARS "+engine.gears.length,123,230,25,gray);
-    label(boost.toFixed(2)+" bar",340,230,26);
+    label(Math.round(boost*100)+" kPa",340,230,26);
   }
   label(v.activeAero ? (v.activeAero===1?"DRS ":"SM ")+(motion.wing?"ON":"OFF") : motion.limiter?"LIMIT":"× "+engine.cylinders+" CYL",554,230,27,motion.wing?mint:gray);
   ctx.restore();
@@ -8497,7 +8496,7 @@ const fieldGroups = {
     ["name", "引擎名稱", null, null, {wide: true}],
     ["layout", "汽缸排列", null, null, {options: Object.entries(layouts).map(([value, info]) => [value, info.label])}],
     ["cylinders", "汽缸／轉子數"],
-    ["rotorVolume", "每轉子排量", "cc", "僅用於汪克爾轉子引擎。"],
+    ["rotorVolume", "每轉子排量", "cm³", "僅用於汪克爾轉子引擎。"],
     ["cycle", "引擎循環", null, null, {options: [[4, "四行程（720°）"], [2, "二行程（360°）"]]}],
     ["bore", "缸徑", "mm"],
     ["stroke", "行程", "mm"],
@@ -8515,7 +8514,7 @@ const fieldGroups = {
   hybridFields: [
     ["vehicle.hybrid","油電系統",null,null,{options:[[0,"無"],[1,"KERS"],[2,"ERS"]]}],
     ["vehicle.batteryKJ","可用電池容量","kJ"],["vehicle.batteryStart","起始電量","%",null,{scale:100}],
-    ["vehicle.motorKW","馬達功率","kW"],["vehicle.motorTorque","馬達扭力上限","Nm"],
+    ["vehicle.motorKW","馬達功率","kW"],["vehicle.motorTorque","馬達扭力上限","N·m"],
     ["vehicle.regenKW","最大回收功率","kW"],["vehicle.regenEfficiency","回收效率","%",null,{scale:100}],
     ["vehicle.liftRegen","ERS 收油回收","%",null,{scale:100}]
   ],
@@ -8655,20 +8654,20 @@ const fieldGroups = {
     ["audio.intakeTreble","進氣高頻","dB"]
   ],
   boostFields: [
-    ["boostPressure", "最大增壓值", "bar", "表壓。套用於渦輪增壓或機械增壓。"],
+    ["boostPressure", "最大增壓值", "kPa", "表壓。套用於渦輪增壓或機械增壓。",{scale:100}],
     ["boostRpm", "全增壓轉速", "RPM"],
     ["boostRise", "增壓反應時間", "s"],
     ["vehicle.neutralBoost", "空檔渦輪增壓上限", "%", "相對於帶檔時的增壓目標，僅適用渦輪車。", {scale: 100}],
     ["audio.turbo", "增壓器音量", "×"],
     ["audio.spoolBase","起壓哨音基頻","Hz"],
-    ["audio.spoolSlope","哨音升頻斜率","Hz/bar"],
+    ["audio.spoolSlope","哨音升頻斜率","Hz/kPa",null,{scale:.01}],
     ["audio.spoolGrain","空氣摩擦粗糙度","%",null,{scale:100}],
     ["audio.inductionRush","增壓吸氣氣流","×"]
   ],
   bovFields: [
     ["audio.bovType","洩壓型式",null,null,{wide:true,options:[[0,"內洩 · 回流"],[1,"外洩 · BOV"],[2,"無洩壓閥 · 喘振"]]}],
     ["audio.blowoff", "渦輪洩壓音量", "×"],
-    ["audio.bovPressure","觸發正壓","bar"],
+    ["audio.bovPressure","觸發正壓","kPa",null,{scale:100}],
     ["audio.bovLiftRate","節氣門關閉速率","%/s","100%/s 表示一秒內由全開到全關。",{scale:100}],
     ["audio.bovDuration","洩壓長度","s"],
     ["audio.flutterHz","喘振頻率","Hz"],
@@ -9448,8 +9447,8 @@ function showStats() {
   for (const key of ["bore","stroke"]) fields.get(key).control.disabled = rotary;
   fields.get("rotorVolume").control.disabled = !rotary;
   const values = ["bore", "stroke", "cylinders"].map((key) => fields.get(key).control.valueAsNumber);
-  $("derivedCc").value = rotary ? commas.format(values[2] * fields.get("rotorVolume").control.valueAsNumber) + " cc" : values.every((value) => value > 0)
-    ? commas.format(Math.round(displacement({bore: values[0], stroke: values[1], cylinders: values[2]}))) + " cc"
+  $("derivedCc").value = rotary ? commas.format(values[2] * fields.get("rotorVolume").control.valueAsNumber) + " cm³" : values.every((value) => value > 0)
+    ? commas.format(Math.round(displacement({bore: values[0], stroke: values[1], cylinders: values[2]}))) + " cm³"
     : "—";
   const curve = $("torqueInput").value.split(/\r?\n/).map(numberList).filter((row) => row.length);
   const idle = fields.get("idle").control.valueAsNumber;
@@ -9466,7 +9465,7 @@ function showStats() {
   const sampleHeaders = firingRows().map((r) => r.header).filter((h) => Number.isFinite(h));
   const sampleEngine = {
     torque: curve, idle, redline, aspiration: rawAsp === "twinturbo" ? "turbo" : rawAsp,
-    boostPressure: fields.get("boostPressure").control.valueAsNumber || 0,
+    boostPressure: (fields.get("boostPressure").control.valueAsNumber || 0)/fields.get("boostPressure").scale,
     boostRpm: fields.get("boostRpm").control.valueAsNumber || idle,
     audio: {headers: sampleHeaders}
   };
@@ -10092,7 +10091,7 @@ $("applyShiftReference").addEventListener("click", () => {
   const layoutLabel = (p) => {
     const c = p.cylinders || 6;
     const asp = p.aspiration === "turbo" ? (p.audio && p.audio.twinTurbineModel ? "TT" : "T") : p.aspiration === "super" ? "SC" : "NA";
-    const geo = p.layout === "rotary" ? `${p.rotorVolume || 654}cc×${c}` : `${Number((p.bore||86).toFixed(1))}×${Number((p.stroke||86).toFixed(1))}`;
+    const geo = p.layout === "rotary" ? `${p.rotorVolume || 654}cm³×${c}` : `${Number((p.bore||86).toFixed(1))}×${Number((p.stroke||86).toFixed(1))}`;
 
     const kind = p.layout === "w" ? "W"+c : p.layout === "rotary" ? `${c}-ROTOR` : p.layout === "flat" ? `F${c}` : p.layout === "v" ? `V${c}` : `I${c}`;
     return `${kind} ${asp} · ${geo} · 示意`;
@@ -13150,7 +13149,7 @@ function rotaryAssembly(p,spec,outer){
     badgeEl.textContent = layoutLabel(p);
     rpmEl.textContent = Math.round(rpm).toLocaleString("en-US");
     boostEl.textContent = p.aspiration === "turbo"
-      ? `${curBoost >= 0 ? "+" : ""}${curBoost.toFixed(2)} bar`
+      ? `${curBoost >= 0 ? "+" : ""}${Math.round(curBoost*100)} kPa`
       : `${Math.round(throttle * 100)}% 油門`;
 
     if (renderer) {
@@ -13272,6 +13271,20 @@ function rotaryAssembly(p,spec,outer){
     ["modelHud",".engine-model-top-hud","模型工具列"],["modelInfo",".engine-model-hud","模型數據列"],
     ["tuningArea","#tuningPage","調校頁"],["soundArea","#soundPage","聲浪頁"]
   );
+  items.push(
+    ["water",".temperature-strip > div:nth-child(1)","水溫顯示"],
+    ["oil",".temperature-strip > div:nth-child(2)","油溫顯示"],
+    ["egt",".temperature-strip > div:nth-child(3)","排溫顯示"],
+    ["waterLabel","#coolantLabel","水溫標籤"],["oilLabel","#oilLabel","油溫標籤"],["egtLabel","#egtLabel","排溫標籤"],
+    ["gearLabel",".gear-editor-heading > span","檔位標籤"],["speedLabel",".telemetry .metric:has(#speed) > span","時速標籤"],
+    ["waterValue","#coolantTemp","水溫數值"],["oilValue","#oilTemp","油溫數值"],["egtValue","#egtTemp","排溫數值"],
+    ["speedValue","#speed","時速數字"],["motionState","#drivingState","行駛狀態文字"],
+    ["gearBadge","#gearboxBadge","變速箱標籤"],["gearValue","#gear","檔位字母／數字"],
+    ["gearMax","#gearMax","最高檔位文字"],["gaugeCanvas","#tach","儀表畫布"],
+    ["modelCanvas","#engineModelCanvas","引擎畫布"],
+    ["modelRpm","#emRpm","模型轉速"],["modelBoost","#emBoost","模型油門／增壓"],
+    ["modelHeat","#emHeat","模型溫度"],["modelLayout","#emLayoutBadge","引擎規格"]
+  );
   // Include individual controls on the other pages as well.
   const registered=new Set(items.map(([,selector])=>{try{return document.querySelector(selector)}catch{return null}}));
   for(const el of document.querySelectorAll("button[id],select[id],input[type=range][id]")){
@@ -13295,14 +13308,30 @@ function rotaryAssembly(p,spec,outer){
     return out;
   };
   try { const raw=localStorage.getItem(key); if(raw) saved=clean(JSON.parse(raw)); } catch {}
-  let draft=JSON.parse(JSON.stringify(saved)), editing=false, selected="", drag=null, previewAction=false, scrolling=false;
+  let draft=JSON.parse(JSON.stringify(saved)), editing=false, selected="", drag=null, previewAction=false, scrolling=false, groupMode=false, interacting=false;
   const find = id => {
     const item=items.find(i=>i[0]===id);
     if(!item) return null;
     try{return document.querySelector(item[1]);}catch{return null;}
   };
+  let groupIds=new Set();
+  function refreshGroups(){
+    groupIds=new Set();
+    for(const [id] of items){
+      const el=find(id);if(!el)continue;
+      for(let p=el.parentElement;p;p=p.parentElement){
+        if(p.dataset.layoutId)groupIds.add(p.dataset.layoutId);
+      }
+    }
+  }
+  function isGroup(id){return groupIds.has(id);}
+  function childrenOf(id){
+    const el=find(id);if(!el)return [];
+    const descendants=items.filter(([other])=>other!==id && find(other) && el!==find(other) && el.contains(find(other)));
+    return descendants.filter(([other])=>!descendants.some(([mid])=>mid!==other && find(mid)!==find(other) && find(mid).contains(find(other))));
+  }
   const persistentStyle=document.createElement("style");
-  persistentStyle.textContent=".layout-offset{z-index:5}.layout-static-offset{position:relative}.instrument:has(.layout-offset),.layout-open-parent{overflow:visible!important;clip-path:none!important}.layout-lift-parent{z-index:1000!important;isolation:auto!important}.layout-lift-static{position:relative}.layout-offset{z-index:1001!important}.layout-lift-active{z-index:2000!important}.layout-offset.layout-lift-active{z-index:2001!important}";
+  persistentStyle.textContent=".layout-offset{z-index:5}.layout-static-offset{position:relative}.layout-inline-offset{display:inline-block!important}.instrument:has(.layout-offset),.layout-open-parent{overflow:visible!important;clip-path:none!important}.layout-lift-parent{z-index:1000!important;isolation:auto!important}.layout-lift-static{position:relative}.layout-offset{z-index:1001!important}.layout-lift-active{z-index:2000!important}.layout-offset.layout-lift-active{z-index:2001!important}";
   document.head.append(persistentStyle);
   const data = () => editing ? draft : saved;
   let liftSignature=[];
@@ -13342,14 +13371,18 @@ function rotaryAssembly(p,spec,outer){
           el.style.setProperty("scale",(v.sx??1)+" "+(v.sy??1));
           el.style.setProperty("transform-origin","top left");
         }else{el.style.removeProperty("scale");el.style.removeProperty("transform-origin");}
-        if(!el.classList.contains("layout-offset") && getComputedStyle(el).position==="static") el.classList.add("layout-static-offset");
+        if(!el.classList.contains("layout-offset")){
+          const cs=getComputedStyle(el);
+          if(cs.position==="static")el.classList.add("layout-static-offset");
+          if(cs.display==="inline")el.classList.add("layout-inline-offset");
+        }
         el.classList.add("layout-offset");
       } else {
         el.style.removeProperty("translate");el.style.removeProperty("scale");el.style.removeProperty("transform-origin");
-        el.classList.remove("layout-offset","layout-static-offset");
+        el.classList.remove("layout-offset","layout-static-offset","layout-inline-offset");
       }
     }
-    liftLayers();
+    refreshGroups();liftLayers();
   }
   apply();
   matchMedia("(max-width:750px)").addEventListener("change",()=>{drag=null;apply();});
@@ -13359,6 +13392,7 @@ function rotaryAssembly(p,spec,outer){
   body.layout-editing [data-layout-id]{touch-action:none!important;user-select:none!important;-webkit-user-select:none!important;cursor:move}
   #layoutOutline{position:fixed;pointer-events:none;border:2px solid #58d8ff;background:#58d8ff0c;z-index:2147483644;box-sizing:border-box}
   body.layout-editing.layout-scrolling [data-layout-id]{touch-action:pan-x pan-y!important;cursor:auto}
+  body.layout-editing.layout-interacting [data-layout-id]{touch-action:auto!important;cursor:auto}
   #layoutTools button[aria-pressed=true]{background:#17617a}
   #layoutOutline .lt-handle{position:absolute;width:12px;height:12px;pointer-events:auto;touch-action:none;background:#58d8ff;border:2px solid #142632;border-radius:4px;box-sizing:border-box}
   #layoutOutline .lt-handle::before{content:"";position:absolute;inset:-7px}
@@ -13428,6 +13462,7 @@ function rotaryAssembly(p,spec,outer){
   }
   function updateOutline() {
     if(!editing) return;
+    if(interacting){outline.hidden=true;requestAnimationFrame(updateOutline);return;}
     const el=find(selected),r=el?.getBoundingClientRect();
     const visible=r && r.width>0 && r.height>0 && r.bottom>0 && r.top<innerHeight && r.right>0 && r.left<innerWidth;
     outline.hidden=!visible;
@@ -13452,7 +13487,7 @@ function rotaryAssembly(p,spec,outer){
     document.removeEventListener("keydown",keys,true);
   }
   function down(e) {
-    if(!editing || tools.contains(e.target) || e.button!==0) return;
+    if(!editing || interacting || tools.contains(e.target) || e.button!==0) return;
     const corner=e.target.closest("[data-corner]")?.dataset.corner;
     if(corner && selected){
       e.preventDefault();e.stopImmediatePropagation();
@@ -13464,9 +13499,13 @@ function rotaryAssembly(p,spec,outer){
       return;
     }
     if(scrolling)return;
-    const el=e.target.closest("[data-layout-id]");
+    let el=e.target.closest("[data-layout-id]");
     if(!el) return;
     e.preventDefault();e.stopImmediatePropagation();
+    if(groupMode){
+      while(el && !isGroup(el.dataset.layoutId))el=el.parentElement?.closest("[data-layout-id]");
+      if(!el)return;
+    }else if(isGroup(el.dataset.layoutId))return;
     selectItem(el.dataset.layoutId);
     const v=draft[profile()][selected]||{x:0,y:0};
     const r=el.getBoundingClientRect();
@@ -13502,9 +13541,9 @@ function rotaryAssembly(p,spec,outer){
     }
   }
   function up(e){if(drag && e.pointerId===drag.pointer){drag=null;e.stopImmediatePropagation();}}
-  function block(e){if(editing && !previewAction && !tools.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}}
+  function block(e){if(editing && !interacting && !previewAction && !tools.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}}
   function keys(e){
-    if(!editing) return;
+    if(!editing || interacting) return;
     if(tools.contains(e.target) && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)) {
       e.preventDefault();e.stopImmediatePropagation();
@@ -13557,7 +13596,7 @@ function rotaryAssembly(p,spec,outer){
     catch{q("ltStatus").textContent="位置檔格式不正確。";}
     e.target.value="";
   };
-  editing=true;document.body.classList.add("layout-editing");selectItem("gear");
+  editing=true;document.body.classList.add("layout-editing");selectItem("start");
   document.addEventListener("pointerdown",down,true);
   document.addEventListener("pointermove",move,{capture:true,passive:false});
   document.addEventListener("pointerup",up,true);
@@ -13565,8 +13604,30 @@ function rotaryAssembly(p,spec,outer){
   document.addEventListener("click",block,true);
   document.addEventListener("keydown",keys,true);
   window.ignitionLayoutEditor={
-    list:()=>items.map(([id,,label])=>({id,label,visible:!!find(id)?.getClientRects().length})),
+    list:()=>items.map(([id,,label])=>({id,label,group:isGroup(id),visible:!!find(id)?.getClientRects().length})),
     selected:()=>selected,
+    groups:value=>{groupMode=!!value;},
+    interact:value=>{interacting=!!value;document.body.classList.toggle("layout-interacting",interacting);if(!interacting)apply();},
+    split:()=>{
+      if(!isGroup(selected))return false;
+      const parent=find(selected),v=current(),p=profile();
+      const children=childrenOf(selected).map(([id])=>({id,el:find(id),rect:find(id).getBoundingClientRect(),v:{...(draft[p][id]||{x:0,y:0,sx:1,sy:1})}}));
+      if(!children.length || !parent.getClientRects().length || !children.some(c=>c.rect.width && c.rect.height))return false;
+      delete draft[p][selected];apply();
+      for(const c of children){
+        if(!c.rect.width || !c.rect.height)continue;
+        const r=c.el.getBoundingClientRect();
+        if(!r.width || !r.height)continue;
+        const sx=Math.max(.2,Math.min(5,(c.v.sx??1)*c.rect.width/r.width));
+        const sy=Math.max(.2,Math.min(5,(c.v.sy??1)*c.rect.height/r.height));
+        draft[p][c.id]={...c.v,sx,sy};apply();
+        const n=c.el.getBoundingClientRect(),px=n.width/(c.el.offsetWidth*sx||1)||1,py=n.height/(c.el.offsetHeight*sy||1)||1;
+        draft[p][c.id].x+= (c.rect.left-n.left)/px;
+        draft[p][c.id].y+= (c.rect.top-n.top)/py;
+        apply();
+      }
+      window.dispatchEvent(new Event("layout-change"));return true;
+    },
     lock:value=>{q("ltLock").checked=!!value;},
     select:id=>{selectItem(id);},
     values:()=>({position:{...current()},size:dimensions()}),

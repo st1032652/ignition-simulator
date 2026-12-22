@@ -36,10 +36,12 @@ header strong{color:#8be3ff;margin-right:auto}
 <body>
 <header>
 <strong>介面編輯</strong>
-<button id="edit" aria-pressed="true">移動／縮放</button>
-<button id="pan" aria-pressed="false">平移畫布</button>
-<button id="scroll" aria-pressed="false">捲動畫面</button>
+<button id="edit" aria-pressed="true" aria-label="移動與縮放">移動</button>
+<button id="pan" aria-pressed="false" aria-label="平移畫布">平移</button>
+<button id="scroll" aria-pressed="false" aria-label="捲動畫面">捲動</button>
 <button id="ratio" aria-pressed="false">自由拉伸</button>
+<button id="group" aria-pressed="false">單件</button>
+<button id="interact" aria-pressed="false">操作</button>
 </header>
 <main id="stage">
 <iframe id="frame" title="可編輯的模擬器預覽"></iframe>
@@ -50,14 +52,14 @@ header strong{color:#8be3ff;margin-right:auto}
 <select id="component" aria-label="選擇元件"></select>
 <button id="locate">定位</button><button id="recover">找回</button>
 <button id="minus" aria-label="縮小畫布">−</button><output id="zoom">100%</output><button id="plus" aria-label="放大畫布">＋</button>
-<button id="fit">適合畫面</button>
+<button id="fit">適合畫面</button><button id="modelQuick">引擎模型</button>
 <button id="more" aria-expanded="false">設定</button>
 <button id="save" class="primary">儲存</button>
 <div id="settings">
 <label>X <input id="x" type="number"></label><label>Y <input id="y" type="number"></label>
 <label>寬 <input id="w" type="number" min="1"></label><label>高 <input id="h" type="number" min="1"></label>
 <span>寬高可獨立調整</span>
-<button id="reset">元件歸零</button><button id="model">切換模型</button><button id="page">切換分頁</button>
+<button id="reset">元件歸零</button><button id="split">拆開此群組</button><button id="model">切換模型</button><button id="page">切換分頁</button>
 <button id="copy">複製位置</button><button id="export">匯出</button><button id="import">匯入</button><input id="file" type="file" accept=".json,application/json" hidden><button id="cancel">取消</button>
 </div>
 <output id="status" aria-live="polite"></output>
@@ -67,7 +69,7 @@ const $=id=>document.getElementById(id);
 const frame=$("frame"),stage=$("stage"),select=$("component"),layer=$("panLayer");
 const target=new URL("index.html",location.href);
 target.searchParams.set("layout-edit","1");target.searchParams.set("layout-frame","1");
-let locked=false;
+let locked=false,grouped=false;
 let api=null,zoom=1,panX=0,panY=0,fw=0,fh=0,mode="edit",fitMode=false,pointers=new Map(),gesture=null;
 function render(){frame.style.transform='translate('+panX+'px,'+panY+'px) scale('+zoom+')';$("zoom").textContent=Math.round(zoom*100)+'%';}
 function fit(){
@@ -88,8 +90,8 @@ function zoomTo(z,cx=stage.clientWidth/2,cy=stage.clientHeight/2){
 }
 function setMode(m){
   mode=m;layer.classList.toggle("active",m==="pan");
-  for(const id of ["edit","pan","scroll"]) $(id).setAttribute("aria-pressed",String(m===id));
-  if(api)api.action(m==="scroll"?"scroll":"edit");
+  for(const id of ["edit","pan","scroll","interact"]) $(id).setAttribute("aria-pressed",String(m===id));
+  if(api){api.interact(m==="interact");api.action(m==="scroll"?"scroll":"edit");if(m==="edit")fillList(api.selected());}
   $("hint").textContent=m==="pan"?"拖曳平移畫布，雙指縮放":m==="scroll"?"在預覽內上下捲動":"拖曳元件，拉四角縮放";
 }
 function sync(){
@@ -99,14 +101,21 @@ function sync(){
   for(const [id,n] of Object.entries({x:p.x,y:p.y,w:Math.round(d.w*(p.sx??1)),h:Math.round(d.h*(p.sy??1))}))
     if(document.activeElement!==$(id))$(id).value=n;
 }
+function fillList(preferred){
+  if(!api)return;
+  select.replaceChildren();
+  const list=api.list().filter(item=>item.group===grouped);
+  for(const item of list)select.add(new Option(item.label+(item.visible?"":" · 隱藏"),item.id));
+  const choice=list.find(i=>i.id===preferred)||list.find(i=>i.visible)||list[0];
+  if(choice){api.select(choice.id);select.value=choice.id;}
+}
 frame.onload=()=>{
   api=frame.contentWindow.ignitionLayoutEditor;
   if(!api){$("status").textContent="預覽載入失敗，請重新整理。";return;}
-  select.replaceChildren();
-  for(const item of api.list())select.add(new Option(item.label,item.id));
+  fillList(api.selected());
   frame.contentWindow.addEventListener("layout-selection",sync);
   frame.contentWindow.addEventListener("layout-change",sync);
-  api.lock(locked);sync();setMode("edit");
+  api.lock(locked);api.groups(grouped);sync();setMode("edit");
 };
 select.onchange=()=>{if(api){api.select(select.value);api.focus();sync();}};
 $("locate").onclick=()=>{
@@ -120,7 +129,13 @@ $("ratio").onclick=()=>{
   $("ratio").textContent=locked?"鎖定比例":"自由拉伸";
   $("ratio").setAttribute("aria-pressed",String(locked));
 };
-for(const m of ["edit","pan","scroll"])$(m).onclick=()=>setMode(m);
+$("group").onclick=()=>{
+  grouped=!grouped;api?.groups(grouped);
+  $("group").textContent=grouped?"整組":"單件";
+  $("group").setAttribute("aria-pressed",String(grouped));
+  fillList(api?.selected());sync();
+};
+for(const m of ["edit","pan","scroll","interact"])$(m).onclick=()=>setMode(m);
 $("minus").onclick=()=>zoomTo(zoom/1.25);
 $("plus").onclick=()=>zoomTo(zoom*1.25);
 $("fit").onclick=()=>{fitMode=true;fit();};
@@ -135,8 +150,14 @@ for(const id of ["w","h"])$(id).onchange=()=>{
   sync();
 };
 $("reset").onclick=()=>{api?.reset();sync();};
-$("model").onclick=()=>{api?.action("model");sync();};
-$("page").onclick=()=>{api?.action("page");sync();};
+$("model").onclick=$("modelQuick").onclick=()=>{api?.action("model");fillList(api?.selected());sync();};
+$("split").onclick=()=>{
+  if(!api)return;
+  const ok=api.split();
+  $("status").textContent=ok?"已拆開可見的直接子元件。":"請先切到整組，選擇畫面上的群組。";
+  if(ok && grouped)$("group").click();
+};
+$("page").onclick=()=>{api?.action("page");fillList(api?.selected());sync();};
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(api.data()));$("status").textContent="已複製位置，可貼回對話。";}catch{$("status").textContent="複製失敗，請使用匯出。";}};
 $("export").onclick=()=>{if(!api)return;const u=URL.createObjectURL(new Blob([JSON.stringify(api.data(),null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download="ignition-layout.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);};
 $("import").onclick=()=>$("file").click();
