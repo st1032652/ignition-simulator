@@ -1445,6 +1445,19 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
  .top-inner > .brand{flex:none}
  .top-inner > .brand > span:not(.mark){display:none}
 }
+@media(max-width:750px){
+ #driverControls.model-docked-controls{position:static!important}
+}
+@media(max-width:750px) and (max-height:740px){
+ #driverControls.model-docked-controls{
+   position:fixed!important;left:8px!important;right:8px!important;
+   bottom:calc(12px + env(safe-area-inset-bottom, 0px))!important;margin:0!important;
+ }
+ body:has(#driverControls.model-docked-controls){
+   padding-bottom:calc(clamp(96px,18dvh,160px) + 42px + env(safe-area-inset-bottom, 0px))!important;
+ }
+ .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{height:30dvh!important;max-height:30dvh!important}
+}
 </style>
 <style>
 #partBench{width:min(940px,96vw);max-height:94dvh;background:#12161b;color:#fafafa;border:1px solid #515861;border-radius:16px;padding:0;margin:auto;overflow:auto}
