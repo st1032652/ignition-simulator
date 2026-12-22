@@ -4468,6 +4468,7 @@ function driveModeFor(vehicle, key) {
 function newDrivetrain(ambient = 24) {
   return {
     coolantTemp: ambient, oilTemp: ambient, blockTemp: ambient, exhaustTemp: ambient, egt: ambient,
+    visualHeat: {head:ambient,turbo:ambient,catalyst:ambient,downpipe:ambient,midpipe:ambient,tail:ambient},
     fuelUsed: 0, shiftCut: 0, airCharge: 0, boostDemand: 0, overrun: 0,
     rpm: 0, speed: 0, wheelRate: 0, distance: 0, tripSeconds: 0, acceleration: 0, axleAcceleration: 0,
     clutch: 0, clutchTorque: 0, slip: 0, throttleBody: 0, load: 0, limiter: false, traction: false, abs: false,
@@ -4578,6 +4579,28 @@ function stepEngineTemperatures(state, engine, firing, dt) {
   state.blockTemp += (heat - oilHeat - coolantFlow - oilFlow - blockLoss) * dt / v.blockCapacity;
   state.coolantTemp += (coolantFlow + oilToCoolant - coolantLoss) * dt / v.coolantCapacity;
   state.oilTemp += (oilHeat + oilFlow - oilToCoolant - oilLoss) * dt / v.oilCapacity;
+  // Separate thermal masses retain heat during driving, lift-off and shutdown.
+  // Road speed increases convection along the underbody. Catalyst heat can
+  // continue to rise briefly from the hotter upstream metal after shutdown.
+  const visual=state.visualHeat??=( {head:ambient,turbo:ambient,catalyst:ambient,downpipe:ambient,midpipe:ambient,tail:ambient} );
+  const follow=(key,target,rise,fall)=>{
+    const old=visual[key], time=target>old?rise:fall;
+    visual[key]=old+(target-old)*(1-Math.exp(-dt/time));
+  };
+  const wall=Math.max(ambient,state.exhaustTemp), gas=Math.max(ambient,state.egt??ambient);
+  const turbo=engine.aspiration==="turbo" || engine.aspiration==="twinturbo";
+  const headTarget=state.blockTemp+Math.max(0,wall-state.blockTemp)*(.055+.035*load)+5*load;
+  follow("head",headTarget,32,85/(1+.35*airflow));
+  const turbineTarget=turbo ? ambient+Math.max(0,wall-ambient)*.77+
+    (firing?Math.max(0,gas-wall)*.13:0) : wall;
+  follow("turbo",turbineTarget,15/(1+.65*load),70/(1+.55*airflow));
+  const upstream=turbo?visual.turbo:wall;
+  const catalystTarget=ambient+Math.max(0,upstream-ambient)*.86+
+    (firing?Math.max(0,gas-wall)*.14+postBurn*45:0);
+  follow("catalyst",catalystTarget,26/(1+.45*load),110/(1+.5*airflow));
+  follow("downpipe",ambient+Math.max(0,upstream-ambient)*.83,22,85/(1+.8*airflow));
+  follow("midpipe",ambient+Math.max(0,visual.catalyst-ambient)*.48,65,160/(1+.9*airflow));
+  follow("tail",ambient+Math.max(0,visual.midpipe-ambient)*.43,115,240/(1+.9*airflow));
   if (!firing) maintainPreheat(state, engine);
 }
 
@@ -6758,6 +6781,8 @@ $("startCondition").addEventListener("change", ({target}) => {
   motion.blockTemp = warm ? 109 : ambient;
   motion.exhaustTemp = warm ? 285 : ambient;
   motion.egt = warm ? 340 : ambient;
+  motion.visualHeat={head:warm?116:ambient,turbo:warm?180:ambient,catalyst:warm?160:ambient,
+    downpipe:warm?165:ambient,midpipe:warm?80:ambient,tail:warm?45:ambient};
   paintUi();
 });
 bindTouchAction($("launchMode"), () => {
@@ -10048,6 +10073,104 @@ $("applyShiftReference").addEventListener("click", () => {
   let combLight = null;
   let lastW = 0, lastH = 0;
 
+  // Refraction samples the rendered scene only around hot components.
+  // The normal rendering path remains in use while the engine is cold.
+  let heatTarget=null,heatPass=null;
+  function renderWithHeatHaze(time,thermal,w,h){
+    const T=THREE, sources=heatSources.slice(0,8);
+    if(!isExterior || !sources.length || !renderer.capabilities.isWebGL2)return false;
+    const hot=source=>source.kind==="turbo"?thermal.turbo:
+      source.kind==="downpipe"?thermal.downpipe:motion.exhaustTemp;
+    if(!sources.some(s=>(hot(s)??24)>190))return false;
+    if(!heatPass){
+      const coords=Array.from({length:8},()=>new T.Vector4());
+      const strengths=new Float32Array(8);
+      const depths=new Float32Array(8);
+      const material=new T.ShaderMaterial({
+        uniforms:{sceneTex:{value:null},sceneDepth:{value:null},sources:{value:coords},strengths:{value:strengths},depths:{value:depths},
+          viewport:{value:new T.Vector2()},clock:{value:0}},
+        depthTest:false,depthWrite:false,toneMapped:true,
+        vertexShader:`
+          varying vec2 uvScreen;
+          void main(){uvScreen=uv;gl_Position=vec4(position.xy,0.,1.);}
+        `,
+        fragmentShader:`
+          varying vec2 uvScreen;
+          uniform sampler2D sceneTex;
+          uniform sampler2D sceneDepth;
+          uniform vec4 sources[8];
+          uniform float strengths[8],depths[8],clock;
+          uniform vec2 viewport;
+          void main(){
+            float mask=0.;
+            float surfaceDepth=texture2D(sceneDepth,uvScreen).x;
+            for(int i=0;i<8;i++){
+              vec2 q=(uvScreen-sources[i].xy)/max(sources[i].zw,vec2(.001));
+              float envelope=max(0.,1.-dot(q,q));
+              float visible=smoothstep(depths[i]-.00025,depths[i],surfaceDepth);
+              mask=max(mask,envelope*envelope*strengths[i]*visible);
+            }
+            vec2 p=uvScreen*viewport;
+            float rise=p.y-clock*24.;
+            float a=sin(p.x*.19+rise*.17+sin(rise*.095)*1.8);
+            float b=sin(p.x*.087-rise*.26+sin(p.x*.13+clock)*1.4);
+            vec2 shift=vec2(a*.70+b*.30, sin(rise*.21+p.x*.12)*.32);
+            vec2 sampleUV=clamp(uvScreen+shift*mask*2.6/viewport,vec2(0.),vec2(1.));
+            gl_FragColor=texture2D(sceneTex,sampleUV);
+            #include <tonemapping_fragment>
+            #include <encodings_fragment>
+          }
+        `
+      });
+      const passScene=new T.Scene(), passCamera=new T.OrthographicCamera(-1,1,1,-1,0,2);
+      passCamera.position.z=1;
+      passScene.add(new T.Mesh(new T.PlaneGeometry(2,2),material));
+      heatPass={material,scene:passScene,camera:passCamera};
+    }
+    const bw=canvas.width,bh=canvas.height;
+    if(!heatTarget || heatTarget.width!==bw || heatTarget.height!==bh){
+      heatTarget?.depthTexture?.dispose();
+      heatTarget?.dispose();
+      const options={minFilter:T.LinearFilter,magFilter:T.LinearFilter};
+      const gl=renderer.getContext();
+      const hdr=renderer.capabilities.isWebGL2 && renderer.extensions.has("EXT_color_buffer_float");
+      if(hdr)options.type=T.HalfFloatType;
+      heatTarget=new T.WebGLRenderTarget(bw,bh,options);
+      heatTarget.depthTexture=new T.DepthTexture(bw,bh,T.UnsignedIntType);
+      if(renderer.capabilities.isWebGL2){
+        const format=hdr?gl.RGBA16F:gl.RGBA8;
+        const samples=gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES);
+        heatTarget.samples=bw*bh<=5000000 ? (Array.from(samples||[]).filter(n=>n<=4).sort((a,b)=>b-a)[0]||0) : 0;
+      }
+      heatTarget.texture.encoding=T.LinearEncoding;
+    }
+    camera.updateMatrixWorld();
+    const right=new T.Vector3(1,0,0).applyQuaternion(camera.quaternion);
+    const up=new T.Vector3(0,1,0).applyQuaternion(camera.quaternion);
+    const u=heatPass.material.uniforms;
+    for(let i=0;i<8;i++){
+      const out=u.sources.value[i], source=sources[i];
+      if(!source){out.set(0,0,1,1);u.strengths.value[i]=0;continue}
+      const strength=clamp(((hot(source)??24)-190)/450,0,1);
+      u.strengths.value[i]=strength;
+      const base=source.parent.localToWorld(source.point.clone());
+      base.y+=source.radius*.95;
+      const center=base.clone().project(camera);
+      const front=base.clone().addScaledVector(camera.position.clone().sub(base).normalize(),source.radius*1.4).project(camera);
+      u.depths.value[i]=front.z*.5+.5;
+      const px=base.clone().addScaledVector(right,source.radius*1.65).project(camera);
+      const py=base.clone().addScaledVector(up,source.radius*2.7).project(camera);
+      out.set(center.x*.5+.5,center.y*.5+.5,
+        Math.max(.002,Math.abs(px.x-center.x)*.5),Math.max(.002,Math.abs(py.y-center.y)*.5));
+      if(center.z < -1 || center.z > 1)u.strengths.value[i]=0;
+    }
+    u.sceneTex.value=heatTarget.texture;u.sceneDepth.value=heatTarget.depthTexture;u.viewport.value.set(w,h);u.clock.value=time/1000;
+    renderer.setRenderTarget(heatTarget);
+    renderer.render(scene,camera);
+    renderer.setRenderTarget(null);
+    renderer.render(heatPass.scene,heatPass.camera);
+    return true;
+  }
   const initThree = () => {
     if (renderer || typeof THREE === "undefined") return Boolean(renderer);
     try {
@@ -10170,7 +10293,7 @@ function engineArchitecture(p) {
     cooler:m.cooler??(family==="S55"?"top":family==="B58"||family==="S58"?"integrated":"external")};
 }
 let updateAssembly=null, updateModelHeat=null, inspectSlow=false, showExhaust=false;
-let exhaustThermalSurfaces=[];
+let exhaustThermalSurfaces=[], heatSources=[];
 const gasPaths=[];
 let gasTravel=0;
 function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
@@ -10240,6 +10363,18 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
   });
 }
 // Illustrative spark and burn timing in crankshaft radians.
+let exhaustTintColors=null;
+function exhaustMetalColor(base,temperature,out=new THREE.Color()){
+  if(!exhaustTintColors)exhaustTintColors=[
+    new THREE.Color(0x997453).convertSRGBToLinear(),
+    new THREE.Color(0xe34c13).convertSRGBToLinear()
+  ];
+  const tint=clamp((temperature-320)/460,0,1);
+  const glow=clamp((temperature-600)/350,0,1);
+  return out.set(base).convertSRGBToLinear()
+    .lerp(exhaustTintColors[0],tint*.32)
+    .lerp(exhaustTintColors[1],glow*glow*.18);
+}
 function combustionTiming(rpm, load, cycle) {
   const speed=clamp(rpm/8000,0,1), demand=clamp(load,0,1);
   const advance=9+24*speed**.62-5*demand;
@@ -10275,7 +10410,7 @@ function assembleMotor(p,spec,outer){
   const coverFinish=new T.MeshStandardMaterial({color:coverColor,metalness:coverMetal,roughness:coverRough});
   const hotExhaust=new T.MeshStandardMaterial({color:family==="S63"?new T.Color(0x777b7e).convertSRGBToLinear():0x96999b,metalness:.78,roughness:.46});
   const hotTurbine=metal(0x645e59,.78,.44);
-  const hotDownpipe=new T.MeshStandardMaterial({color:family==="S63"?new T.Color(0x85898c).convertSRGBToLinear():0x96999b,metalness:.78,roughness:.46});
+  const hotDownpipe=new T.MeshStandardMaterial({color:new T.Color(family==="S63"?0x85898c:0x96999b).convertSRGBToLinear(),metalness:.78,roughness:.39});
   const sleeve=metal(0x56606a,.63,.32);
   sleeve.side=T.DoubleSide;
   const cold=0x56cdff,boosted=0x6af59f,spent=0xff873d;
@@ -10296,7 +10431,7 @@ function assembleMotor(p,spec,outer){
   hotDownpipe.emissiveIntensity=0;
   // Blackbody incandescence for exhaust headers, turbo hot-side volute, and front downpipe:
   // starts faint dark cherry at ~555–620 °C, vivid cherry red at 680–760 °C, glowing orange at 840 °C+.
-  updateModelHeat=(temp)=>{
+  updateModelHeat=(temp,thermal={})=>{
     const k=Math.max(0,Math.min(1,(temp-550)/360));
     const glow=k*k*(3-2*k);
     const rCol=1, gCol=.02+.32*glow*glow, bCol=.001+.055*glow*glow*glow;
@@ -10304,16 +10439,20 @@ function assembleMotor(p,spec,outer){
     hotExhaust.color.set(family==="S63"?0x777b7e:0x96999b);
     if(family==="S63")hotExhaust.color.convertSRGBToLinear();
     hotExhaust.color.lerp(family==="S63"?new T.Color(0x997453).convertSRGBToLinear():new T.Color(0x997453),patina*.32)
-      .lerp(new THREE.Color(0xe34c13),Math.pow(Math.max(0,Math.min(1,(temp-600)/350)),2)*.72);
-    hotExhaust.emissiveIntensity=1.85*Math.pow(k,1.95);
+      .lerp(new THREE.Color(0xe34c13),Math.pow(Math.max(0,Math.min(1,(temp-600)/350)),2)*.12);
+    hotExhaust.emissiveIntensity=1.35*Math.pow(k,2.7);
     hotExhaust.emissive.setRGB(rCol,gCol,bCol);
-    hotTurbine.emissiveIntensity=1.55*Math.pow(k,2.05);
+    const turbineK=clamp(((thermal.turbo??temp)-550)/360,0,1);
+    const turbineTint=clamp(((thermal.turbo??temp)-320)/460,0,1);
+    hotTurbine.color.set(0x645e59).convertSRGBToLinear()
+      .lerp(new T.Color(0x997453).convertSRGBToLinear(),turbineTint*.30);
+    hotTurbine.emissiveIntensity=1.15*Math.pow(turbineK,2.7);
     hotTurbine.emissive.setRGB(rCol,gCol*.88,bCol*.7);
-    const kd=Math.max(0,Math.min(1,(temp-620)/360));
-    hotDownpipe.emissiveIntensity=.78*Math.pow(kd,2.1);
-    hotDownpipe.emissive.setRGB(1,.03+.20*kd*kd,.002);
+    const pipeTemp=thermal.downpipe??temp*.78;
+    hotDownpipe.color.copy(exhaustMetalColor(family==="S63"?0x85898c:0x96999b,pipeTemp));
+    hotDownpipe.emissiveIntensity=0;
     if(!outer)sectionPipe.emissiveIntensity=hotExhaust.emissiveIntensity;
-    for(const surface of exhaustThermalSurfaces) surface.update(temp);
+
   };
   const mesh=(g,geo,mat,x,y,z)=>{const o=new T.Mesh(geo,mat);o.position.set(x,y,z);g.add(o);return o};
   function box(g,m,x,y,z,a,b,c,r=0){
@@ -11199,6 +11338,8 @@ function assembleMotor(p,spec,outer){
   }
   const bundleOfSnakes=p.audio?.crossPipe===5 && outlets===2 && rows.length===2 && !turbos;
   const s63Collectors=new Set();
+  if(outer)for(const pos of destinations)
+    heatSources.push({parent:root,point:V(...pos),radius:turbos?.48:.34,kind:turbos?"turbo":"header"});
   for(const port of ports){
     const bankIdx=Number(port.b>=rows.length/2);
     const i=outlets===1?0:bundleOfSnakes?(port.event%2):hot?port.event%2:inline?Number(port.id>Math.ceil(p.cylinders/2)):bankIdx;
@@ -11485,13 +11626,15 @@ function assembleMotor(p,spec,outer){
         [d*1.02,1.15,-front-.76],
         [d*1.22,.05,-front-1.10],
         [d*1.25,-.95,-front-1.52],
+        [endX,outletY,endZ+.24],
         [endX,outletY,endZ]
       ]:[[x,startY,outletZ],
         [x,y-.17,z-.72],[endX,outletY,Math.max(-front-.23,z-1.15)],
         [endX,outletY,-front-.45],[endX,outletY,endZ]];
-      const bore=(p.audio.pipeDiameter??65)/200;
+      const bore=clamp((p.audio.pipeDiameter??65)/200,.16,.46);
       if(outer){
-        pipe(fixed,sectionPipe,bore,down);
+        heatSources.push({parent:root,point:V(...down[Math.min(2,down.length-1)]),radius:bore*1.7,kind:"downpipe"});
+        pipe(fixed,hotDownpipe,bore,down);
         if(family==="S63"){
           // Stainless catalyst shell in the hot V, aligned with the
           // turbine discharge. The smaller flex joint follows the bend.
@@ -11646,7 +11789,7 @@ function assembleMotor(p,spec,outer){
     const isTi=kit==="gtr" || ["titanium","heatTitanium"].includes(p.model?.exhaustMaterial);
     const heatTint=isTi && p.model?.exhaustMaterial==="heatTitanium";
     const s63=engineArchitecture(p).family==="S63";
-    const steel=new T.MeshStandardMaterial({color:s63?new T.Color(0x85898c).convertSRGBToLinear():isTi?0xa9a49a:0x96999b,metalness:.78,roughness:s63?.46:isTi?.32:.39});
+    const steel=new T.MeshStandardMaterial({color:new T.Color(s63?0x85898c:isTi?0xa9a49a:0x96999b).convertSRGBToLinear(),metalness:.78,roughness:isTi?.32:.39});
     const frontPipeMat=downpipeMat && isExterior ? downpipeMat : steel;
     const brushedTi=new T.MeshStandardMaterial({color:isTi?0xb0aaa0:0x9b9d9e,metalness:.78,roughness:.38});
     const seam=new T.MeshStandardMaterial({color:isTi?0x827564:0x777a7c,metalness:.78,roughness:.42});
@@ -11674,19 +11817,22 @@ function assembleMotor(p,spec,outer){
         const position=geometry.getAttribute("position");
         const colors=new T.BufferAttribute(new Float32Array(position.count*3),3);
         geometry.setAttribute("color",colors);
-        const base=new T.Color(isTi?0xa9a49a:0x96999b);
-        const warm=new T.Color(0x997453), hot=new T.Color(0xe34c13), c=new T.Color();
+        const c=new T.Color(),frontColor=new T.Color(),rearColor=new T.Color();
+        const frontBase=s63?0x85898c:0x96999b, rearBase=isTi?0xa9a49a:frontBase;
         let previous=-1;
-        exhaustThermalSurfaces.push({update(temp){
-          const bucket=Math.round(temp/12);
+        exhaustThermalSurfaces.push({update(temp,thermal={}){
+          const front=thermal.downpipe??temp*.78, mid=thermal.midpipe??temp*.3, tail=thermal.tail??24;
+          const bucket=[front,mid,tail].map(t=>Math.round(t/8)).join(",");
           if(bucket===previous)return;
           previous=bucket;
           for(let i=0;i<position.count;i++){
             const progress=Math.max(0,Math.min(1,(start-position.getZ(i))/total));
-            const wall=24+Math.max(0,temp-24)*.78*Math.exp(-progress*4.8);
-            const tint=Math.max(0,Math.min(1,(wall-320)/460));
-            const glow=Math.max(0,Math.min(1,(wall-600)/350));
-            c.copy(base).lerp(warm,tint*.32).lerp(hot,glow*glow*.72);
+            const t=progress<.4?progress/.4:(progress-.4)/.6;
+            const wall=progress<.4?front+(mid-front)*t:mid+(tail-mid)*t;
+            exhaustMetalColor(frontBase,wall,frontColor);
+            exhaustMetalColor(rearBase,wall,rearColor);
+            const blend=clamp(progress/.18,0,1);
+            c.copy(frontColor).lerp(rearColor,blend*blend*(3-2*blend));
             colors.setXYZ(i,c.r,c.g,c.b);
           }
           colors.needsUpdate=true;
@@ -11846,6 +11992,11 @@ function assembleMotor(p,spec,outer){
       const bend=lead.clone();bend.y=y;bend.z=Math.min(start-.52,lead.z-.27);
       const z0=start-(compact?1.68:2.3);
       tube([source.toArray(),lead.toArray(),bend.toArray(),[x,y,z0],[x,y,join]],r,frontPipeMat);
+      if(isExterior){
+        // A narrow joining band follows the shared downpipe tangent.
+        const joint=add(new T.TorusGeometry(r*1.025,r*.065,8,28),seam,...source.toArray());
+        joint.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),tangent);
+      }
       const length=Math.min(1.88,(z0-join)*.50),z=z0-length*.57;
       const axis=V([0,0,-1]);
       // S63 catalysts are already attached to the rear downpipes.
@@ -12331,7 +12482,7 @@ function assembleMotor(p,spec,outer){
     if(renderer && engineRoot){fitModel();lastSceneKey="";}
   });
   const buildEngine3D = (p) => {
-    gasPaths.length=0;updateAssembly=null; updateModelHeat=null; exhaustThermalSurfaces=[]; turboAngles=[];
+    gasPaths.length=0;updateAssembly=null; updateModelHeat=null; exhaustThermalSurfaces=[]; heatSources=[]; turboAngles=[];
     const showingS85Exhaust=!focusEngine && showExhaust && engineArchitecture(p).family==="S85";
     yaw=targetYaw=showingS85Exhaust?1.56:showExhaust && !focusEngine?1.30:isExterior?DEFAULT_YAW:1.32;
     pitch=targetPitch=showingS85Exhaust?.37:isExterior?DEFAULT_PITCH:.14;
@@ -12578,7 +12729,11 @@ function rotaryAssembly(p,spec,outer){
 
     const egt=Math.max(0,Number.isFinite(motion.exhaustTemp)?motion.exhaustTemp:24);
     $("emHeat").textContent=`歧管外壁 ${Math.round(egt)} °C`;
-    updateModelHeat?.(egt);
+    const thermal=motion.visualHeat??{};
+    updateModelHeat?.(egt,thermal);
+    for(const surface of exhaustThermalSurfaces)surface.update(egt,thermal);
+    $("emHeat").title="估計金屬溫度　汽缸頭 "+Math.round(thermal.head??motion.blockTemp)+" °C　渦輪熱端 "+
+      Math.round(thermal.turbo??egt)+" °C　觸媒 "+Math.round(thermal.catalyst??egt)+" °C";
     const rpm = trial?22:Math.max(0, motion.rpm || 0);
     const isRunning = running || rpm > 40;
     const visualRpm = trial?rpm:inspectSlow ? Math.min(rpm/40,30) : rpm;
@@ -12672,8 +12827,10 @@ function rotaryAssembly(p,spec,outer){
       }
 
       const sceneKey=[sig,w,h,yaw.toFixed(4),pitch.toFixed(4),dist.toFixed(4),inspectSlow,Math.round(egt)].join("|");
-      if(isRunning || sceneKey!==lastSceneKey || lastRunning || flowParticles.some(q=>q.life>0)){
-        renderer.render(scene, camera);
+      const heatAnimating=isExterior && heatSources.some(source=>
+        (source.kind==="turbo"?thermal.turbo:source.kind==="downpipe"?thermal.downpipe:egt)>190);
+      if(isRunning || heatAnimating || sceneKey!==lastSceneKey || lastRunning || flowParticles.some(q=>q.life>0)){
+        if(!renderWithHeatHaze(now,thermal,w,h))renderer.render(scene, camera);
         lastSceneKey=sceneKey;
       }
       lastRunning=isRunning;
