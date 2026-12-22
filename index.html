@@ -10013,6 +10013,7 @@ function engineArchitecture(p) {
     cooler:m.cooler??(family==="S55"?"top":family==="B58"||family==="S58"?"integrated":"external")};
 }
 let updateAssembly=null, updateModelHeat=null, inspectSlow=false, showExhaust=false;
+let exhaustThermalSurfaces=[];
 const gasPaths=[];
 let gasTravel=0;
 function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
@@ -10086,7 +10087,7 @@ function assembleMotor(p,spec,outer){
   const glassRim=new T.MeshPhysicalMaterial({color:0xf4f9ff,metalness:.18,roughness:.08,transparent:true,opacity:.48,clearcoat:1,clearcoatRoughness:.05,envMapIntensity:2.2,depthWrite:false});
   const hotExhaust=metal(0x68625e,.77,.47);
   const hotTurbine=metal(0x645e59,.78,.44);
-  const hotDownpipe=metal(0xa8b0ba,.86,.26);
+  const hotDownpipe=metal(0x96999b,.78,.39);
   const sleeve=metal(0x56606a,.63,.32);
   sleeve.side=T.DoubleSide;
   const cold=0x56cdff,boosted=0x6af59f,spent=0xff873d;
@@ -10119,6 +10120,7 @@ function assembleMotor(p,spec,outer){
     hotDownpipe.emissiveIntensity=.78*Math.pow(kd,2.1);
     hotDownpipe.emissive.setRGB(1,.03+.20*kd*kd,.002);
     if(!outer)sectionPipe.emissiveIntensity=hotExhaust.emissiveIntensity;
+    for(const surface of exhaustThermalSurfaces) surface.update(temp);
   };
   const mesh=(g,geo,mat,x,y,z)=>{const o=new T.Mesh(geo,mat);o.position.set(x,y,z);g.add(o);return o};
   function box(g,m,x,y,z,a,b,c,r=0){
@@ -11116,7 +11118,35 @@ function assembleMotor(p,spec,outer){
         traceGas(root,curve,r,0xff873d,-1,0,bridge);
         mat=new T.MeshBasicMaterial({color:bridge?0xb2a7a2:0xff873d,transparent:true,opacity:.34,depthWrite:false});
       }
-      add(new T.TubeGeometry(curve,Math.max(28,points.length*13),r,18,false),mat,0,0,0);
+      const geometry=new T.TubeGeometry(curve,Math.max(28,points.length*13),r,18,false);
+      if(isExterior && (mat===steel || mat===frontPipeMat)){
+        const material=steel.clone();
+        material.color.set(0xffffff);
+        material.vertexColors=true;
+        material.emissiveIntensity=0;
+        const position=geometry.getAttribute("position");
+        const colors=new T.BufferAttribute(new Float32Array(position.count*3),3);
+        geometry.setAttribute("color",colors);
+        const base=new T.Color(isTi?0xa9a49a:0x96999b);
+        const warm=new T.Color(0x997453), hot=new T.Color(0xe34c13), c=new T.Color();
+        let previous=-1;
+        exhaustThermalSurfaces.push({update(temp){
+          const bucket=Math.round(temp/12);
+          if(bucket===previous)return;
+          previous=bucket;
+          for(let i=0;i<position.count;i++){
+            const progress=Math.max(0,Math.min(1,(start-position.getZ(i))/total));
+            const wall=24+Math.max(0,temp-24)*.78*Math.exp(-progress*4.8);
+            const tint=Math.max(0,Math.min(1,(wall-320)/460));
+            const glow=Math.max(0,Math.min(1,(wall-600)/350));
+            c.copy(base).lerp(warm,tint*.32).lerp(hot,glow*glow*.72);
+            colors.setXYZ(i,c.r,c.g,c.b);
+          }
+          colors.needsUpdate=true;
+        }});
+        mat=material;
+      }
+      add(geometry,mat,0,0,0);
       if(isExterior && points.length>=3){
         // Subtle TIG weld rings along mandrel-bent mid/rear joints
         for(const t of [.32,.68]){
@@ -11716,7 +11746,7 @@ function assembleMotor(p,spec,outer){
     if(renderer && engineRoot){fitModel();lastSceneKey="";}
   });
   const buildEngine3D = (p) => {
-    gasPaths.length=0;updateAssembly=null; updateModelHeat=null; turboAngles=[];
+    gasPaths.length=0;updateAssembly=null; updateModelHeat=null; exhaustThermalSurfaces=[]; turboAngles=[];
     const showingS85Exhaust=!focusEngine && showExhaust && engineArchitecture(p).family==="S85";
     yaw=targetYaw=showingS85Exhaust?1.56:showExhaust && !focusEngine?1.30:isExterior?DEFAULT_YAW:1.32;
     pitch=targetPitch=showingS85Exhaust?.37:isExterior?DEFAULT_PITCH:.14;
