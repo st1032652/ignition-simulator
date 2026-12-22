@@ -10085,9 +10085,9 @@ function assembleMotor(p,spec,outer){
     ceramic=new T.MeshStandardMaterial({color:0xf3f6fa,metalness:.05,roughness:.18,envMapIntensity:.85});
   const glassSleeve=new T.MeshPhysicalMaterial({color:0xdfeeff,metalness:.06,roughness:.05,transparent:true,opacity:.20,clearcoat:1,clearcoatRoughness:.04,reflectivity:.96,envMapIntensity:2.1,depthWrite:false,side:T.FrontSide});
   const glassRim=new T.MeshPhysicalMaterial({color:0xf4f9ff,metalness:.18,roughness:.08,transparent:true,opacity:.48,clearcoat:1,clearcoatRoughness:.05,envMapIntensity:2.2,depthWrite:false});
-  const hotExhaust=metal(0x68625e,.77,.47);
+  const hotExhaust=new T.MeshStandardMaterial({color:0x96999b,metalness:.78,roughness:.39});
   const hotTurbine=metal(0x645e59,.78,.44);
-  const hotDownpipe=metal(0x96999b,.78,.39);
+  const hotDownpipe=new T.MeshStandardMaterial({color:0x96999b,metalness:.78,roughness:.39});
   const sleeve=metal(0x56606a,.63,.32);
   sleeve.side=T.DoubleSide;
   const cold=0x56cdff,boosted=0x6af59f,spent=0xff873d;
@@ -10112,6 +10112,9 @@ function assembleMotor(p,spec,outer){
     const k=Math.max(0,Math.min(1,(temp-550)/360));
     const glow=k*k*(3-2*k);
     const rCol=1, gCol=.02+.32*glow*glow, bCol=.001+.055*glow*glow*glow;
+    const patina=Math.max(0,Math.min(1,(temp-320)/460));
+    hotExhaust.color.set(0x96999b).lerp(new THREE.Color(0x997453),patina*.32)
+      .lerp(new THREE.Color(0xe34c13),Math.pow(Math.max(0,Math.min(1,(temp-600)/350)),2)*.72);
     hotExhaust.emissiveIntensity=1.85*Math.pow(k,1.95);
     hotExhaust.emissive.setRGB(rCol,gCol,bCol);
     hotTurbine.emissiveIntensity=1.55*Math.pow(k,2.05);
