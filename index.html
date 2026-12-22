@@ -1334,6 +1334,12 @@ kbd{
   .top-monitor .sprint-banner { margin-left:auto }
 }
 button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#down,#start{touch-action:none}
+@media(max-width:750px){
+ .instrument-body{display:flex!important;flex-direction:column;grid-template-columns:none!important}
+ .instrument-body .telemetry{order:-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;border:0;margin:0 8px 4px}
+ .instrument-body .gauge-side{width:100%}
+ .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{min-height:clamp(240px,42dvh,520px)}
+}
 </style>
 <style>
 #partBench{width:min(940px,96vw);max-height:94dvh;background:#12161b;color:#fafafa;border:1px solid #515861;border-radius:16px;padding:0;margin:auto;overflow:auto}
@@ -6355,6 +6361,7 @@ $("resetPedals").addEventListener("click", () => {
 
 function holdButton(id, inputs, activateEngine) {
   const button = $(id);
+  button.dataset.touchHandled="true";
   const source = (event) => "pointer:" + event.pointerId;
   button.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
@@ -6411,6 +6418,7 @@ function shiftFromUser(direction) {
 }
 
 function bindTouchAction(button, activate) {
+  button.dataset.touchHandled="true";
   const touches = new Set();
   let lastTouch = -Infinity;
   button.addEventListener("pointerdown", event => {
@@ -6436,6 +6444,36 @@ function bindTouchAction(button, activate) {
     activate();
   });
 }
+
+// Secondary touches do not reliably produce compatibility clicks on mobile.
+const extraTouches=new Map(), recentTouches=new WeakMap();
+document.addEventListener("pointerdown",event=>{
+  if(event.pointerType!=="touch" || event.isPrimary)return;
+  const button=event.target.closest("button");
+  if(!button || button.disabled || button.dataset.touchHandled)return;
+  event.preventDefault();
+  extraTouches.set(event.pointerId,button);
+  try{button.setPointerCapture(event.pointerId)}catch{}
+},true);
+document.addEventListener("pointerup",event=>{
+  const button=extraTouches.get(event.pointerId);
+  if(!button)return;
+  extraTouches.delete(event.pointerId);
+  const r=button.getBoundingClientRect();
+  if(!button.disabled && event.clientX>=r.left && event.clientX<=r.right &&
+     event.clientY>=r.top && event.clientY<=r.bottom){
+    recentTouches.set(button,performance.now());
+    button.click();
+  }
+},true);
+for(const type of ["pointercancel","lostpointercapture"])
+  document.addEventListener(type,e=>extraTouches.delete(e.pointerId),true);
+document.addEventListener("click",event=>{
+  const button=event.target.closest("button");
+  if(button && event.isTrusted && performance.now()-(recentTouches.get(button)??-Infinity)<500){
+    event.preventDefault();event.stopImmediatePropagation();
+  }
+},true);
 
 bindTouchAction($("up"), () => shiftFromUser(1));
 bindTouchAction($("down"), () => shiftFromUser(-1));
