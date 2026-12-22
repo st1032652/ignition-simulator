@@ -1385,6 +1385,17 @@ button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#d
    margin-bottom:calc(12px + env(safe-area-inset-bottom, 0px));
  }
 }
+/* Driving gestures must never select labels on touch screens. */
+html, body, button, .instrument, .engine-model-view, #driverControls, .pedal-level {
+  -webkit-user-select:none;
+  user-select:none;
+  -webkit-touch-callout:none;
+}
+input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable="true"] {
+  -webkit-user-select:text;
+  user-select:text;
+  -webkit-touch-callout:default;
+}
 </style>
 <style>
 #partBench{width:min(940px,96vw);max-height:94dvh;background:#12161b;color:#fafafa;border:1px solid #515861;border-radius:16px;padding:0;margin:auto;overflow:auto}
