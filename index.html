@@ -1534,6 +1534,7 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
               <span class="em-rpm"><strong id="emRpm">0</strong> RPM</span>
               <span id="emBoost">0% 油門</span>
               <span id="emHeat" title="歧管金屬外壁的估計溫度，升降溫比排氣氣體慢">歧管外壁 24 °C</span>
+              <span id="emPhys" hidden title="即時引擎子系統物理遙測：可變機油泵油壓、雙高壓油泵油軌壓、水冷中冷後進氣溫、Valvetronic 進氣揚程、電子洩壓閥開度"></span>
             </div>
           </div>
         </div>
@@ -2002,7 +2003,7 @@ class MotorSynth {
     this.exhaustAirHighAlpha = 1 - this.decay(480);
     this.exhaustPressure = [0, 0];
     this.intakeCabin = 0;
-    this.intakeCabinAlpha = 1 - this.decay(1100);
+    this.intakeCabinAlpha = 1 - this.decay(config.s65NaV8 ? 1650 : 1100);
     this.cabinMechanical = 0;
     this.cabinMechanicalAlpha = 1 - this.decay(730);
     this.pressureAlpha = 1 - this.decay(210);
@@ -2075,6 +2076,7 @@ class MotorSynth {
       const shellScale = config.bankResonance ? (side ? 1.032 : .972) : 1;
       bank.chamber = this.acousticMode(config.body * bodyScale, config.decay);
       if (config.f90HotV) bank.rearCavity = this.acousticMode(48 * bodyScale, 17);
+      if (config.s65NaV8) bank.s65RearCavity = this.acousticMode(58 * bodyScale, 28);
       bank.collector = this.acousticMode(config.rasp * raspScale, config.decay * 2.4);
       bank.shell = this.acousticMode(Math.min(4000, (820 + 56000 / (config.pipeDiameter ?? 65)) * shellScale), 580);
       bank.turbineLow = bank.turbineMid = bank.turbinePrevious = bank.scrollPrev = 0;
@@ -2568,7 +2570,7 @@ class MotorSynth {
         const pumping = this.starterMotion > 0 && !shuttingDown
           ? .046 * starter.compression * this.starterMotion * (1 - this.ignition) * this.cylinderLoad : 0;
         // Subtle cycle-to-cycle flame-front timing jitter (breaks synthetic periodicity without drifting crank angle).
-        const flameJitter = (this.random() - .5) * this.rate * (.00018 + .00042 * idleInfluence) * (config.cycleVariation ?? .14);
+        const flameJitter = (this.random() - .5) * this.rate * ((config.s65NaV8 ? .00056 : .00018) + .00048 * idleInfluence) * (config.cycleVariation ?? .14);
         const transit = Math.max(2, (this.headerDelay[event] + (crossedHeader ? this.rate * .00029 : 0)) * Math.sqrt(this.delayScale) + flameJitter);
         const returnDrive = Math.max(-3, Math.min(3, bank.returnPressure * 3));
         const returnSquared = returnDrive * returnDrive;
@@ -2668,6 +2670,20 @@ class MotorSynth {
           this.deposit(bank.events, transit + expansion - offset, pressure * .27);
         } else if (config.f90HotV) {
           this.s63Blowdown(bank, event, transit - offset, port, rpm, charge, reflection, transit);
+        } else if (config.s65NaV8) {
+          // BMW S65B40 4.0L NA V8: 90° cross-plane bank pulse (90°-180°-270° per bank) preserving the muscular
+          // cross-plane V8 snarl while short-stroke 8400 RPM valvetrain + hydroformed 4-1 headers unleash crisp 4x/8x/12x howl.
+          const samplesPerDeg = this.rate / Math.max(4200, rpm * 6);
+          const highRev = Math.max(0, Math.min(1, (rpm - 3400) / 4600));
+          const backPress = Math.min(1.5, bank.collectorLoad);
+          const surgeAmt = .56 - .14 * highRev;
+          const collisionSurge = 1 + surgeAmt * backPress - (.18 - .05 * highRev) * Math.max(0, .35 - backPress);
+          const stackedPort = port * collisionSurge;
+          bank.collectorLoad = Math.min(1.8, bank.collectorLoad * (.56 - .10 * highRev) + (.92 - .18 * highRev) + .30 * charge);
+          const blowSpread = (8.0 - 3.2 * highRev) * samplesPerDeg;
+          this.deposit(bank.events, transit - offset, stackedPort * (.56 + .16 * highRev));
+          this.deposit(bank.events, transit + blowSpread * .45 - offset, stackedPort * (.31 - .09 * highRev));
+          this.deposit(bank.events, transit + blowSpread - offset, stackedPort * (.13 - .07 * highRev));
         } else if (config.vEngine) {
           // True V-engine crank-angle blowdown + crank-angle collector back-pressure collision.
           // Keep ONE unified blowdown front per cylinder (no secondary +52 deg spike that would octave-double V8 pitch!).
@@ -2849,7 +2865,8 @@ class MotorSynth {
         const gasTexture = config.formula
           ? config.edge * (config.cycleVariation ?? 0) * (4 + 21 * charge + 5 * this.blow)
           : 0;
-        let wave = flow * (.95 + .22 * charge) + (config.vEngine ? bank.scavenge * (.34 + .22 * (1 - sharpness)) : 0) +
+        const s65Scav = config.s65NaV8 ? Math.max(.28, 1 - .60 * Math.min(1, rpm / 6800)) : 1;
+        let wave = flow * (.95 + .22 * charge) + (config.vEngine ? bank.scavenge * (.34 + .22 * (1 - sharpness)) * s65Scav : 0) +
           gasTexture * bank.fast * this.exhaustTurbulence * .75 +
           texture * config.edge * (1.5 + 1.9 * sharpness + .9 * tip);
         this.exhaustPressure[side] += (wave - this.exhaustPressure[side]) * this.pressureAlpha;
@@ -2885,7 +2902,10 @@ class MotorSynth {
         const jetCalm = 1 - .72 * this.overrun;
         const pulseJet = jetCalm * (jet * (gas * .085 + Math.abs(flow) * (.15 + .29 * charge)) +
           (this.flowNoise - this.air) * Math.abs(flow) * (.06 + .16 * charge * Math.min(1, pistonSpeed * 1.4)));
-        bank.delay[position]=wave+pulseJet+(side?popRight:popLeft);
+        const s65Roar = config.s65NaV8 ? (this.exhaustTurbulence * .76 + this.air * .24) *
+          (.46 * Math.abs(flow) + .24 * Math.abs(bank.scavenge) + .055 * rpmNormal * (.35 + .65 * charge)) *
+          (.55 + .95 * charge) * (1 - .65 * this.overrun) : 0;
+        bank.delay[position]=wave+pulseJet+s65Roar+(side?popRight:popLeft);
       }
       const difference = banks[1].delay[position] - banks[0].delay[position];
       this.crossLow += (difference - this.crossLow) * this.crossAlpha;
@@ -2893,6 +2913,7 @@ class MotorSynth {
         ? this.delayed(banks[1].delay,this.rate*.00032)-this.delayed(banks[0].delay,this.rate*.00032) : 0;
       const cross = config.crossPipe === 4 ? .40*zDifference :
         config.crossPipe === 5 ? difference * .28 - .12 * this.crossLow :
+        config.s65NaV8 && config.crossPipe === 1 ? difference * .24 - .10 * this.crossLow :
         config.crossPipe === 1 ? difference * .34 - .16 * this.crossLow :
         config.crossPipe === 2 ? this.crossLow * .39 : config.crossPipe === 3 ? difference * .5 : 0;
       for (let side = 0; side < 2; side++) {
@@ -2956,6 +2977,20 @@ class MotorSynth {
             shell * config.edge * (2.6 + 4.8 * drive + 3.2 * speed);
           bank.fundamental = (transmitted * (1.22 + .92 * drive) + body * (config.bodyMix ?? 1)) * balance * branch;
           bank.formant = bite * (config.raspMix ?? 1) * balance * branch;
+          continue;
+        }
+        if (config.s65NaV8) {
+          // Organic stock BMW E92 M3 S65B40 exhaust radiation (zero fixed-frequency synth resonators!):
+          // Soft 58 Hz rear muffler chamber gives velvety deep idle; wide-BW natural collector & gas-flow
+          // carry warm cross-plane V8 growl smoothly into a clean, non-shrill 8400 RPM howl.
+          const lowGate = Math.max(0, 1 - Math.max(0, (rpm - 850) / 2400));
+          const subCav = this.excite(bank.s65RearCavity, reflected);
+          const pressureFront = transmitted * (1.58 + .42 * charge);
+          const subBody = subCav * (5.2 * lowGate * lowGate + .85);
+          const chestBody = chest * (4.2 + 1.1 * load - 1.8 * sharpness) * (config.bodyMix ?? 1);
+          bank.fundamental = (pressureFront + subBody + chestBody) * balance;
+          bank.formant = (ring * (1.35 + .45 * sharpness) + edge * (1.15 - .30 * sharpness) +
+            shell * config.edge * (1.55 + 1.10 * sharpness + .85 * tip)) * (config.raspMix ?? 1) * balance;
           continue;
         }
         const pressureFront = transmitted * (1.68 + .36 * charge);
@@ -4093,7 +4128,7 @@ function completeBurble(settings) {
 // factory drawings do not specify pipe OD. Tips are separate from tubing.
 const exhaustSizePresets = {
   g80:[55,60,60,98], f90:[60,65,65,102], f10:[60,63,63,96],
-  f80:[55,60,60,90], e92:[55,60,60,75], tuned:[60,65,65,100], e60:[52,60,60,80],
+  f80:[60,60,60,82], e92:[55,60,60,75], tuned:[60,65,65,100], e60:[52,60,60,80],
   b58:[60,65,65,94], gt2:[65,70,70,100], gt3:[60,65,65,90],
   gtr:[65,70,70,105]
 };
@@ -4228,6 +4263,7 @@ const stockEngines = [
   stockEngine({
     ...g80Model,
     id: "g80-m3-xdrive", name: "G80 M3 Competition xDrive", layout: "line", artwork: 2,
+    model: {oilBase: "rear", face: "drilled", roll: -30},
     bore: 84, stroke: 90, compression: 9.3, boostRise: .22, response: 6.5,
     gears: [5.000, 3.200, 2.143, 1.720, 1.313, 1.000, .823, .640], final: 3.154,
     // The editor uses base torque; the simulator reapplies its boost multiplier.
@@ -4257,6 +4293,7 @@ const stockEngines = [
   // F90 M5, stock S63 600 PS. Torque and acoustic response are simulated estimates.
   stockEngine({
     id:"f90-m5-s63",name:"F90 M5 · S63 V8 xDrive",layout:"v",aspiration:"turbo",artwork:null,
+    model:{oilBase:"rear",face:"drilled"},
     cylinders:8,cycle:4,bore:89,stroke:88.3,compression:10,idle:750,redline:7200,
     // Compensate the twin-scroll rise multiplier so the stock boost ramp stays close to 210 ms.
     boostPressure:1.5,boostRpm:2500,boostRise:.23,response:7.8,
@@ -4283,6 +4320,7 @@ const stockEngines = [
   }),
   stockEngine({
     id:"f10-m5-s63tu",name:"F10 M5 · S63TU V8 M DCT",layout:"v",aspiration:"turbo",artwork:null,
+    model:{oilBase:"front",face:"solid"},
     cylinders:8,cycle:4,bore:89,stroke:88.3,compression:10,idle:750,redline:7200,
     boostPressure:1.5,boostRpm:2500,boostRise:.23,response:6.2,
     gears:[4.806,2.593,1.701,1.277,1,.844,.671],final:3.154,
@@ -4308,6 +4346,7 @@ const stockEngines = [
       shiftTrain:68,shiftTail:22,shiftGap:16,shiftSpread:6,shiftSequence:1}
   }),
   ...(f80Preset ? [withProfileDefaults({...f80Preset,
+    model: {oilBase: "front", face: "solid", roll: -30},
     // Stock S55 cabin retains intake and structure with a restrained rear path.
     audio:{...f80Preset.audio,wetBurble:1,cabinFilter:860,cabinExhaustGain:.38,
       valveClosed:.58,valveOpen:1.22,exhaustLevel:1.82,
@@ -4321,6 +4360,7 @@ const stockEngines = [
   // S85B50. Intermediate torque points, acoustics and actuator timings are estimates.
   stockEngine({
     id:"e60-m5-s85", name:"E60 M5 · S85 V10 SMG III", layout:"v", artwork:null,
+    model:{oilBase:"rear",face:"spoke"},
     idle:800, redline:8250, bore:92, stroke:75.2, compression:12, response:10,
     gears:[...gearboxTypes[Gearbox.SMG].gears], final:gearboxTypes[Gearbox.SMG].final,
     torque:[[800,225],[1500,333],[2500,411],[3500,449],[4500,471],[5500,505],
@@ -4347,6 +4387,7 @@ const stockEngines = [
   // F80 M DCT. Keep legacy id for mileage. Estimated tune, torque before boost, aftermarket valved exhaust.
   ...(f80Preset ? [withProfileDefaults({
     ...f80Preset,id:"f80-550-6mt",name:"F80 M3 · 550 PS M DCT",boostPressure:1.65,
+    model:{oilBase:"front",face:"solid",roll:-30},
     torque:[[750,172],[1250,229],[2000,294],[2800,324],[4800,302],[5500,294],[6200,279],[6800,259.6],[7200,228],[7600,199]],
     vehicle:{...f80Preset.vehicle,...dctVariants[4].tuning,gearboxType:Gearbox.MDCT,
       dctVariant:4,mass:1660,efficiency:.88,revMatchEnabled:1,
@@ -4366,6 +4407,7 @@ const stockEngines = [
   })] : []),
   stockEngine({
     ...b58Model,id:"g20-m340i-valvetronic",name:"G20 M340i xDrive · B58 Valvetronic",
+    model:{oilBase:"rear",face:"solid",roll:-30},
     layout:"line",artwork:null,bore:82,stroke:94.6,compression:10.2,boostRise:.24,response:7,
     gears:[5.25,3.36,2.172,1.72,1.316,1,.822,.64],final:2.813,
     torque:[[720,145],[1200,320],[1850,500],[5000,500],[5500,476],[6000,437],[6500,403],[7000,349]]
@@ -4387,6 +4429,7 @@ const stockEngines = [
   }),
   stockEngine({
     id:"9912-gt2rs",name:"991.2 GT2 RS · GMG / Capristo",layout:"flat",aspiration:"turbo",boostPressure:1.4,boostRpm:3000,boostRise:.20,artwork:null,
+    model:{oilBase:"shallow",face:"drilled"},
     idle:850,redline:7200,bore:102,stroke:77.5,compression:9.5,response:7.8,
     gears:[3.75,2.381,1.7,1.344,1.114,.957,.844],final:4.188,
     torque:[[850,160],[1800,340],[2500,600],[3000,750],[4500,750],[6000,615],[6800,530],[7200,470]]
@@ -4413,6 +4456,7 @@ const stockEngines = [
   }),
   stockEngine({
     id:"9912-gt3rs-valvetronic",name:"992 GT3 RS · 4.0 Flat-6",layout:"flat",artwork:null,
+    model:{oilBase:"shallow",face:"spoke"},
     idle:850,redline:9000,bore:102,stroke:81.5,compression:13.3,response:9.6,
     gears:[3.75,2.381,1.7,1.344,1.114,.957,.844],final:4.188,
     torque:[[850,145],[1800,245],[3000,338],[4700,432],[6300,465],[7500,460],[8500,442],[9000,408]],
@@ -4439,6 +4483,7 @@ const stockEngines = [
   // vehicle and engine. The intake/exhaust transfer parameters are estimates.
   stockEngine({
     id:"e92-m3-s65",name:"E92 M3 · S65 4.0 V8",layout:"v",artwork:null,
+    model:{oilBase:"rear",face:"drilled"},
     bore:92,stroke:75.2,compression:12,idle:810,redline:8400,response:9.6,
     gears:[4.78,2.933,2.153,1.678,1.39,1.203,1],final:3.154,
     torque:[[810,175],[1500,251],[2400,326],[3200,380],[3900,400],[5200,398],
@@ -4447,24 +4492,28 @@ const stockEngines = [
       gaugeStyle:9,driveLayout:1,frontDrive:0,mass:1680,wheel:2.102,wheelbase:2.761,
       frontWeight:.512,dragArea:.67,engineInertia:.134,efficiency:.892,launchRpm:5500,
       clutchTorque:565,shiftCut:.095,downshiftCut:.145,thermostatTemp:91,oilStat:100,egtFull:875},
-    starter:{crankRpm:250,pitch:480,flare:1130,coldIdle:475,coldHold:33,coldExtra:.42},
+    starter:{crankRpm:250,pitch:480,flare:1220,catchLevel:1.18,coldIdle:475,coldHold:18,coldExtra:.52},
     burble:{enabled:1,lift:0,shift:1,limiter:0,force:0,count:0,chance:0,style:3,
-      shiftThreshold:.74,shiftChance:.58,shiftForce:.43,shiftCrack:.22,shiftTone:.58,
+      shiftThreshold:.72,shiftChance:.68,shiftForce:.52,shiftCrack:.32,shiftTone:.66,
       shiftTrain:34,shiftTail:12,shiftGap:16,shiftSpread:4,shiftSequence:1},
     audio:{order:[1,5,4,8,7,2,6,3],banks:[0,1,0,1,1,0,1,0],
-      headers:[530,540,480,500,470,510,490,520],weights:[1,1,1,1,1,1,1,1],
-      pipes:[.00685,.0072],crossPipe:1,vEngine:1,bankResonance:1,
+      angles:[0,90,180,270,360,450,540,630],
+      headers:[548,508,452,494,442,530,468,502],weights:[1.14,.88,1.07,.91,.86,1.12,.93,1.05],
+      pipes:[.0057,.0063],crossPipe:2,vEngine:1,bankResonance:1,
       modelFrontDiameter:55,modelMidDiameter:60,modelRearDiameter:60,modelTipDiameter:75,
-      body:79,bodyMix:1.12,rasp:660,raspMix:.78,edge:.27,decay:86,pulseLength:.69,
-      cycleVariation:.20,idleJitter:.10,pipeDamping:.53,pipeReflection:.56,pipeReturn:.30,
-      valveType:0,mufflerHz:5800,closedMufflerHz:5800,turbo:0,blowoff:0,
-      intake:1.14,itb:1,intakeHz:770,runnerLength:300,filterHz:9900,inductionRush:1.03,
-      mechanical:.19,gearWhine:.07,shiftSound:.21,exhaustLevel:.72,stereo:.40,
-      cabinFilter:1110,cabinExhaustGain:.53,cabinIntakeGain:1.63,cabinMechanicalGain:1.16,
-      highPass:31,eqLowSplit:145,eqHighSplit:1150,eqBass:1.2,eqMid:-.6,eqTreble:-.45}
+      body:98,bodyMix:1.45,rasp:490,raspMix:.74,edge:.26,decay:118,pulseLength:.68,
+      titaniumWall:0,exhaustFlow:.78,cycleVariation:.24,idleJitter:.13,
+      pipeDamping:.34,pipeReflection:.44,pipeReturn:.28,
+      valveType:2,valveDefault:1,valveClosed:.52,valveOpen:1.14,
+      mufflerHz:2850,openOutletHz:2450,closedMufflerHz:900,turbo:0,blowoff:0,
+      intake:1.12,itb:1,intakeHz:420,runnerLength:295,filterHz:3800,inductionRush:.55,
+      mechanical:.14,gearWhine:.05,shiftSound:.22,exhaustLevel:1.18,stereo:.48,
+      cabinFilter:1180,cabinExhaustGain:1.05,cabinIntakeGain:1.25,cabinMechanicalGain:.90,
+      highPass:24,eqLowSplit:165,eqHighSplit:1050,eqBass:2.8,eqMid:-0.6,eqTreble:-2.2}
   }),
   stockEngine({
     id:"w204-c63-m156",name:"W204 C63 AMG · M156 6.2 V8",layout:"v",artwork:null,
+    model:{oilBase:"front",face:"solid"},
     idle:650,redline:7200,bore:102.2,stroke:94.6,compression:11.3,response:8.6,
     gears:[...gearboxTypes[Gearbox.MCT].gears],final:gearboxTypes[Gearbox.MCT].final,
     torque:[[650,320],[1800,455],[3000,540],[4000,585],[5000,600],[6000,555],[6800,485],[7200,440]],
@@ -4546,7 +4595,11 @@ function driveTorque(engine, rpm, boost, state = null) {
   const scavenging = 1 - uel * .032 * normRpm ** 1.6;
   const bayHeat = state && engine.audio?.airboxType === 2
     ? clamp(((state.blockTemp ?? 24) - 62) / 45, 0, 1) * (1 - clamp((state.speed ?? 0) / 13, 0, 1)) : 0;
-  const iatDensity = 1 - .026 * bayHeat;
+  // Real water-to-air / charge-cooler ideal-gas density coupling: cooler IAT yields denser intake charge.
+  const iatK = (state && Number.isFinite(state.iat) ? state.iat : 24) + 273.15;
+  const chargeDensity = state && Number.isFinite(state.iat)
+    ? clamp(Math.pow(297.15 / Math.max(255, iatK), .52), .88, 1.08) : 1;
+  const iatDensity = (1 - .026 * bayHeat) * chargeDensity;
   return torqueAt(engine.torque, rpm) * (1 + boost * .72) * scavenging * iatDensity;
 }
 
@@ -4584,6 +4637,7 @@ function getAudioConfig(engine) {
     vEngine: engine.layout === "v" ? 1 : 0,
     v6Character: engine.layout === "v" && engine.cylinders === 6 ? 1 : 0,
     stockS55: engine.id === "f80-m3-competition",
+    s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
     f90HotV: (engine.id === "f90-m5-s63" || engine.id === "f10-m5-s63tu") && engine.layout === "v" && engine.cylinders === 8 &&
       engine.aspiration === "turbo" && !!engine.audio.twinTurbineModel,
     formula: engine.vehicle.gearboxType === Gearbox.F1,
@@ -4848,6 +4902,8 @@ function driveModeFor(vehicle, key) {
 function newDrivetrain(ambient = 24) {
   return {
     coolantTemp: ambient, oilTemp: ambient, blockTemp: ambient, exhaustTemp: ambient, egt: ambient, bayTemp: ambient,
+    icCoolantTemp: ambient, iat: ambient, oilPressureBar: 0, fuelRailBar: 0, valvetronicLift: 0.3,
+    vanosIntake: 0, vanosExhaust: 0, wastegateOpen: 1, auxPumpDuty: 0, mainPumpDuty: 0, exhaustValve: 0,
     visualHeat: {head:ambient,turbo:ambient,catalyst:ambient,downpipe:ambient,midpipe:ambient,tail:ambient},
     fuelUsed: 0, shiftCut: 0, airCharge: 0, boostDemand: 0, overrun: 0,
     rpm: 0, speed: 0, wheelRate: 0, distance: 0, tripSeconds: 0, acceleration: 0, axleAcceleration: 0,
@@ -5007,6 +5063,51 @@ function stepEngineTemperatures(state, engine, firing, dt) {
   state.blockTemp += (heat - oilHeat - coolantFlow - oilFlow - blockLoss) * dt / v.blockCapacity;
   state.coolantTemp += (coolantFlow + oilToCoolant - coolantLoss) * dt / v.coolantCapacity;
   state.oilTemp += (oilHeat + oilFlow - oilToCoolant - oilLoss) * dt / v.oilCapacity;
+
+  // --- Coupled S55 / modern engine physical subsystems (dual-loop water-to-air IC, variable oil pump,
+  //     200-bar dual-HPFP DI rail, Valvetronic III lift, Double-VANOS cam phasing, electronic wastegate) ---
+  // 1) Compressor adiabatic heating + low-temperature water-to-air charge cooler coolant loop & IAT
+  const pRatio = Math.max(1, 1 + Math.max(0, state.actualBoost ?? 0) / 1.013);
+  const compDeltaT = isTurbo && firing ? (ambient + 273.15) * (Math.pow(pRatio, 0.2857) - 1) / 0.72 : 0;
+  const rawChargeT = ambient + compDeltaT + (isTurbo ? 4 : 2) * clamp((state.bayTemp - ambient) / 50, 0, 1);
+  const icWater = state.icCoolantTemp ?? ambient;
+  const auxDutyTarget = firing
+    ? clamp(.22 + .58 * clamp((rawChargeT - ambient) / 85, 0, 1) + .35 * clamp((icWater - ambient - 12) / 30, 0, 1), .18, 1)
+    : (icWater > ambient + 8 ? .25 : 0);
+  state.auxPumpDuty = (state.auxPumpDuty ?? auxDutyTarget) + (auxDutyTarget - (state.auxPumpDuty ?? auxDutyTarget)) * (1 - Math.exp(-dt / .8));
+  state.mainPumpDuty = firing ? clamp(.18 + .52 * rpm + .35 * thermostat + .22 * load, .15, 1) : 0;
+  const icEffectiveness = isTurbo ? clamp(.72 + .13 * state.auxPumpDuty, .55, .86) : 0;
+  const chargeHeatKw = isTurbo && firing ? Math.max(0, airKgS * 1.005 * (rawChargeT - icWater) * icEffectiveness) : 0;
+  const icRadLossKw = Math.max(0, icWater - ambient) * (.018 + state.auxPumpDuty * (.09 + .42 * airflow + .22 * fan));
+  state.icCoolantTemp = clamp(icWater + (chargeHeatKw - icRadLossKw) * dt / 18, ambient, 92);
+  const iatTarget = isTurbo ? rawChargeT - icEffectiveness * (rawChargeT - state.icCoolantTemp) : ambient + 5 * clamp((state.bayTemp - ambient) / 45, 0, 1);
+  state.iat = (state.iat ?? ambient) + (iatTarget - (state.iat ?? ambient)) * (1 - Math.exp(-dt / (firing ? 1.4 : 8)));
+
+  // 2) Map-controlled pendulum-slide oil pump pressure (bar): RPM + load + cold oil viscosity
+  const oilViscBoost = clamp((85 - state.oilTemp) / 65, 0, 1) * 1.45;
+  const oilBarTarget = firing
+    ? clamp(1.75 + 2.65 * Math.pow(rpm, .75) + .85 * load + oilViscBoost, 1.4, 5.8)
+    : 0;
+  state.oilPressureBar = (state.oilPressureBar ?? 0) + (oilBarTarget - (state.oilPressureBar ?? 0)) * (1 - Math.exp(-dt / (firing ? .25 : .45)));
+
+  // 3) Dual mechanical HPFP direct-injection rail pressure (50–200 bar)
+  const railBarTarget = firing
+    ? (overrun > .5 ? 32 : clamp(52 + 72 * cold + 88 * load + 64 * rpm + 28 * clamp(state.actualBoost ?? 0, 0, 1.8), 48, 200))
+    : Math.max(0, (state.fuelRailBar ?? 0) * Math.exp(-dt / 12));
+  state.fuelRailBar = (state.fuelRailBar ?? 0) + (railBarTarget - (state.fuelRailBar ?? 0)) * (1 - Math.exp(-dt / .14));
+
+  // 4) Valvetronic III continuous intake valve lift (0.3 mm idle -> 9.9 mm WOT) & Double-VANOS cam phase (deg)
+  const liftTarget = firing ? clamp(0.35 + 9.55 * Math.pow(clamp(plate * .85 + load * .25, 0, 1), .78), 0.3, 9.9) : 0.3;
+  state.valvetronicLift = (state.valvetronicLift ?? 0.3) + (liftTarget - (state.valvetronicLift ?? 0.3)) * (1 - Math.exp(-dt / .045));
+  const vanosInTarget = firing ? clamp(-6 + 34 * Math.sin(clamp(rpm, 0, 1) * Math.PI * .85) * (.35 + .65 * load), -10, 34) : 0;
+  const vanosExTarget = firing ? clamp(4 - 22 * load * clamp(rpm * 1.3, 0, 1), -24, 12) : 0;
+  state.vanosIntake = (state.vanosIntake ?? 0) + (vanosInTarget - (state.vanosIntake ?? 0)) * (1 - Math.exp(-dt / .12));
+  state.vanosExhaust = (state.vanosExhaust ?? 0) + (vanosExTarget - (state.vanosExhaust ?? 0)) * (1 - Math.exp(-dt / .12));
+
+  // 5) Electronic Wastegate (EWG) opening (0 = fully closed spooling, 1 = fully open dumping/idle)
+  const ewgTarget = !firing || !isTurbo ? 1
+    : clamp((1 - clamp(state.boostDemand ?? plate, 0, 1)) * .88 + (state.gate ?? 0) * .72 + overrun * .65, 0, 1);
+  state.wastegateOpen = (state.wastegateOpen ?? 1) + (ewgTarget - (state.wastegateOpen ?? 1)) * (1 - Math.exp(-dt / .06));
   // Separate thermal masses retain heat during driving, lift-off and shutdown.
   // Road speed increases convection along the underbody. Catalyst heat can
   // continue to rise briefly from the hotter upstream metal after shutdown.
@@ -6354,6 +6455,7 @@ function postEngineState(state) {
     valve = Number(startupPreview ? settings.valveDefault : aftermarketValveOpen);
   }
   const position = $("listenPosition").value;
+  motion.exhaustValve = valve;
   const rearEngine = profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic";
   audio.setSpatialPosition(position,rearEngine);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
@@ -8520,21 +8622,23 @@ function drawW204Gauge() {
 
 function drawE92Gauge() {
   const p=clusterPainter(),{c,arc,line,disc,point,lcd}=p;
-  // Fill the available panel while preserving circular dial geometry.
   c.setTransform(tach.width/1200,0,0,tach.height/530,0,0);
-  c.fillStyle="#101316";c.fillRect(0,0,1200,530);
-  c.translate(600,265);c.scale(1.36,1.36);c.translate(-600,-226);
-  const text=(s,x,y,size,color="#e8e6df",align="center")=>{
-    c.save();c.translate(x,y);c.scale(.84,1);
-    c.fillStyle=color;c.font='500 '+size+'px Arial, Helvetica, sans-serif';
+  c.fillStyle="#0a0c0e";c.fillRect(0,0,1200,530);
+  c.translate(600,265);c.scale(1.29,1.29);c.translate(-600,-232);
+  const text=(s,x,y,size,color="#f0efe9",align="center",weight="600")=>{
+    c.save();c.translate(x,y);c.scale(.86,1);
+    c.fillStyle=color;c.font=weight+" "+size+'px "Helvetica Neue", Arial, sans-serif';
     c.textAlign=align;c.textBaseline="middle";c.fillText(String(s),0,0);c.restore();
   };
-  const silver="#deddd7",white="#e8e6df",red="#ef3028",amber="#ff7944";
+  const silver="#d8d7d0",white="#f2f1eb",red="#e42520",amber="#ff7e2e";
   const speed=clamp(motion.speed*3.6,0,330);
   const rpm=clamp((motion.dialRpm??motion.rpm)/1000,0,9);
   const fuel=clamp(1-motion.fuelUsed/63,0,1);
   const oil=clamp((motion.oilTemp-50)/100,0,1);
-  const coldLimit=clamp(5+3.4*clamp((motion.oilTemp-40)/40,0,1),5,8.4);
+  // Real E92 M3 variable warm-up shutter: cold 5.5-6.0 amber / 6.0-9.0 red -> warm 8.0-8.35 amber / 8.35-9.0 red
+  const warmFrac=clamp((motion.oilTemp-40)/45,0,1);
+  const yellowStart=5.5+2.5*warmFrac;
+  const redStart=6.0+2.35*warmFrac;
   const rpmAngle=n=>138+264*n/9;
   const speedMarks=[0,20,40,60,80,100,120,150,180,210,240,270,300,330];
   const speedAngles=speedMarks.map((_,index)=>140+20*index);
@@ -8544,132 +8648,184 @@ function drawE92Gauge() {
     const fraction=(n-speedMarks[i])/(speedMarks[i+1]-speedMarks[i]);
     return speedAngles[i]+fraction*(speedAngles[i+1]-speedAngles[i]);
   };
-  const shell=c.createLinearGradient(0,25,0,450);
-  shell.addColorStop(0,"#242428");shell.addColorStop(.24,"#121215");shell.addColorStop(1,"#08090b");
+  // Twin-arch matte binnacle hood
+  const shell=c.createLinearGradient(0,22,0,455);
+  shell.addColorStop(0,"#1f2126");shell.addColorStop(.26,"#101216");shell.addColorStop(1,"#060709");
   c.beginPath();
-  c.moveTo(0,155);
-  c.bezierCurveTo(130,25,320,10,490,42);
-  c.quadraticCurveTo(600,62,710,42);
-  c.bezierCurveTo(880,10,1070,25,1200,155);
+  c.moveTo(0,158);
+  c.bezierCurveTo(130,24,320,10,490,44);
+  c.quadraticCurveTo(600,64,710,44);
+  c.bezierCurveTo(880,10,1070,24,1200,158);
   c.lineTo(1200,480);c.lineTo(0,480);c.closePath();
   c.fillStyle=shell;c.fill();
-  for(const x of [358,842]){
-    disc(x,226,181,"chrome");
-    const rim=c.createLinearGradient(x-150,60,x+140,390);
-    [[0,"#e8e6dd"],[.18,"#a9a8a1"],[.43,"#75756e"],[.69,"#b8b6ad"],[.88,"#e3dfd4"],[1,"#777870"]].forEach(([n,col])=>rim.addColorStop(n,col));
-    arc(x,226,171,0,360,rim,11);
-    arc(x,226,164,0,360,"#55554e",1.5);
-    const face=c.createRadialGradient(x-35,185,10,x,226,159);
-    face.addColorStop(0,"#24292c");face.addColorStop(1,"#101417");
-    c.beginPath();c.arc(x,226,160,0,Math.PI*2);c.fillStyle=face;c.fill();
+  // Twin large brushed-aluminum BMW M dials
+  for(const x of [352,848]){
+    c.save();c.shadowColor="rgba(0,0,0,.78)";c.shadowBlur=16;c.shadowOffsetY=5;
+    disc(x,230,180,"#090a0d");c.restore();
+    const rim=c.createLinearGradient(x-150,62,x+145,395);
+    [[0,"#ecebe4"],[.18,"#a6a7a2"],[.42,"#686a67"],[.68,"#bcbcb5"],[.88,"#e6e4db"],[1,"#6c6e6a"]].forEach(([n,col])=>rim.addColorStop(n,col));
+    arc(x,230,171,0,360,rim,11.5);
+    arc(x,230,164.5,0,360,"#3e4044",1.8);
+    arc(x,230,176.8,0,360,"rgba(255,255,255,.16)",1);
+    const face=c.createRadialGradient(x-32,188,12,x,230,162);
+    face.addColorStop(0,"#24272c");face.addColorStop(.72,"#15181c");face.addColorStop(1,"#0d0f12");
+    c.beginPath();c.arc(x,230,163,0,tau);c.fillStyle=face;c.fill();
+    arc(x,230,102,0,360,"rgba(255,255,255,.055)",1.2);
   }
+  // Speedometer ticks & dots (0-330 km/h matching real E92 M3)
   for(let i=0;i<speedMarks.length-1;i++){
     for(let j=0;j<2;j++){
       const n=speedMarks[i]+(speedMarks[i+1]-speedMarks[i])*j/2;
       const a=speedAngle(n);
       if(j===0){
-        line(point(358,226,158,a),point(358,226,144,a),white,3);
+        line(point(352,230,158,a),point(352,230,144,a),white,3.2);
       }else{
-        const [x,y]=point(358,226,155,a);
-        c.beginPath();c.arc(x,y,1.65,0,Math.PI*2);c.fillStyle=white;c.fill();
+        const [dx,dy]=point(352,230,153,a);
+        c.beginPath();c.arc(dx,dy,2.1,0,tau);c.fillStyle=white;c.fill();
       }
     }
   }
-  line(point(358,226,158,speedAngle(330)),point(358,226,144,speedAngle(330)),white,3);
-  for(const n of speedMarks)text(n,...point(358,226,120,speedAngle(n)),20,white);
-  text("km/h",358,168,15,white);
-  // The warning field moves as the oil warms.
-  arc(842,226,158,rpmAngle(Math.min(9,coldLimit+.32)),402,red,10);
-  arc(842,226,158,rpmAngle(coldLimit),rpmAngle(Math.min(9,coldLimit+.32)),"#f5a528",10);
-  for(let i=0;i<=45;i++){
-    const n=i/5,a=rpmAngle(n),major=i%5===0;
+  line(point(352,230,158,speedAngle(330)),point(352,230,144,speedAngle(330)),white,3.2);
+  for(const n of speedMarks)text(n,...point(352,230,122,speedAngle(n)),19.5,white);
+  text("km/h",352,172,13.5,"#d0d0ca","center","500");
+
+  // Tachometer variable warm-up band along outer perimeter (8.0-8.35 amber, 8.35-9.0 red)
+  arc(848,230,156.5,rpmAngle(yellowStart),rpmAngle(redStart),"#f2a524",10.5);
+  arc(848,230,156.5,rpmAngle(redStart),rpmAngle(9),red,10.5);
+  // Tachometer ticks & exact 0.5 dots (0-9)
+  for(let i=0;i<=18;i++){
+    const n=i/2,a=rpmAngle(n),major=i%2===0;
     if(major){
-      line(point(842,226,153,a),point(842,226,139,a),white,3);
-    }else if(i%5===2){
-      const [x,y]=point(842,226,151,a);
-      c.beginPath();c.arc(x,y,1.4,0,Math.PI*2);c.fillStyle=white;c.fill();
+      line(point(848,230,158,a),point(848,230,142,a),white,3.2);
+      text(n,...point(848,230,123,a),20,white);
+    }else{
+      const [dx,dy]=point(848,230,153,a);
+      c.beginPath();c.arc(dx,dy,2.0,0,tau);c.fillStyle=white;c.fill();
     }
-    if(major)text(n,...point(842,226,128,a),19,white);
   }
-  text("1/min × 1000",842,168,15,white);
-  // Separate lower fuel and oil-temperature instruments.
-  function e92Needle(x,y,r,angle) {
+  text("1/min x 1000",848,172,13.5,"#d0d0ca","center","500");
+
+  // Solid glowing BMW M red needle + metallic-collared hub cap
+  function e92Needle(x,y,r,angle,capR) {
     c.save();c.translate(x,y);c.rotate(angle*Math.PI/180);
-    c.shadowColor="#000";c.shadowBlur=4;c.shadowOffsetY=2;
-    c.beginPath();c.moveTo(-5,-4.5);c.lineTo(r,0);c.lineTo(-5,4.5);c.closePath();
-    c.fillStyle="#d92920";c.fill();c.shadowBlur=c.shadowOffsetY=0;
-    c.beginPath();c.moveTo(10,-2.1);c.lineTo(r*.94,0);c.lineTo(10,2.1);c.closePath();
-    c.fillStyle="#261718";c.fill();c.restore();
-    const cap=c.createLinearGradient(x,y-13,x,y+13);
-    cap.addColorStop(0,"#484a49");cap.addColorStop(.48,"#282b2c");cap.addColorStop(1,"#101213");
-    c.beginPath();c.arc(x,y,r>70?22:20,0,Math.PI*2);c.fillStyle=cap;c.fill();
+    c.shadowColor="rgba(0,0,0,.85)";c.shadowBlur=6;c.shadowOffsetY=2;
+    c.beginPath();c.moveTo(-capR*.85,-3.4);c.lineTo(r,-1.1);c.lineTo(r+2,0);c.lineTo(r,1.1);c.lineTo(-capR*.85,3.4);c.closePath();
+    c.fillStyle="#e2231a";c.fill();
+    c.shadowColor="rgba(255,58,36,.65)";c.shadowBlur=7;c.shadowOffsetY=0;
+    c.beginPath();c.moveTo(capR*.3,-1.2);c.lineTo(r-2,0);c.lineTo(capR*.3,1.2);c.closePath();
+    c.fillStyle="#ff7048";c.fill();
+    c.restore();
+    const ringG=c.createLinearGradient(x-capR,y-capR,x+capR,y+capR);
+    ringG.addColorStop(0,"#d8dad6");ringG.addColorStop(.5,"#5a5e63");ringG.addColorStop(1,"#b8bbb6");
+    c.beginPath();c.arc(x,y,capR,0,tau);c.fillStyle=ringG;c.fill();
+    const cap=c.createRadialGradient(x-capR*.25,y-capR*.3,1,x,y,capR*.84);
+    cap.addColorStop(0,"#3a3e42");cap.addColorStop(.55,"#1b1e21");cap.addColorStop(1,"#0c0e10");
+    c.beginPath();c.arc(x,y,capR*.84,0,tau);c.fillStyle=cap;c.fill();
   }
-  for(const [x,val,labels,unit] of [[358,fuel,["0","½","1"],"FUEL"],[842,oil,["50","100","150"],"°C"]]){
-    const y=291;
+
+  // Lower sub-dials: Fuel (left) and Oil Temp (right) matching real E92 M3
+  for(const [x,val,labels] of [[352,fuel,["0","1/2","1"]],[848,oil,["50","100","150"]]]){
+    const y=296;
     for(let j=0;j<=4;j++){
       const a=140-100*j/4;
-      line(point(x,y,62,a),point(x,y,j%2?57:52,a),silver,j%2?1.5:3);
-      if(j%2===0)text(labels[j/2],...point(x,y,74,a),13,white);
+      if(j%2===0){
+        line(point(x,y,59,a),point(x,y,48,a),white,2.8);
+        text(labels[j/2],...point(x,y,72,a),12.5,white);
+      }else{
+        const [dx,dy]=point(x,y,55,a);
+        c.beginPath();c.arc(dx,dy,1.8,0,tau);c.fillStyle=white;c.fill();
+      }
     }
-    c.save();c.translate(x,y+22);c.strokeStyle=white;c.lineWidth=1.6;
-    if(x===358){
-      c.translate(-15,0);c.stroke(new Path2D("M-4 5V-5H3V5M-5 5H4M-2 -3H1V0H-2ZM3 -3L6 -1V3Q8 5 8 2V-2L6 -4"));
+    c.save();c.translate(x,y+25);c.strokeStyle="#e4e3dc";c.lineWidth=1.5;
+    if(x===352){
+      c.stroke(new Path2D("M-4 5V-5H3V5M-5 5H4M-2 -3H1V0H-2ZM3 -3L6 -1V3Q8 5 8 2V-2L6 -4"));
     }else{
-      c.translate(9,0);c.stroke(new Path2D("M-7 -2L-3 2H4L7 -2H-1V-8H1V-2M-6 4Q-3 2 0 4T6 4"));
+      c.translate(-15,0);c.stroke(new Path2D("M-7 -2L-3 2H4L7 -2H-1V-8H1V-2M-6 4Q-3 2 0 4T6 4"));
     }
     c.restore();
-    if(x!==358)text(unit,x-13,y+22,10,white);
-    e92Needle(x,y,62,140-100*val);
+    if(x!==352)text("°C",x+15,y+25,11,"#e4e3dc","center","600");
+    e92Needle(x,y,56,140-100*val,11);
   }
-  e92Needle(358,226,155,speedAngle(speed));
-  e92Needle(842,226,155,rpmAngle(rpm));
-  // Eight separate DCT shift LEDs follow the upper rim.
+  e92Needle(352,230,152,speedAngle(speed),20);
+  e92Needle(848,230,152,rpmAngle(rpm),20);
+
+  // Eight slotted M-DCT shift LEDs recessed into the top aluminum tach bezel
   const dct=engine.vehicle.gearboxType===Gearbox.MDCT;
-  const lights=dct&&running&&shiftMode===0;
-  const flash=!(motion.limiter||motion.rpm>=engine.redline)||Math.floor(performance.now()/120)%2===0;
+  const lights=dct&&running&&shiftMode!==1;
+  const atRed=motion.limiter||motion.rpm>=engine.redline-120;
+  const flash=!atRed||Math.floor(performance.now()/110)%2===0;
   for(let i=0;i<8;i++){
-    const a=237+i*9.4,active=lights&&flash&&rpm>=engine.redline/1000*(.77+i*.031);
-    const xy=point(842,226,170,a);
+    const a=235+i*10,active=lights&&flash&&(atRed||rpm>=engine.redline/1000*(.77+i*.03));
+    const xy=point(848,230,171.5,a);
     c.save();c.translate(...xy);c.rotate((a+90)*Math.PI/180);
-    c.fillStyle="#252326";c.beginPath();c.roundRect(-8,-3.7,16,7.4,3);c.fill();
-    c.fillStyle=active?(i<5?"#ffcc49":"#ff3027"):"#53504a";
-    if(active){c.shadowColor=c.fillStyle;c.shadowBlur=7;}
-    c.beginPath();c.roundRect(-6.5,-2.5,13,5,2);c.fill();c.restore();
+    c.fillStyle="#242629";c.beginPath();c.roundRect(-8.8,-3.8,17.6,7.6,3.2);c.fill();
+    const ledCol=atRed?"#ff2a22":(i<5?"#ffb830":"#ff3024");
+    c.fillStyle=active?ledCol:"#4c4d4f";
+    if(active){c.shadowColor=ledCol;c.shadowBlur=9;}
+    c.beginPath();c.roundRect(-7,-2.4,14,4.8,2);c.fill();c.restore();
   }
-  // Amber center LCD, split into upper information and lower transmission areas.
-  lcd(532,222,136,178);
-  c.fillStyle="#1d100c";c.beginPath();
-  c.moveTo(552,227);c.lineTo(648,227);c.lineTo(656,285);c.lineTo(544,285);c.closePath();c.fill();
-  c.fillStyle="#1c0d09";c.beginPath();c.roundRect(543,291,114,104,3);c.fill();
-  function matrix(s,x,y,step) {
+
+  // Authentic trapezoidal E92 M3 amber center LCD (narrower top, wider bottom)
+  c.save();
+  c.fillStyle="#08090b";
+  c.beginPath();c.moveTo(548,224);c.lineTo(652,224);c.lineTo(676,404);c.lineTo(524,404);c.closePath();c.fill();
+  c.strokeStyle="#26282c";c.lineWidth=1.5;c.stroke();
+  const upG=c.createLinearGradient(0,228,0,288);
+  upG.addColorStop(0,"#2a1207");upG.addColorStop(1,"#1c0b04");
+  c.fillStyle=upG;c.beginPath();
+  c.moveTo(553,229);c.lineTo(647,229);c.lineTo(656,287);c.lineTo(544,287);c.closePath();c.fill();
+  const loG=c.createLinearGradient(0,293,0,398);
+  loG.addColorStop(0,"#2b1206");loG.addColorStop(1,"#1a0a04");
+  c.fillStyle=loG;c.beginPath();
+  c.moveTo(542,293);c.lineTo(658,293);c.lineTo(671,398);c.lineTo(529,398);c.closePath();c.fill();
+  c.restore();
+
+  function matrix(s,x,y,step,align="center") {
     const glyphs={
       "0":[14,17,19,21,25,17,14],"1":[4,12,4,4,4,4,14],"2":[14,17,1,2,4,8,31],
       "3":[30,1,1,14,1,1,30],"4":[2,6,10,18,31,2,2],"5":[31,16,16,30,1,1,30],
       "6":[14,16,16,30,17,17,14],"7":[31,1,2,4,8,8,8],"8":[14,17,17,14,17,17,14],
       "9":[14,17,17,15,1,1,14],"N":[17,25,25,21,19,19,17],
+      "S":[15,16,16,14,1,1,30],"D":[30,17,17,17,17,17,30],"R":[30,17,17,30,20,18,17],
       ":":[0,4,4,0,4,4,0],".":[0,0,0,0,0,6,6],"+":[0,4,4,31,4,4,0],
-      "-":[0,0,0,31,0,0,0],"°":[6,9,9,6,0,0,0],"C":[14,17,16,16,16,17,14]
+      "-":[0,0,0,31,0,0,0],"°":[6,9,9,6,0,0,0],"C":[14,17,16,16,16,17,14]," ":[0,0,0,0,0,0,0]
     };
     const chars=String(s).split(""),width=(chars.length*6-1)*step;
+    const x0=align==="left"?x:align==="right"?x-width:x-width/2;
     c.fillStyle=amber;
     chars.forEach((ch,k)=>{
       const rows=glyphs[ch]||[];
       rows.forEach((bits,row)=>{for(let col=0;col<5;col++)if(bits&(1<<(4-col)))
-        c.fillRect(x-width/2+(k*6+col)*step,y-3.5*step+row*step,step*.84,step*.84);
+        c.fillRect(x0+(k*6+col)*step,y-3.5*step+row*step,step*.86,step*.86);
       });
     });
   }
-  matrix(new Date().toTimeString().slice(0,5),600,245,1.75);
+  matrix(new Date().toTimeString().slice(0,5),600,248,1.75);
   const ambient=engine.vehicle.ambientTemp;
-  matrix((ambient>=0?"+":"")+ambient.toFixed(1)+"°C",600,269,1.35);
-  matrix(gear?String(gear):"N",581,325,3.6);
-  if(dct&&gear)for(let i=0;i<5;i++){
-    c.fillStyle=shiftMode===0&&i<3?amber:"#633520";
-    c.fillRect(605+i*8,334-i*2,5,8+i*2);
+  matrix((ambient>=0?"+":"")+ambient.toFixed(1)+"°C",600,272,1.35);
+
+  if(gear>0&&dct){
+    if(shiftMode===0){
+      matrix("S",555,332,2.4);
+      matrix(String(gear),585,326,4.2);
+    }else{
+      matrix(String(gear),554,335,2.4);
+      matrix("D",585,326,4.2);
+    }
+    const dlBars=shiftMode===0?5:shiftMode===2?4:2;
+    for(let i=0;i<5;i++){
+      c.fillStyle=i<dlBars?amber:"#4f2310";
+      c.fillRect(612+i*8,340-i*2.4,5.4,9+i*2.4);
+    }
+  }else{
+    matrix(gear>0?String(gear):gear<0?"R":"N",585,326,4.2);
   }
-  line([548,357],[652,357],"#9c4026",1);
+  line([552,364],[663,364],"#b84d1a",1.1);
+  text("km",542,363,9.5,amber,"center","600");
   const odo=String(Math.floor(totalMetres()/1000)).padStart(6,"0");
-  matrix(odo+"."+(motion.distance/1000).toFixed(1),600,378,1.35);
+  const trip=((motion.distance/1000)%1000).toFixed(1);
+  matrix(odo,537,382,1.4,"left");
+  matrix(trip,663,382,1.4,"right");
   p.done();
 }
 
@@ -10923,6 +11079,7 @@ $("applyShiftReference").addEventListener("click", () => {
 
   let rotaryUnits = [];
   let turboWheels = [];
+  let exhaustValveFlaps = [], exhaustValveAngle = 0;
   let crankPulley = null;
 
   let combLight = null;
@@ -11146,7 +11303,7 @@ function engineArchitecture(p) {
   }
   return {rows,family,turbos,rotary,flat,w,hot:v && turbos>0 && (m.hotV??(family==="S63")),
     itb:!!a.itb||family==="S85",valves:p.cycle===2?0:m.valvesPerCylinder??4,
-    cooler:m.cooler??(family==="S55"?"top":family==="B58"||family==="S58"?"integrated":"external")};
+    cooler:m.cooler??(family==="B58"||family==="S58"?"integrated":"external")};
 }
 let updateAssembly=null, updateModelHeat=null, inspectSlow=false, showExhaust=false;
 let exhaustThermalSurfaces=[], heatSources=[];
@@ -11261,7 +11418,7 @@ function combustionTiming(rpm, load, cycle) {
 // occupy separate axial planes. Dimensions are scaled to the engine model.
 function accessoryDriveProfile(key) {
   const profiles={
-    S55:{"w":[[0,0,0.42,"crank"],[1.417,-0.389,0.31,"compressor"],[1.314,0.618,0.24,"alternator"],[0.5,0.41,0.17,"tensioner"],[0.951,-0.062,0.17,"idler"],[-0.25,0.86,0.24,"coolant"],[0.774,-0.445,0.17,"tensioner"]],"loops":[{"s":[0,6,1,-4,-3,2],"z":-0.15},{"s":[0,5],"z":0.15,"crank":0.24}]},
+    S55:{"w":[[0,0,0.56,"crank"],[1.72,-0.34,0.36,"compressor"],[1.52,0.78,0.27,"alternator"],[0.66,0.52,0.21,"tensioner"],[1.12,-0.02,0.19,"idler"],[-0.38,0.96,0.31,"coolant"],[0.92,-0.50,0.19,"tensioner"]],"loops":[{"s":[0,6,1,-4,-3,2],"z":-0.16},{"s":[0,5],"z":0.16,"crank":0.34}]},
     S58:{"w":[[0,0,0.43,"crank"],[1.237,0.211,0.32,"compressor"],[0.886,1.442,0.23,"alternator"],[0.512,0.553,0.27,"coolant"],[0.739,1,0.14,"tensioner"],[0.854,-0.309,0.18,"idler"]],"loops":[{"s":[0,-5,1,2,-4,3],"z":0}]},
     B58:{"w":[[0,0,0.44,"crank"],[1.229,-0.31,0.31,"compressor"],[1.14,0.538,0.17,"tensioner"],[1.502,0.762,0.2,"alternator"],[0.687,0.337,0.27,"coolant"]],"loops":[{"s":[0,1,3,-2,4],"z":0}]},
     S63:{"w":[[0,0,0.46,"crank"],[-1.086,0.376,0.31,"compressor"],[0.475,0.747,0.37,"coolant"],[0.275,2.119,0.21,"alternator"],[0.694,-0.015,0.18,"tensioner"]],"loops":[{"s":[0,-4,2,3,1],"z":0}]},
@@ -11278,6 +11435,12 @@ function accessoryDriveProfile(key) {
 function assembleMotor(p,spec,outer){
   const T=THREE, PI=Math.PI, tau=2*PI, V=(...v)=>new T.Vector3(...v);
   const {family,turbos,hot,flat,w,itb,valves,cooler}=spec;
+  const fullName=(p.name+" "+p.id).toUpperCase();
+  const isM156=p.layout==="v" && p.cylinders===8 && !turbos && /M156|C63/i.test(fullName);
+  const isF10=family==="S63" && /F10|S63TU/i.test(fullName);
+  const isGT2RS=flat && p.cylinders===6 && turbos>0 && /GT2/i.test(fullName);
+  const isGT3RS=flat && p.cylinders===6 && !turbos && /GT3/i.test(fullName);
+  const bmwI6=family==="S55" || family==="S58" || family==="B58";
   // Use the original bank mounts and port coordinates for exterior assembly.
   // The cutaway presents the paired crank throws from the pulley end.
   const rows=!outer && (family==="S63" || family==="S65")
@@ -11288,7 +11451,7 @@ function assembleMotor(p,spec,outer){
   root.add(fixed);
   const group=(g,x=0,y=0,z=0)=>{const o=new T.Group();o.position.set(x,y,z);g.add(o);return o};
   const metal=(color,metalness,roughness)=>new T.MeshStandardMaterial({color:new T.Color(color).convertSRGBToLinear(),metalness,roughness,envMapIntensity:.88});
-  const alloy=metal(family==="S63"?0xaeb2b5:0xbec5cc,.69,family==="S63"?.43:.34),
+  const alloy=metal(family==="S63"?0xaeb2b5:family==="S55"?0x8f969e:0xbec5cc,family==="S55"?.68:.69,family==="S63"?.43:family==="S55"?.42:.34),
     edge=metal(family==="S63"?0xc9cdd0:0xe3e6ea,.82,.25), gun=metal(0x42474e,.75,.29),
     rubber=metal(0x101215,.07,.63),carbon=metal(0x212429,.24,.39), iron=metal(0x68625e,.77,.47),
     bronze=metal(0xb88755,.75,.33), copper=metal(0xac552a,.76,.34), dark=metal(0x090b0f,.1,.77),
@@ -11585,7 +11748,7 @@ function assembleMotor(p,spec,outer){
   const ringGear=group(drive,0,0,-front-.16);
   ringGear.name="飛輪齒圈";
   toothedRing(ringGear,fwStyle==="ultralight"?edge:iron,.817,.777,.742,ringTeeth,fwStyle==="flexplate"?.068:.105);
-  if(outer){
+  if(outer && family!=="S55"){
     // Rear bellhousing starter. The nose meets the ring gear at its pitch
     // circle; the motor and solenoid sit behind the flywheel plane.
     // The hot-V downpipes occupy both sides of the bellhousing on S63.
@@ -11641,6 +11804,111 @@ function assembleMotor(p,spec,outer){
     });
   }
   if(outer){
+    if(family==="S55"){
+      // 1:1 BMW S55B30 closed-deck cast-aluminum crankcase + seamlessly mated horizontal cast-magnesium baffled oil pan
+      const magPan=metal(0x8e959d,.58,.46);
+      box(fixed,alloy,0,-.10,0,1.64+radius,.88,length,.12);
+      box(fixed,gun,0,-.56,0,1.62+radius,.08,length+.04,.03);
+      // Seamless wedge-mated S55 cast-magnesium oil pan:
+      // Top edge mates 100% flush with the 30°-tilted crankcase bedplate (y=-0.58),
+      // while the bottom sump floor is angled -30° in local space so it sits DEAD HORIZONTAL in world space —
+      // zero protruding overhang, zero gap on -x, and 100% clear below the crank pulley & A/C belt!
+      const c30=Math.cos(PI/6), s30=Math.sin(PI/6);
+      // Helper: convert desired horizontal world (wx, wy) back into engine-local (lx, ly)
+      const toLocal=(wx,wy)=>[wx*c30+wy*s30, -wx*s30+wy*c30];
+      const makePanSection=(depthZ, zCenter, bottomY, wxMin, wxMax)=>{
+        const sh=new T.Shape();
+        const tl=[-0.98,-0.57], tr=[0.98,-0.57];
+        const bl=toLocal(wxMin, bottomY), br=toLocal(wxMax, bottomY);
+        sh.moveTo(tl[0],tl[1]); sh.lineTo(tr[0],tr[1]);
+        sh.lineTo(br[0],br[1]); sh.lineTo(bl[0],bl[1]); sh.closePath();
+        const geo=new T.ExtrudeGeometry(sh,{depth:depthZ,bevelEnabled:true,bevelSize:.04,bevelThickness:.04,bevelSegments:3});
+        geo.translate(0,0,-depthZ/2);
+        return mesh(fixed,geo,magPan,0,0,zCenter);
+      };
+      // Shallow front pan (clear of crank damper & A/C belt) + deep rear baffled sump bowl centered under worldX=+0.28 (Image 1 & teardown1.jpg)
+      const panFront=makePanSection(length*.40, length*.27, -1.18, -.36, .92);
+      panFront.name="S55 鎂合金油底殼（前淺槽）";
+      const panRear=makePanSection(length*.56, -length*.19, -1.52, -.44, 1.00);
+      panRear.name="S55 鎂合金油底殼（後深槽）";
+      // Horizontal bottom cooling fins, drain plug & oil-level sensor mounted cleanly on the horizontal rear sump belly
+      const panBelly=group(fixed,...toLocal(.28,-1.56),-length*.19);
+      panBelly.rotation.z=-PI/6;
+      for(let j=-4;j<=4;j++)box(panBelly,gun,j*.15,0,0,.038,.045,length*.46,.010);
+      cyl(panBelly,bronze,.30,-.03,-length*.06,.068,.055,"y",6);
+      cyl(panBelly,dark,-.22,-.04,length*.08,.105,.085,"y",18);
+      for(let k=0;k<7;k++)for(const d of [-1,1])fastener(fixed,d*.96,-.56,(k-3)*length*.14,"y",.024);
+
+      // Ribbed cast-aluminum starter motor tucked under the wide intake plenum on rear +x flank (Image 1 & 2)
+      const st=group(fixed,1.22,.28,-front*.48);
+      st.name="S55 啟動馬達";
+      cyl(st,alloy,0,0,0,.27,1.02,"z",28);
+      cyl(st,alloy,.20,.18,.12,.13,.54,"z",20);
+      cyl(st,gun,0,0,-.52,.26,.10,"z",24);
+      cyl(st,bronze,.20,.18,-.18,.044,.08,"z",12);
+      for(let k=0;k<10;k++){const a=k*tau/10;box(st,gun,.265*Math.cos(a),.265*Math.sin(a),0,.028,.028,.76,.007).rotation.z=a;}
+      // Large cast-aluminum & black DME / electronic junction housing tucked under middle intake runners (Image 2)
+      const dme=group(fixed,1.26,.92,-front*.06);
+      box(dme,alloy,0,0,0,.38,.56,.88,.045);
+      box(dme,dark,.20,.02,0,.07,.40,.68,.018);
+      for(let k=-2;k<=2;k++)box(dme,gun,.24,.02,k*.13,.05,.32,.075,.009);
+      // Heavy cast-aluminum accessory mounting cradle tying block to alternator & A/C compressor (Image 2)
+      box(fixed,alloy,1.18,.24,front*.44,.95,1.24,.58,.08);
+      // Cast-aluminum rear transmission bellhousing flange ring + alignment dowel bosses around flywheel
+      hoop(fixed,alloy,0,0,-front-.03,.96,.085,"z");
+      for(let k=0;k<8;k++){
+        const a=k*tau/8;
+        cyl(fixed,edge,.99*Math.cos(a),.99*Math.sin(a),-front-.03,.065,.14,"z",12);
+      }
+      // Electric Main Coolant Pump + Black Thermostat Housing + Lower Radiator Hose (User Image 1 bottom-left!)
+      const ewp=group(fixed,-.92,-.26,front*.42);
+      ewp.name="S55 電子主水泵與節溫器";
+      cyl(ewp,alloy,0,.12,0,.24,.28,"y",24);
+      cyl(ewp,dark,0,-.18,0,.23,.38,"y",24);
+      hoop(ewp,chrome,0,-.01,0,.242,.016,"y");
+      box(ewp,dark,.24,-.04,.10,.26,.28,.26,.04);
+      cyl(ewp,alloy,.32,.04,.22,.095,.18,"z",18);
+      hoop(ewp,chrome,.32,.04,.29,.102,.015,"z");
+      // Molded lower coolant hose curving cleanly from electric water pump up into front timing-cover coolant neck
+      pipe(fixed,rubber,.095,[[-.68,-.22,front*.52],[-.58,.08,front*.56],[-.22,.32,front*.50]]);
+      // Auxiliary Low-Temp Charge-Cooler Electric Water Pump + Oil-Cooler Quick-Connects below A/C compressor (Image 2 bottom!)
+      const auxP=group(fixed,1.38,-.94,front*.30);
+      auxP.name="S55 輔助低溫水冷泵";
+      cyl(auxP,dark,0,0,0,.15,.44,"z",20);
+      cyl(auxP,alloy,0,0,.24,.16,.12,"z",20);
+      pipe(fixed,rubber,.055,[[1.38,-.94,front*.30+.28],[1.64,-.68,front*.40],[1.56,.08,front*.42],[1.42,.88,front*.38]]);
+      // 2 Cast Knock Sensors + Crankshaft Position Sensor along lower crankcase bosses
+      for(const kz of [-front*.32, front*.18]){
+        cyl(fixed,dark,.94,-.04,kz,.085,.075,"x",16);
+        cyl(fixed,bronze,.98,-.04,kz,.038,.095,"x",6);
+      }
+      cyl(fixed,dark,.96,-.36,-front*.78,.065,.14,"x",14);
+      // Twin mechanical High-Pressure Fuel Pumps (HPFP) + full stainless DI fuel rail + 6 arched injector lines + rail pressure sensor (Image 2!)
+      const railY=deck+.24, railX=side+.16;
+      cyl(fixed,chrome,railX,railY,0,.040,length*.88,"z",16);
+      // Fuel Rail Pressure Sensor (200 bar) on rear end of DI rail
+      cyl(fixed,bronze,railX,railY,-length*.46,.048,.10,"z",6);
+      cyl(fixed,dark,railX,railY,-length*.52,.042,.10,"z",12);
+      for(let k=0;k<6;k++){
+        const rz=(k-2.5)*pitch;
+        cyl(fixed,alloy,railX,railY,rz,.062,.048,"z",12);
+        box(fixed,dark,railX-.06,railY+.06,rz,.09,.07,.08,.012);
+        pipe(fixed,chrome,.016,[[railX,railY,rz],[side+.04,railY+.16,rz],[side-.10,deck+.40,rz]]);
+      }
+      const hpfp=group(fixed,1.10,1.22,front*.22);
+      hpfp.name="S55 雙機械高壓油泵 (200 bar)";
+      box(hpfp,alloy,0,-.12,0,.34,.30,.52,.038);
+      for(const dz of [-.13,.13]){
+        cyl(hpfp,edge,0,.11,dz,.105,.24,"y",20);
+        cyl(hpfp,chrome,0,.25,dz,.064,.065,"y",14);
+        pipe(fixed,chrome,.020,[[1.10,1.46,front*.22+dz],[1.02,railY-.14,front*.22+dz],[railX,railY,front*.22+dz]]);
+        cyl(fixed,bronze,railX,railY,front*.22+dz,.054,.045,"y",6);
+      }
+      // Braided low-pressure fuel feed hose with anodized union into twin HPFPs
+      pipe(fixed,metal(0x525860,.62,.44),.034,[[1.14,1.08,front*.22-.24],[1.18,.78,-front*.16],[1.14,.42,-front*.72]]);
+      cyl(fixed,blue,1.14,1.08,front*.22-.24,.052,.075,"z",6);
+      cyl(fixed,alloy,0,0,-front,.94,.13,"z",40);
+    }else{
     box(fixed,alloy,0,-.15,0,1.72+radius,.87,length,.145);
     box(fixed,gun,0,-.63,0,1.67+radius,.14,length+.05,.055);
     box(fixed,carbon,0,-.84,0,1.46+radius,.36,length-.08,.10);
@@ -11660,6 +11928,7 @@ function assembleMotor(p,spec,outer){
       box(fixed,alloy,d*(.86+radius/2),-.18,z,.12,.69,.10,.03).rotation.z=d*.12;
       fastener(fixed,d*(.92+radius/2),-.42,z,"x");
     }
+    }
   }
   // Individual throws use local bank coordinates and the actual ignition angles.
   const journals=[];
@@ -11674,7 +11943,7 @@ function assembleMotor(p,spec,outer){
     bank.name="汽缸列 "+(b+1);movement.name="汽門機構 "+(b+1);
     bank.rotation.z=movement.rotation.z=row.tilt;
     const sign=row.tilt>0?-1:1;
-    const out=rows.length===1?1:sign*(hot?-1:1);
+    const out=rows.length===1?(bmwI6?-1:1):sign*(hot?-1:1);
     const n=row.cylinders.length;
     if(!n)continue;
     const offset=w?((b%2)-.5)*pitch*.5+(b<2?-.095:.095):(b-(rows.length-1)/2)*Math.min(.26,pitch/rows.length);
@@ -11684,6 +11953,41 @@ function assembleMotor(p,spec,outer){
     const cams=[];
     if(outer){
       box(bank,alloy,0,(deck+.15)/2,offset,side*2,deck-.15,len,.08);
+      if(family==="S55"){
+        // Authentic BMW S55 closed-deck block: crisp cast cross-webbed lower skirt, flush freeze plugs, clean head & front timing cover
+        for(const d of [-1,1]){
+          for(let j=0;j<=n;j++){
+            const z=offset+(j-n*.5)*pitch;
+            box(bank,alloy,d*(side+.01),deck*.30,z,.055,deck*.52,.048,.014);
+            if(j<n){
+              const mz=z+pitch*.5;
+              box(bank,alloy,d*(side+.012),deck*.30,mz,.042,deck*.46,.038,.010).rotation.x=.55;
+              box(bank,alloy,d*(side+.012),deck*.30,mz,.042,deck*.46,.038,.010).rotation.x=-.55;
+              cyl(bank,metal(0x7c838b,.72,.38),d*(side+.006),deck*.74,mz,.076,.022,"x",20);
+            }
+          }
+          box(bank,gun,d*(side+.018),deck*.08,offset,.048,.038,len*.95,.012);
+        }
+        // Cylinder head + gasket + lower dark composite valve-cover skirt (no exposed white slab above head!)
+        for(const [h,t,m] of [[deck-.05,.045,gun],[deck+.22,.44,alloy],[deck+.47,.045,rubber],[deck+.60,.26,dark]]){
+          box(bank,m,0,h,offset,side*2+.14,t,len+.06,.04);
+        }
+        // Sculpted stepped cast-aluminum S55 front timing cover + compact recessed Double-VANOS hydraulic solenoids (Image 1 & 2!)
+        box(bank,alloy,0,deck*.52,offset+len/2+.06,side*2.04,deck+.42,.20,.08);
+        box(bank,alloy,.14,deck*.24,offset+len/2+.14,side*1.58,deck*.76,.14,.06);
+        for(const d of [-1,1]){
+          cyl(bank,edge,d*side*.38,deck+.06,offset+len/2+.16,.085,.08,"z",18);
+          cyl(bank,dark,d*side*.38,deck+.06,offset+len/2+.22,.058,.06,"z",14);
+        }
+        for(let k=0;k<6;k++)for(const d of [-1,1])fastener(bank,d*(side*.86),deck*(.08+k*.17),offset+len/2+.17,"z",.024);
+        // Sculpted dark-cast S55 hourglass spring belt tensioner arm between crank & alternator (Image 2 dead center!)
+        const arm=group(bank,.74,.74,offset+len/2+.22);
+        arm.rotation.z=-.30;
+        box(arm,metal(0x282b30,.35,.52),0,0,0,.38,.74,.14,.065);
+        box(arm,alloy,0,0,.04,.22,.56,.08,.04);
+        cyl(arm,edge,0,.22,.07,.11,.08,"z",20);
+        cyl(arm,edge,0,-.22,.07,.11,.08,"z",20);
+      }else{
       // Cast webs between bores and machined oil-gallery plugs.
       for(const d of [-1,1]){
         for(let j=0;j<=n;j++){
@@ -11720,6 +12024,7 @@ function assembleMotor(p,spec,outer){
         cyl(bank,alloy,d*side*.48,deck+.25,offset+len/2+.28,.19,.08,"z");
         fastener(bank,d*side*.48,deck+.25,offset+len/2+.33);
       }
+      }
     }else if(valves){
       // Studio-grade DOHC twin overhead camshafts with anodized VVT phaser sprockets & low-profile machined bearing saddles
       for(const d of [-1,1]){
@@ -11749,6 +12054,7 @@ function assembleMotor(p,spec,outer){
       const z0=((n-1)/2-j)*pitch,z=z0+offset;
       ports.push({b,id:c.id,event:c.event,sign:out,point:world(row,out*side,deck+.16,z),z});
       if(outer){
+        if(family==="S55"){continue;}
         for(const d of [-1,1]){
           const x=d*side;
           const foot=deck*.28;
@@ -11984,8 +12290,12 @@ function assembleMotor(p,spec,outer){
         const py=y+Math.sqrt(L*L-x*x),cycle=p.cycle*PI,ph=((theta%cycle)+cycle)%cycle;
         piston.position.y=py;rod.position.set(x,y,0);rod.rotation.z=Math.atan2(x,py-y);
         for(const u of mechanisms){
-          const t=ph/PI-(u.intake?2:1);
-          const lift=t>0&&t<1?.092*Math.sin(PI*t)**2:0;
+          // Live Valvetronic III continuous intake valve lift (0.3-9.9mm) & Double-VANOS cam phasing on BMW Valvetronic engines!
+          const isVvt = family==="S55" || family==="S58" || family==="B58";
+          const vanosRad = isVvt ? ((u.intake ? (motion.vanosIntake??0) : (motion.vanosExhaust??0)) * PI / 180) : 0;
+          const t=((ph + vanosRad) % cycle + cycle) % cycle / PI - (u.intake ? 2 : 1);
+          const liftScale = (isVvt && u.intake) ? clamp((motion.valvetronicLift ?? (0.35 + 9.55 * throttle)) / 9.9, .08, 1) : 1;
+          const lift=t>0&&t<1?.092*liftScale*Math.sin(PI*t)**2:0;
           u.stem.position.y=deck+.035-lift;u.spring.scale.y=1-lift/.211;
         }
         const h=Math.max(.001,deck-py-crown-.017);
@@ -12051,20 +12361,36 @@ function assembleMotor(p,spec,outer){
     }
     r=radii.at(-1);
     const f=frontFace;
-    if(pulleyFace==="spoke"){
-      hoop(wheel,edge,0,0,f+.008,r*.83,.015);
-      for(let j=0;j<5;j++){
-        const spoke=group(wheel);spoke.rotation.z=j*tau/5;
-        box(spoke,edge,r*.56,0,f+.008,r*.56,r*.16,.022,.008);
+    if(family==="S55" && x===0 && y===0){
+      // 1:1 BMW S55 massive machined bright-aluminum deep-dished harmonic damper + 6 recessed Torx bolts (Image 1 & 2!)
+      cyl(wheel,edge,0,0,f+.020,r*.99,.065,"z",48);
+      cyl(wheel,alloy,0,0,f+.012,r*.78,.055,"z",48);
+      hoop(wheel,chrome,0,0,f+.050,r*.89,.036);
+      cyl(wheel,edge,0,0,f+.036,r*.36,.052,"z",28);
+      cyl(wheel,gun,0,0,f+.064,r*.14,.026,"z",6);
+      for(let j=0;j<6;j++)cyl(wheel,chrome,r*.24*Math.sin(j*PI/3),r*.24*Math.cos(j*PI/3),f+.060,r*.045,.024,"z",8);
+    }else if(family==="S55" && x<0 && y>.5){
+      // 1:1 BMW S55 matte-black water pump pulley with 4 silver flange bolts (Image 1 & 2!)
+      cyl(wheel,dark,0,0,f+.014,r*.96,.042,"z",36);
+      hoop(wheel,gun,0,0,f+.032,r*.92,.016);
+      cyl(wheel,edge,0,0,f+.034,r*.26,.032,"z",20);
+      for(let j=0;j<4;j++)cyl(wheel,chrome,r*.54*Math.sin(j*PI/2+.4),r*.54*Math.cos(j*PI/2+.4),f+.038,r*.10,.022,"z",8);
+    }else{
+      if(pulleyFace==="spoke"){
+        hoop(wheel,edge,0,0,f+.008,r*.83,.015);
+        for(let j=0;j<5;j++){
+          const spoke=group(wheel);spoke.rotation.z=j*tau/5;
+          box(spoke,edge,r*.56,0,f+.008,r*.56,r*.16,.022,.008);
+        }
+      }else cyl(wheel,pulleyFace==="solid"?iron:dark,0,0,f+.006,r*.80,.018,"z");
+      cyl(wheel,alloy,0,0,f+.022,r*.39,.034,"z",28);
+      cyl(wheel,goldAnod,0,0,f+.044,r*.18,.026,"z",6);
+      hoop(wheel,chrome,0,0,f+.031,r*.42,.009);
+      if(pulleyFace==="drilled"){
+        for(let j=0;j<12;j++)cyl(wheel,chrome,r*.62*Math.sin(j*PI/6),r*.62*Math.cos(j*PI/6),f+.018,r*.085,.012,"z",10);
+      }else if(!pulleyFace)for(let j=0;j<6;j++){
+        cyl(wheel,chrome,r*.59*Math.sin(j*PI/3),r*.59*Math.cos(j*PI/3),f+.018,r*.065,.014,"z",12);
       }
-    }else cyl(wheel,pulleyFace==="solid"?iron:dark,0,0,f+.006,r*.80,.018,"z");
-    cyl(wheel,alloy,0,0,f+.022,r*.39,.034,"z",28);
-    cyl(wheel,goldAnod,0,0,f+.044,r*.18,.026,"z",6);
-    hoop(wheel,chrome,0,0,f+.031,r*.42,.009);
-    if(pulleyFace==="drilled"){
-      for(let j=0;j<12;j++)cyl(wheel,chrome,r*.62*Math.sin(j*PI/6),r*.62*Math.cos(j*PI/6),f+.018,r*.085,.012,"z",10);
-    }else if(!pulleyFace)for(let j=0;j<6;j++){
-      cyl(wheel,chrome,r*.59*Math.sin(j*PI/3),r*.59*Math.cos(j*PI/3),f+.018,r*.065,.014,"z",12);
     }
     if(g===root)batch(wheel,family==="S63",family==="S63");
   }
@@ -12158,24 +12484,35 @@ function assembleMotor(p,spec,outer){
       pulley(root,x,y,r,crankR/r*(backside.has(i)?-1:1),backside.has(i),offset);
       if(label)root.children.at(-1).name=label;
       if(kind==="alternator"){
-        const cr=housingRadius(i,.16), depth=.56, z=housingFront-depth*.5;
-        cyl(fixed,dark,x,y,z,cr*.92,depth,"z",36);
-        cyl(fixed,copper,x,y,z,cr*.73,depth*.88,"z",36);
-        for(let k=0;k<14;k++){
-          const t=k*tau/14;
-          const rib=box(fixed,alloy,x+cr*.88*Math.cos(t),y+cr*.88*Math.sin(t),z,cr*.18,cr*.18,depth*.88,.012);
+        const cr=family==="S55"?.52:housingRadius(i,.16), depth=family==="S55"?1.08:.56, z=housingFront-depth*.5;
+        cyl(fixed,dark,x,y,z,cr*.90,depth,"z",36);
+        cyl(fixed,copper,x,y,z,cr*.74,depth*.88,"z",36);
+        for(let k=0;k<(family==="S55"?16:14);k++){
+          const t=k*tau/(family==="S55"?16:14);
+          const rib=box(fixed,family==="S55"?edge:alloy,x+cr*.88*Math.cos(t),y+cr*.88*Math.sin(t),z,cr*.16,cr*.16,depth*.86,.012);
           rib.rotation.z=t;
         }
-        hoop(fixed,alloy,x,y,housingFront-.025,cr*.87,.025);
-        hoop(fixed,alloy,x,y,housingFront-depth+.025,cr*.87,.025);
+        hoop(fixed,edge,x,y,housingFront-.03,cr*.88,.032);
+        hoop(fixed,alloy,x,y,housingFront-depth+.03,cr*.88,.032);
+        if(family==="S55")cyl(fixed,dark,x,y,housingFront-depth-.10,cr*.82,.18,"z",28);
         for(let k=0;k<5;k++){
           const t=k*tau/5;
-          fastener(fixed,x+cr*.64*Math.cos(t),y+cr*.64*Math.sin(t),housingFront-.015,"z",.018);
+          fastener(fixed,x+cr*.64*Math.cos(t),y+cr*.64*Math.sin(t),housingFront-.015,"z",.020);
         }
       }else if(kind==="tensioner" || kind==="idler"){
         const cr=housingRadius(i,.035);
         cyl(fixed,gun,x,y,housingFront-.12,cr,.24,"z",32);
         cyl(fixed,alloy,x,y,housingFront-.026,cr*.83,.05,"z",32);
+      }else if(family==="S55" && kind==="compressor"){
+        // 1:1 BMW S55 chunky matte-black ribbed A/C compressor (Image 2 bottom-right!)
+        const cr=.50, depth=1.22, z=housingFront-depth*.5;
+        cyl(fixed,dark,x,y,z,cr,depth,"z",32);
+        cyl(fixed,gun,x,y,z+depth*.16,cr*.96,depth*.34,"z",32);
+        for(let k=0;k<12;k++){
+          const t=k*tau/12;
+          box(fixed,metal(0x22252a,.28,.55),x+cr*.95*Math.cos(t),y+cr*.95*Math.sin(t),z,cr*.12,cr*.12,depth*.76,.010).rotation.z=t;
+        }
+        box(fixed,alloy,x-.12,y+.46,z-.20,.36,.22,.42,.04);
       }else{
         const cr=housingRadius(i,.10), depth=flat?.34:.56, z=housingFront-depth*.5;
         cyl(fixed,alloy,x,y,z,cr,depth,"z",32);
@@ -12185,11 +12522,13 @@ function assembleMotor(p,spec,outer){
           box(fixed,alloy,x+cr*.95*Math.cos(t),y+cr*.95*Math.sin(t),z,cr*.13,cr*.13,depth*.70,.008).rotation.z=t;
         }
       }
+      if(family!=="S55"){
       socket(fixed,alloy,[0,.56,front-.25],[x,y,front-.16],.129);
       if(i===wheels.length-1){
         const terminal=[x-.17,y+.16,front-.35];
         cyl(fixed,bronze,...terminal,.073,.13,"z",6);
         line(fixed,rubber,.042,[terminal,[x-.29,y+.18,front-.55],[x-.22,y-.15,front-.78],[-.94,-.12,front-.91]]);
+      }
       }
     }
   }
@@ -12219,9 +12558,9 @@ function assembleMotor(p,spec,outer){
     for(const [i,row] of rows.entries()){
       const sign=row.tilt>0?-1:1;
       const intakeDatum=world(row,sign*(side+.58),deck+.13,0);
-      const bx=inline?-1.31:flat?sign*1.77:family==="S63"?intakeDatum[0]:hot?sign*(head*.71+.81):singlePlenum?0:sign*(w?1.05:.85);
-      const by=inline?deck+.33:rearBoxer?1.48:flat?1.06:family==="S63"?intakeDatum[1]:hot?head*.68:topY;
-      const width=singlePlenum?1.52:cooler==="integrated"?1.04:.81;
+      const bx=inline?(bmwI6?(family==="S55"?1.46:1.31):-1.31):flat?sign*1.77:family==="S63"?intakeDatum[0]:hot?sign*(head*.71+.81):singlePlenum?0:sign*(w?1.05:.85);
+      const by=inline?(family==="S55"?deck-.10:deck+.33):rearBoxer?1.48:flat?1.06:family==="S63"?intakeDatum[1]:hot?head*.68:topY;
+      const width=singlePlenum?1.52:family==="S55"?1.18:cooler==="integrated"?1.04:.81;
       const plen=group(fixed,bx,by,0);plen.name="進氣歧管 "+(i+1);
       if(!singlePlenum||i===0){
         const casing=family==="VR38"||p.aspiration==="super"?alloy:carbon;
@@ -12263,7 +12602,6 @@ function assembleMotor(p,spec,outer){
         }else if(family==="S85"){
           // Sculpted S85B50 V10 twin composite plenums, 10-ITB linkage valley, M-Power badge & compact twin snorkels.
           if(i===0){
-            const mLightBlue=metal(0x2ea8f5,.38,.28), mDarkBlue=metal(0x1b4298,.38,.28), mRed=metal(0xd92626,.38,.28);
             const shell=group(fixed,0,topY+.04,0);
             for(const d of [-1,1]){
               const stations=[[-.47,.27,.14],[-.42,.44,.25],[-.26,.54,.36],
@@ -12278,12 +12616,8 @@ function assembleMotor(p,spec,outer){
                 box(shell,gun,d*.68,.395,rz,.36,.024,.045,.008);
                 cyl(shell,alloy,d*.36,-.19,rz,.048,.24,"y",12);
               }
-              // Brushed aluminum M-Power nameplate & tri-color M accent stripes on each plenum crown
-              box(shell,edge,d*.69,.404,.02,.20,.022,.76,.012);
-              box(shell,mLightBlue,d*.69,.417,.22,.16,.014,.055,.004);
-              box(shell,mDarkBlue,d*.69,.417,.15,.16,.014,.055,.004);
-              box(shell,mRed,d*.69,.417,.08,.16,.014,.055,.004);
-              box(shell,dark,d*.69,.417,-.12,.14,.014,.28,.006);
+              // Clean machined crown rail on each plenum (no logos)
+              box(shell,gun,d*.69,.404,.02,.20,.022,.76,.012);
               // Continuous stainless 10-ITB throttle linkage rail & fuel rail in the valley
               cyl(shell,chrome,d*.18,-.15,0,.026,length*.86,"z",14);
               cyl(shell,bronze,d*.28,-.22,0,.034,length*.82,"z",14);
@@ -12316,17 +12650,69 @@ function assembleMotor(p,spec,outer){
           for(let k=0;k<5;k++)hoop(fixed,chrome,sign*(.76+k*.04),by+.01-k*.02,front-.24+k*.045,.198,.014,"z");
           cyl(fixed,alloy,...neck,.215,.11,"z",24);
           box(fixed,gun,neck[0],neck[1]+.20,neck[2],.11,.09,.12,.016);
+        }else if(family==="S65"){
+          // Iconic E92 M3 S65B40 central matte-carbon V8 plenum with 8 molded ITB blisters
+          if(i===0){
+            const shell=group(fixed,0,topY+.03,0);
+            housing(shell,carbon,[[-.46,.76,-.16,.24],[-.34,.94,-.19,.36],[0,.98,-.20,.38],
+              [.30,.92,-.19,.34],[.46,.68,-.15,.22]].map(([z,w,a,b])=>[z*length,w,a,b]));
+            for(const d of [-1,1]){
+              for(let k=0;k<4;k++){
+                const rz=(k-1.5)*pitch*.84;
+                const blister=box(shell,carbon,d*.88,.02,rz,.34,.22,.24,.085);
+                blister.rotation.z=-d*.36;
+                cyl(shell,alloy,d*.36,-.22,rz,.05,.24,"y",12);
+              }
+              cyl(shell,bronze,d*.26,-.24,0,.032,length*.78,"z",14);
+            }
+            box(shell,gun,0,.392,.04,.38,.022,.74,.014);
+          }
+        }else if(isM156){
+          // AMG M156 titanium-grey cast-magnesium central split-plenum intake manifold (clean, no plaque/logo)
+          if(i===0){
+            const magGrey=metal(0x8a9099,.42,.56);
+            const shell=group(fixed,0,topY+.04,0);
+            for(const d of [-1,1]){
+              housing(shell,magGrey,[[-.46,.34,-.15,.20],[-.32,.46,-.18,.31],[.10,.48,-.18,.32],
+                [.38,.42,-.17,.26],[.48,.28,-.14,.16]].map(([z,w,a,b])=>[z*length,w,a,b,d*(w+.08)]));
+              for(let k=0;k<4;k++){
+                const rz=(k-1.5)*pitch*.84;
+                const rib=box(shell,alloy,d*.54,.315,rz,.42,.032,.055,.012);
+                rib.rotation.y=d*.24;
+              }
+              cyl(shell,alloy,d*.38,.06,length*.48,.16,.24,"z",24);
+              hoop(shell,gun,d*.38,.06,length*.56,.168,.018,"z");
+            }
+            // Center cast balance bridge
+            box(shell,magGrey,0,.18,0,.46,.16,length*.74,.045);
+            for(const d of [-1,1])for(const bz of [-.22,.22])fastener(shell,d*.15,.265,bz,"y",.018);
+          }
         }else{
           if(rearBoxer){
-            const barrel=turbos?alloy:carbon;
+            const barrel=isGT2RS?alloy:carbon;
             housing(plen,barrel,[[-.46,.14,-.15,.10],[-.40,.33,-.28,.21],
               [-.24,.37,-.29,.27],[.29,.37,-.29,.27],[.39,.32,-.27,.22],[.45,.21,-.19,.15]]
               .map(([z,w,a,b])=>[z*length,w,a,b]));
             for(const k of [-1,0,1]){
               const z=k*pitch*.82;
-              cyl(plen,gun,0,-.27,z,.227,.15,"y");
-              hoop(plen,edge,0,-.32,z,.216,.018,"y");
+              cyl(plen,isGT3RS?chrome:gun,0,-.27,z,.227,.15,"y");
+              hoop(plen,isGT2RS?bronze:edge,0,-.32,z,.216,.018,"y");
               fastener(plen,-sign*.25,.20,z,"y",.028);
+            }
+            if(isGT2RS&&!i){
+              // Real 991.2 GT2 RS: twin angled aluminum-finned side intercoolers cleanly plumbed to turbos & plenums
+              for(const d of [-1,1]){
+                const icX=d*2.58, icY=by-.14, icZ=-.34;
+                const ic=group(fixed,icX,icY,icZ);
+                ic.rotation.z=-d*.38;
+                box(ic,alloy,0,0,0,.92,.22,.88,.04);
+                for(let f=-4;f<=4;f++)box(ic,gun,0,.115,f*.085,.84,.016,.02);
+                box(ic,carbon,-.48,0,0,.16,.25,.88,.045);
+                box(ic,carbon,.48,0,0,.16,.25,.88,.045);
+                // Clean curved boost duct from intercooler inner tank directly into flat-6 alloy plenum
+                pipe(fixed,rubber,.14,[[icX-d*.42,icY+.04,icZ+.10],[d*1.92,by+.02,icZ+.18],[d*1.77,by,icZ+.22]],true);
+              }
+              pipe(fixed,chrome,.026,[[-1.35,by+.28,-.22],[-.45,by+.36,-.18],[.45,by+.36,-.18],[1.35,by+.28,-.22]]);
             }
             if(!turbos){
               pipe(fixed,carbon,.216,[[0,by+.46,.23],[sign*.71,by+.46,.23],[bx,by+.24,.23],[bx,by,.23]]);
@@ -12337,16 +12723,42 @@ function assembleMotor(p,spec,outer){
                 housing(fixed,carbon,[[-1.72,.94,by+.12,by+.59],[-1.46,1.2,by+.05,by+.78],[-1.02,1.09,by+.1,by+.74]]);
               }
             }
+          }else if(family==="S55"){
+            // 1:1 BMW S55 massive sculpted rounded waffle-grid composite 6-runner intake plenum filling the +x flank (Image 2!)
+            const s55Plen=metal(0x23262c,.20,.54), s55Grid=metal(0x16181c,.14,.64);
+            housing(plen,s55Plen,[
+              [-.47,.44,-.34,.24],[-.38,.60,-.44,.42],[0,.64,-.46,.46],[.38,.60,-.44,.42],[.47,.42,-.32,.22]
+            ].map(([z,w,lo,hi])=>[z*length,w,lo,hi]));
+            // Flush contoured transverse & longitudinal structural waffle-grid ribs hugging the rounded dome (User Image 2!)
+            for(let k=-5;k<=5;k++){
+              const rz=k*length*.074;
+              const ring=new T.TorusGeometry(1,.028,8,28);
+              ring.scale(.645,.465,1);
+              mesh(plen,ring,s55Grid,0,0,rz);
+            }
+            for(const a of [-.45,-.12,.22,.55,.88]){
+              const rx=.64*Math.cos(a), ry=.46*Math.sin(a);
+              cyl(plen,s55Grid,rx,ry,0,.022,length*.82,"z",10);
+            }
+            // Molded 6 arched upper runner blisters meeting the cylinder head ports
+            for(let k=0;k<6;k++){
+              const rz=(k-2.5)*pitch;
+              const blister=box(plen,s55Plen,-.46,.16,rz,.44,.36,.44,.12);
+              blister.rotation.z=-.36;
+            }
+          }else if(cooler==="integrated"){
+            // Real BMW S58/B58 sleek matte-black integrated water-to-air intake manifold (zero Z-fighting ribs!)
+            const intMatte=metal(0x17191d,.14,.64);
+            box(plen,intMatte,0,0,0,width,.58,length*.88,.14);
+            box(plen,dark,0,-.02,0,width+.028,.045,length*.84,.014);
+            // Recessed brushed-aluminum charge-cooler core plate sitting cleanly ABOVE top surface
+            box(plen,alloy,0,.305,0,width*.68,.038,length*.60,.014);
+            for(const kz of [-.22,.22])cyl(plen,alloy,.22,.34,kz*length,.048,.075,"y");
           }else{
           box(plen,casing,0,0,0,width,.67,length*.89,.18);
           box(plen,gun,0,-.035,0,width+.035,.039,length*.87,.015);
           for(let k=0;k<row.cylinders.length*2;k++)
             box(plen,casing,0,.036,(k+.5-row.cylinders.length)*pitch*.41,width+.04,.675,.046,.017);
-          if(cooler==="integrated"){
-            // Integrated water-to-air charge cooler core plate & coolant bleed ports on top of S58/B58 plenum.
-            box(plen,alloy,0,.345,0,width*.72,.042,length*.62,.014);
-            for(const kz of [-.22,.22])cyl(plen,alloy,.26,.38,kz*length,.055,.09,"y");
-          }
           }
         }
         if(outer&&p.aspiration==="super"){
@@ -12407,18 +12819,55 @@ function assembleMotor(p,spec,outer){
         }
       }else{
       if(family==="S63"){
-        // Separate composite cam cover, stiffening ribs and ignition modules.
-        box(cover,coverFinish,0,coverY+.12,0,side*1.74,.10,coverLength*.94,.045);
-        for(let j=0;j<4;j++){
-          const z=(j-1.5)*pitch;
-          box(cover,gun,0,coverY+.175,z,side*1.40,.043,.069,.016);
-          for(const d of [-1,1])fastener(cover,d*side*.82,coverY+.12,z,"y",.022);
+        if(isF10){
+          // Real F10 M5 S63TU (s63.jpg): raw cast-aluminum valve covers + exposed outer stainless DI fuel rail,
+          // 4 arched stainless injector hardlines, top-mounted HPFP tower, and 4 black ignition coil packs
+          box(cover,alloy,0,coverY+.10,0,side*1.84,.12,coverLength*.95,.045);
+          // Prominent cast-aluminum high-pressure fuel pump (HPFP) tower on top of each valve cover
+          cyl(cover,alloy,0,coverY+.24,.08*coverLength,.16,.18,"y",20);
+          cyl(cover,chrome,0,coverY+.34,.08*coverLength,.10,.06,"y",16);
+          // Exposed stainless-steel DI fuel rail along the outer edge + 4 curved stainless injector lines
+          const rX=sign*(side*.92);
+          cyl(cover,chrome,rX,coverY+.16,0,.042,coverLength*.88,"z",16);
+          for(let j=0;j<4;j++){
+            const z=(j-1.5)*pitch;
+            cyl(cover,alloy,rX,coverY+.16,z,.058,.04,"z",12);
+            pipe(cover,chrome,.016,[[rX,coverY+.16,z],[sign*(side*.78),coverY+.26,z],[sign*(side*.32),coverY+.24,z],[0,coverY+.17,z]]);
+            box(cover,dark,-sign*(side*.26),coverY+.19,z,.22,.085,.18,.02);
+            for(const d of [-1,1])fastener(cover,d*side*.84,coverY+.13,z,"y",.022);
+          }
+        }else{
+          // F90 M5 S63B44T4: dark-graphite ribbed composite covers + side coil rails
+          box(cover,coverFinish,0,coverY+.12,0,side*1.74,.10,coverLength*.94,.045);
+          for(let j=0;j<4;j++){
+            const z=(j-1.5)*pitch;
+            box(cover,gun,0,coverY+.175,z,side*1.40,.043,.069,.016);
+            for(const d of [-1,1])fastener(cover,d*side*.82,coverY+.12,z,"y",.022);
+          }
+          pipe(cover,gun,.018,[[-side*.64,coverY+.18,-coverLength*.38],[-side*.64,coverY+.18,coverLength*.38]]);
         }
-        pipe(cover,gun,.018,[[-side*.64,coverY+.18,-coverLength*.38],[-side*.64,coverY+.18,coverLength*.38]]);
+      }else if(isGT3RS){
+        // 992 GT3 RS: dark motorsport magnesium cam covers + exposed crimson-red individual coil-on-plug packs
+        const redCoil=metal(0xd42222,.36,.25);
+        box(cover,dark,0,coverY+.11,0,side*1.82,.09,coverLength*.94,.038);
+        for(const d of [-1,1])box(cover,edge,d*side*.74,coverY+.155,0,.12,.04,coverLength*.90,.016);
+        for(let k=0;k<row.cylinders.length;k++){
+          const z=(k-(row.cylinders.length-1)/2)*pitch;
+          cyl(cover,gun,0,coverY+.16,z,.14,.10);
+          box(cover,redCoil,0,coverY+.235,z,.24,.075,.20,.025);
+          fastener(cover,side*.66,coverY+.16,z,"y",.022);
+        }
+      }else if(isGT2RS){
+        // 991.2 GT2 RS: heavy-finned machined aluminum cam covers + gold/bronze VarioCam Plus solenoid pods
+        for(let j=-4;j<=4;j++)box(cover,alloy,j*.105,coverY+.20,0,.048,.095,coverLength*.88,.016);
+        for(const d of [-1,1]){
+          cyl(cover,bronze,d*side*.46,coverY+.08,coverLength*.48+.07,.16,.16,"z",20);
+          fastener(cover,d*side*.46,coverY+.08,coverLength*.48+.16,"z",.024);
+        }
       }else if(flat){
         for(let j=-3;j<=3;j++)box(cover,alloy,j*.115,coverY+.20,0,.045,.077,coverLength*.82,.016);
       }
-      box(cover,coverFinish,0,coverY,0,side*2+.135,.286,coverLength,.12);
+      box(cover,family==="S55"?metal(0x17191d,.14,.64):isM156?metal(0x9ca2aa,.48,.46):isF10||isGT2RS?alloy:coverFinish,0,coverY,0,side*2+.135,.286,coverLength,.12);
       if(family==="S85"){
         // Sculpted S85 cast-magnesium valve covers, 5 ignition coils + harness & twin-lobe front VANOS domes
         box(cover,coverFinish,0,coverY+.11,0,side*1.82,.11,coverLength*.96,.045);
@@ -12439,19 +12888,264 @@ function assembleMotor(p,spec,outer){
           fastener(cover,d*side*.42,coverY+.06,coverLength*.50+.222,"z",.028);
         }
         box(cover,alloy,0,coverY+.04,coverLength*.50+.05,side*1.32,.30,.14,.045);
+      }else if(family==="S65"){
+        // E92 M3 S65: crinkle-black magnesium valve covers, 4 recessed coils & twin-lobe front VANOS housings
+        box(cover,carbon,0,coverY+.11,0,side*1.84,.10,coverLength*.95,.042);
+        for(const d of [-1,1])box(cover,alloy,d*side*.66,coverY+.168,0,.11,.048,coverLength*.90,.02);
+        cyl(cover,rubber,-side*.36,coverY+.18,0,.028,coverLength*.88,"z",12);
+        for(let k=0;k<4;k++){
+          const z=(k-1.5)*pitch;
+          box(cover,gun,0,coverY+.195,z,.26,.085,.22,.024);
+          box(cover,chrome,0,coverY+.242,z,.12,.02,.10,.008);
+          for(const d of [-1,1])fastener(cover,d*side*.86,coverY+.14,z,"y",.024);
+        }
+        for(const d of [-1,1]){
+          cyl(cover,alloy,d*side*.42,coverY+.06,coverLength*.50+.07,.20,.20,"z",24);
+          cyl(cover,edge,d*side*.42,coverY+.06,coverLength*.50+.17,.14,.05,"z",20);
+        }
+      }else if(isM156){
+        // Real AMG M156 (m156_p1.jpg): bright matte titanium-silver cast-magnesium DOHC valve covers,
+        // 4 recessed black coil packs, exposed silver fuel rail, and chunky front cam-adjuster lobes
+        const magCast=metal(0xb8bec6,.42,.48);
+        box(cover,magCast,0,coverY+.11,0,side*1.86,.09,coverLength*.96,.038);
+        box(cover,dark,0,coverY+.155,0,side*.76,.036,coverLength*.84,.016);
+        cyl(cover,chrome,-sign*(side*.74),coverY+.165,0,.032,coverLength*.86,"z",14);
+        for(let k=0;k<4;k++){
+          const z=(k-1.5)*pitch;
+          box(cover,dark,0,coverY+.19,z,.26,.065,.20,.02);
+          box(cover,gun,0,coverY+.228,z,.14,.02,.12,.008);
+          for(const d of [-1,1])fastener(cover,d*side*.84,coverY+.15,z,"y",.024);
+        }
+        for(const d of [-1,1]){
+          box(cover,magCast,d*side*.46,coverY+.03,coverLength*.50+.09,.42,.35,.19,.048);
+          cyl(cover,alloy,d*side*.46,coverY+.03,coverLength*.50+.195,.13,.045,"z",18);
+        }
+      }else if(family==="S58"){
+        // Real BMW S58 (s58_p1.jpg): deep matte-black ribbed valve cover, dual HPFP towers, stainless DI rail on +x & 6 coils
+        const s58Matte=metal(0x16181c,.14,.68);
+        box(cover,s58Matte,0,coverY+.085,0,side*1.90,.15,coverLength*.96,.042);
+        for(let j=-3;j<=3;j++)if(j!==0)box(cover,dark,j*side*.24,coverY+.165,0,.032,.038,coverLength*.90,.01);
+        for(const hz of [-.14,-.34]){
+          cyl(cover,alloy,side*.46,coverY+.22,hz*coverLength,.135,.13,"y",18);
+          cyl(cover,chrome,side*.46,coverY+.295,hz*coverLength,.08,.045,"y",14);
+        }
+        cyl(cover,chrome,side*.90,coverY+.16,0,.034,coverLength*.90,"z",16);
+        for(let k=0;k<6;k++){
+          const z=(k-2.5)*pitch;
+          box(cover,dark,-.12,coverY+.175,z,.22,.06,.18,.018);
+          box(cover,gun,-.12,coverY+.21,z,.13,.02,.11,.008);
+          pipe(cover,chrome,.014,[[side*.90,coverY+.16,z],[side*.70,coverY+.245,z],[side*.30,coverY+.245,z],[side*.04,coverY+.18,z]]);
+        }
+        cyl(cover,dark,side*.28,coverY+.205,coverLength*.40,.16,.11,"y",20);
+        hoop(cover,gun,side*.28,coverY+.265,coverLength*.40,.155,.015,"y");
+      }else if(family==="S55"){
+        // 1:1 BMW S55B30 fully dressed studio assembly (User Image 1 & Image 2 — dense, chunky, zero empty walls, zero floating stubs):
+        const s55Cover=metal(0x1b1e23,.14,.58), s55Tank=metal(0x14161a,.12,.66), s55Rib=metal(0xc6ccd4,.66,.28);
+        // 1) Wide sweeping asymmetric matte-charcoal S55 acoustic engine cover wrapping tightly over valve cover (Image 1 & 2)
+        box(cover,s55Tank,0,coverY-.04,0,side*2.26,.30,coverLength*.98,.08);
+        housing(cover,s55Cover,[
+          [-.49,.76,coverY+.02,coverY+.20,-.04],[-.42,1.16,coverY+.02,coverY+.35,-.02],
+          [-.18,1.30,coverY+.02,coverY+.40,.04],[.18,1.34,coverY+.02,coverY+.40,.14],
+          [.38,1.22,coverY+.02,coverY+.35,.22],[.48,.88,coverY+.02,coverY+.22,.24]
+        ].map(([z,k,lo,hi,ox])=>[z*coverLength,k*side,lo,hi,ox]));
+        // 6 crisp sculpted step-notches along the -x bevel edge (Image 1)
+        for(let k=0;k<6;k++)box(cover,dark,-side*1.12,coverY+.22,(k-2.5)*pitch*.80,.20,.12,.14,.025);
+        // 5 sharp raised brushed-silver longitudinal bars behind the oil cap (Image 1 & 2, zero logos/text)
+        for(let k=0;k<5;k++){
+          const rib=box(cover,s55Rib,-side*.14+k*.080,coverY+.406,.07*coverLength,.030,.015,coverLength*.28,.005);
+          rib.rotation.y=-.06;
+        }
+        // Deep recessed circular bowl + matte-black twist oil filler cap with grip bar (Image 1 & 2)
+        cyl(cover,dark,.14,coverY+.360,coverLength*.31,.23,.085,"y",28);
+        hoop(cover,gun,.14,coverY+.404,coverLength*.31,.23,.020,"y");
+        box(cover,s55Cover,.14,coverY+.414,coverLength*.31,.33,.040,.072,.012);
+
+        // 2) Chunky Horizontal Top-Mount Water-to-Air Charge Air Cooler (TMIC) sitting tightly directly above the wide waffle plenum (Image 1!)
+        const icX=side+.94, icY=coverY-.14, icZ=-.06*coverLength;
+        const ic=group(cover,icX,icY,icZ);
+        ic.name="S55 頂置水冷中冷器";
+        ic.rotation.z=-PI/6;
+        const icLen=coverLength*.50;
+        const icCoreMat=metal(0xaab1ba,.76,.32);
+        box(ic,icCoreMat,0,0,0,.90,.48,icLen,.035);
+        for(const d of [-1,1]){
+          box(ic,alloy,d*.465,0,0,.060,.52,icLen+.03,.015);
+          for(let b=-3;b<=3;b++)fastener(ic,d*.465,.27,b*icLen*.13,"y",.019);
+        }
+        cyl(ic,icCoreMat,.22,.14,icLen*.54,.070,.18,"z",16);
+        cyl(ic,icCoreMat,-.18,-.10,icLen*.54,.070,.18,"z",16);
+        for(const d of [-1,1]){
+          const tw=d<0?.46:.40;
+          box(ic,s55Tank,d*(.49+tw*.45),-.01,0,tw,.47,icLen*.96,.09);
+          for(let rz=-4;rz<=4;rz++)box(ic,dark,d*(.49+tw*.46),.01,rz*icLen*.10,tw+.03,.49,.026,.006);
+          for(let ry=-2;ry<=2;ry++)box(ic,dark,d*(.49+tw*.94),ry*.095,0,.026,.024,icLen*.90,.005);
+        }
+        // Black Low-Temperature Coolant Expansion Tank + screw cap + bleed hose nestled on inner-top edge (Cutaway Photo!)
+        const exp=group(ic,-.24,.30,-.06);
+        exp.name="S55 低溫副水箱";
+        box(exp,s55Tank,0,0,0,.48,.28,icLen*.46,.055);
+        cyl(exp,dark,0,.17,0,.12,.09,"y",22);
+        hoop(exp,gun,0,.218,0,.118,.014,"y");
+        pipe(ic,rubber,.036,[[-.02,.34,.18],[.10,.36,.28],[.18,.25,.36]],false);
+        // T-MAP Boost & Intake Air Temp (IAT) Sensor mounted on outer waffle tank (Cutaway Photo!)
+        const tmap=group(ic,.72,.26,.14);
+        box(tmap,dark,0,0,0,.16,.10,.22,.02);
+        cyl(tmap,gun,-.04,.06,0,.04,.05,"y",10);
+        // Valvetronic III Eccentric-Shaft Electric Servo Motor on rear valve-cover dome
+        const vvt=group(cover,-.14,coverY+.38,-coverLength*.36);
+        vvt.name="S55 Valvetronic III 伺服馬達";
+        cyl(vvt,alloy,0,0,0,.16,.14,"y",22);
+        cyl(vvt,dark,0,.18,0,.155,.26,"y",22);
+        box(vvt,gun,.14,.16,0,.12,.14,.12,.02);
+        // Twin glossy-black PCV / breather & coolant pipes hugging down the left (-x) valve-cover flank with white retention clip (User Image 1!)
+        const pcvMat=metal(0x111317,.22,.34);
+        for(const [dx,dz] of [[0,0],[.11,-.12]]){
+          pipe(cover,pcvMat,.058,[
+            [-side*1.04-dx,coverY+.10,coverLength*.14+dz],
+            [-side*1.12-dx,deck+.16,coverLength*.24+dz],
+            [-side*1.06-dx,deck*.56,coverLength*.34+dz],
+            [-.92,deck*.22,coverLength*.40+dz]
+          ],false);
+        }
+        // Iconic white nylon retention clip holding the twin left-side breather pipes (User Image 1!)
+        box(cover,ceramic,-side*1.14,coverY-.14,coverLength*.18,.12,.18,.18,.02);
+        // Embossed stainless-steel exhaust manifold & turbo heat shield on -x head flank (User Image 1 & turbo_side.jpg)
+        const shieldMat=metal(0xb6bcc4,.84,.36);
+        box(cover,shieldMat,-side*1.06,deck+.14,-.04*coverLength,.035,.46,coverLength*.84,.012);
+        for(let k=-6;k<=6;k++)box(cover,edge,-side*1.08,deck+.14,-.04*coverLength+k*coverLength*.06,.02,.42,.018,.004);
+
+        // 3) Thick curved matte-black J-Pipe + chunky machined cast-aluminum Electronic Throttle Body into wide waffle plenum (Image 1 & 2!)
+        const jStart=[icX+.72,icY-.34,icZ+.08];
+        pipe(cover,s55Tank,.21,[
+          jStart,
+          [icX+1.04,icY-.76,icZ+.10],
+          [icX+.86,deck-.18,icZ+.10],
+          [1.82,deck-.12,icZ+.08]
+        ],false);
+        cyl(cover,edge,1.94,deck-.14,icZ+.09,.24,.24,"x",24);
+        hoop(cover,chrome,2.06,deck-.14,icZ+.09,.248,.020,"x");
+        hoop(cover,chrome,1.82,deck-.14,icZ+.09,.248,.020,"x");
+        box(cover,dark,1.94,deck-.38,icZ+.20,.22,.20,.18,.03);
+
+        // 4) Massive Sculpted Cast-Aluminum Oil Filter Housing + Stacked-Plate Oil Cooler + Black Fluted Cap (Image 1 & 2 center!)
+        const ofh=group(cover,side+.66,coverY-.48,coverLength*.36);
+        ofh.name="S55 機油濾芯與冷卻座";
+        ofh.rotation.z=-PI/6;
+        box(ofh,alloy,0,0,0,.64,.56,.62,.05);
+        for(let r=-3;r<=3;r++)box(ofh,gun,.34,r*.07,0,.06,.028,.50,.008);
+        for(const dz of [-.18,.18])cyl(ofh,edge,-.16,.24,dz,.08,.18,"y",14);
+        cyl(ofh,alloy,.04,.28,0,.25,.18,"y",24);
+        cyl(ofh,dark,.04,.44,0,.26,.16,"y",24);
+        hoop(ofh,gun,.04,.52,0,.248,.020,"y");
+        // Coolant thermostat boss on front-right timing cover + sealed coolant hardline & rubber hose (BOTH ends connected!)
+        const thermPort=[side+.54,coverY-.82,coverLength*.49];
+        cyl(cover,alloy,thermPort[0],thermPort[1],thermPort[2],.085,.16,"z",16);
+        hoop(cover,chrome,thermPort[0],thermPort[1],thermPort[2]+.06,.082,.015,"z");
+        pipe(cover,metal(0xb8bfc7,.82,.26),.040,[
+          [icX+.26,icY-.12,icZ+icLen*.54],
+          [side+1.14,coverY-.48,coverLength*.24],
+          [side+1.10,coverY-.68,coverLength*.44],
+          thermPort
+        ],false);
+        const ofhPort=[side+.82,coverY-.54,coverLength*.28];
+        cyl(cover,alloy,ofhPort[0],ofhPort[1],ofhPort[2],.060,.12,"z",14);
+        pipe(cover,rubber,.045,[
+          [icX-.10,icY+.04,icZ+icLen*.54],
+          [icX+.08,icY-.22,coverLength*.20],
+          ofhPort
+        ],false);
+
+        // 5) Twin Thick Parallel Arched Matte-Black Charge Pipes from -x twin turbos tightly over rear cover into inner waffle tank
+        //    with gleaming wide polished-stainless coupler sleeves & dual T-bolt clamps (Image 1 top-left!)
+        for(const [zTurbo,zIn,arcH] of [[-.237,-.29,.48],[.237,-.12,.51]]){
+          const zT=zTurbo*length, zP=zIn*coverLength;
+          const entryX=icX-.72, entryY=icY+.22;
+          const cpx=side*.62, cpy=coverY+arcH-.07;
+          pipe(cover,s55Tank,.158,[
+            [-1.54-.20,deck*.52+.18,zT+.08],
+            [-1.78,deck*.88,zT+.02],
+            [-1.68,coverY+.08,zT*.35+zP*.65],
+            [-1.38,coverY+.26,zP],
+            [-side*.36,coverY+arcH,zP],
+            [cpx,cpy,zP],
+            [entryX,entryY,zP]
+          ],false);
+          const coup=group(cover,cpx+.16,cpy-.06,zP);
+          coup.rotation.z=-.38;
+          cyl(coup,chrome,0,0,0,.180,.22,"x",24);
+          hoop(coup,edge,.092,0,0,.186,.022,"x");
+          hoop(coup,edge,-.092,0,0,.186,.022,"x");
+        }
+
+        // 6) 1:1 BMW S55 Sculpted Front & Left Cold-Air Turbo Inlet Ducts (EXACT Image 1 match — NO floating toaster box!):
+        //    6a) HUGE Chunky Front Corrugated Bellows Turbo Inlet curving tightly across the front timing cover right above the black water pump pulley!
+        const bellowsEnd=[-.10,deck*.84,coverLength*.56];
+        const frontIn=[
+          bellowsEnd,
+          [-.76,deck*.68,coverLength*.55],
+          [-1.32,deck*.46,coverLength*.46],
+          [-1.58,deck*.46,.237*length+.42],
+          [-1.54,deck*.52,.237*length+.30]
+        ];
+        pipe(cover,s55Tank,.215,frontIn,false);
+        const frontCurve=new T.CatmullRomCurve3(frontIn.map(a=>V(...a)),false,"centripetal");
+        // 10 tangent-aligned accordion rubber bellows rings + gleaming stainless collar (User Image 1!)
+        for(let k=0;k<10;k++){
+          const t=.045+k*.024, pt=frontCurve.getPointAt(t), tg=frontCurve.getTangentAt(t);
+          const ring=hoop(cover,rubber,pt.x,pt.y,pt.z,.232,.018,"z");
+          ring.quaternion.setFromUnitVectors(V(0,0,1),tg);
+        }
+        {
+          const pt=frontCurve.getPointAt(.015), tg=frontCurve.getTangentAt(.015);
+          const col=cyl(cover,chrome,pt.x,pt.y,pt.z,.228,.095,"y",24);
+          col.quaternion.setFromUnitVectors(V(0,1,0),tg);
+        }
+        // Iconic curved black PCV breather tube connecting the upper silver bellows collar cleanly into the front cylinder head (User Image 1!)
+        pipe(cover,s55Tank,.088,[
+          [bellowsEnd[0]+.02,bellowsEnd[1]+.02,bellowsEnd[2]],
+          [.32,deck+.10,coverLength*.56],
+          [.42,deck+.22,coverLength*.46]
+        ],false);
+        //    6b) Iconic S55 Circular Open Rear-Turbo Intake Snout tucked tightly beside the front-left shoulder of the cover (Image 1 far-left!),
+        //        sweeping cleanly OUTBOARD (x ≈ -2.08) down and back into the rear turbo compressor nose (zero collisions!)
+        const snout=[-side*1.92,coverY-.14,coverLength*.34];
+        const rearIn=[
+          snout,
+          [-2.06,coverY-.52,coverLength*.14],
+          [-2.14,deck*.52+.14,-.237*length+.52],
+          [-1.78,deck*.52+.02,-.237*length+.38],
+          [-1.54,deck*.52,-.237*length+.30]
+        ];
+        pipe(cover,s55Tank,.195,rearIn,false);
+        // Open hollow circular rolled intake mouth + gleaming stainless band clamp (Image 1 far-left!)
+        cyl(cover,s55Tank,snout[0],snout[1],snout[2]+.06,.218,.16,"z",28);
+        cyl(cover,metal(0x050608,.05,.92),snout[0],snout[1],snout[2]+.13,.178,.04,"z",24);
+        hoop(cover,edge,snout[0],snout[1],snout[2]+.14,.198,.020,"z");
+        hoop(cover,chrome,snout[0],snout[1],snout[2]-.04,.208,.018,"z");
+      }else if(family==="B58"){
+        // Real BMW B58 (b58.jpg): deep matte-black stepped composite valve cover, rear PCV box, single rear HPFP & +x DI rail
+        const b58Matte=metal(0x16181c,.14,.68);
+        box(cover,b58Matte,0,coverY+.08,0,side*1.86,.13,coverLength*.96,.042);
+        box(cover,dark,-side*.24,coverY+.17,-.28*coverLength,side*1.05,.09,coverLength*.36,.03);
+        cyl(cover,alloy,side*.42,coverY+.22,-.26*coverLength,.14,.14,"y",18);
+        cyl(cover,chrome,side*.42,coverY+.295,-.26*coverLength,.085,.045,"y",14);
+        cyl(cover,chrome,side*.88,coverY+.155,0,.032,coverLength*.88,"z",14);
+        for(let k=0;k<6;k++){
+          const z=(k-2.5)*pitch;
+          box(cover,dark,-.04,coverY+.165,z,.21,.055,.17,.016);
+          pipe(cover,chrome,.013,[[side*.88,coverY+.155,z],[side*.58,coverY+.225,z],[side*.14,coverY+.175,z]]);
+        }
+        cyl(cover,dark,side*.20,coverY+.20,coverLength*.40,.155,.10,"y",20);
       }else if(inline){
-        const crown=family==="S55"?.26:family==="B58"?.195:.31;
-        const stations=family==="B58"?[[-.49,.65],[-.44,1.0],[-.23,1.08],[.11,1.02],[.24,.84],[.43,.80],[.48,.55]]:
-          [[-.485,.61],[-.44,.9],[-.28,.98],[.22,1],[.34,.92],[.46,.86],[.49,.67]];
-        housing(cover,coverFinish,stations.map(([z,k])=>[z*coverLength,k*side,coverY+.069,coverY+.145+(crown-.145)*k]));
-      }else if(family!=="S63")box(cover,gun,0,coverY+.122,0,side*1.76,.085,coverLength*.94,.036);
-      for(let k=0;k<(family==="S85"||family==="S63"||flat?0:family==="S58"?6:4);k++){
-        const rib=box(cover,gun,side*.14+k*.053,coverY+(family==="S55"?.255:family==="B58"?.195:.30),0,.03,.048,coverLength*.59);
-        if(family==="S58")rib.rotation.y=-.05;
+        const stations=[[-.485,.61],[-.44,.9],[-.28,.98],[.22,1],[.34,.92],[.46,.86],[.49,.67]];
+        housing(cover,coverFinish,stations.map(([z,k])=>[z*coverLength,k*side,coverY+.069,coverY+.145+.165*k]));
+      }else if(family!=="S63"&&!flat)box(cover,gun,0,coverY+.122,0,side*1.76,.085,coverLength*.94,.036);
+      for(let k=0;k<(family==="S85"||family==="S65"||family==="S63"||family==="S58"||family==="S55"||family==="B58"||isM156||flat?0:4);k++){
+        box(cover,gun,side*.14+k*.053,coverY+.30,0,.03,.048,coverLength*.59);
       }
       }
-      if(i===0 && !kit.lid){
-        const cap=group(cover,0,family==="S63"?.17:flat?.08:family==="S85"?.041:family==="B58"?.05:inline?.115:0,0);
+      if(i===0 && !kit.lid && family!=="S55" && family!=="S58" && family!=="B58"){
+        const cap=group(cover,0,family==="S63"?.17:flat?.08:family==="S85"?.041:inline?.115:0,0);
         cyl(cap,rubber,-.18,coverY+.18,coverLength*.355,.174,.11);
         hoop(cap,gun,-.18,coverY+.238,coverLength*.355,.145,.015,"y");
         box(cap,carbon,-.18,coverY+.251,coverLength*.355,.28,.041,.068,.014);
@@ -12489,7 +13183,7 @@ function assembleMotor(p,spec,outer){
   for(let i=0;i<outlets;i++){
     const d=i?-1:1;
     const z=inline&&turbos===2?(i?-.237:.237)*length:-.12*length;
-    const pos=inline?[1.54,deck*.52,z]:hot?[d*.56,head*(family==="S63"?.76:.52),z]:
+    const pos=inline?[bmwI6?-1.54:1.54,deck*.52,z]:hot?[d*.56,head*(family==="S63"?.76:.52),z]:
       rearBoxer?[d*(turbos?3.32:3.05),-1.47,-front+.25]:flat?[d*1.98,-1.12,z]:[d*(head*.71+1),.65,z];
     destinations.push(pos);
   }
@@ -12546,7 +13240,7 @@ function assembleMotor(p,spec,outer){
       [to[0]*.30,laneY,port.z*.46+to[2]*.54],
       junction
     ];
-    const path=family==="B58"?[from,elbow,[to[0]-.38,to[1]+.58,branch[2]],branch]:rearBoxer ? [from,elbow,
+    const path=family==="B58"?[from,elbow,[to[0]-.38,to[1]+.58,branch[2]],branch]:family==="S55"?[from,[from[0]-.28,from[1]-.08,port.z],[to[0]+.18,to[1]+.56,port.z*.35+branch[2]*.65],branch]:rearBoxer ? [from,elbow,
       [from[0]+sign*(.25+.34*rank),to[1]-.32-.17*rank,port.z],
       [to[0]+sign*(.61+.34*rank),to[1]-.38,branch[2]+.08],
       [to[0]+sign*.58,to[1]+.09,branch[2]],branch]
@@ -12558,10 +13252,10 @@ function assembleMotor(p,spec,outer){
       [from,elbow,[to[0]+sign*.16,to[1]+.59,from[2]*.42+branch[2]*.58],branch];
     if(outer){
       portFlange(from,world(rows[port.b],sign,0,0),headerRadius,alloy);
-      pipe(fixed,sectionPipe,headerRadius,path,!s63,"header");
+      pipe(fixed,family==="S55"?iron:sectionPipe,headerRadius,path,!s63,"header");
       if(!s63 && members.length>1 && !completedCollectors.has(i)){
         completedCollectors.add(i);
-        pipe(fixed,sectionPipe,headerRadius*1.36,[
+        pipe(fixed,family==="S55"?iron:sectionPipe,headerRadius*1.36,[
           [outlet[0],outlet[1],outlet[2]-spread],outlet,
           [outlet[0],outlet[1],outlet[2]+spread]
         ]);
@@ -12580,7 +13274,13 @@ function assembleMotor(p,spec,outer){
     const d=x>0?1:-1;
     if(rearBoxer)return [x,turbos?y:y+.24,-front-.57];
     if(family==="S63")return [d*1.12,-1.62,-front-2.05];
-    return [inline && outlets===2 ? (i? 2.31:1.55) : x+d*(hot?.15:.31),
+    if(family==="S55"){
+      // Transform desired horizontal underbody tunnel exit (world x = ∓0.44, y = -2.14) back into 30°-rolled engine-local coords.
+      // Outer front-turbo downpipe (i=0) feeds the outer (-x) tunnel pipe; rear-turbo downpipe (i=1) feeds the inner (+x) pipe — zero pipe crossing!
+      const wx=i?.44:-.44, wy=-2.14, c30=Math.cos(PI/6), s30=Math.sin(PI/6);
+      return [wx*c30+wy*s30, -wx*s30+wy*c30, -front-1.35];
+    }
+    return [inline && outlets===2 ? d*(i?2.31:1.55) : x+d*(hot?.15:.31),
       flat?-1.46:-.72,-front-1.10];
   };
   for(const [i,[x,y,z]] of destinations.entries()){
@@ -12687,6 +13387,22 @@ function assembleMotor(p,spec,outer){
       const outletLip=hoop(unit,edge,d*.40,.17,.12,.099,.013);
       outletLip.quaternion.setFromUnitVectors(V(0,0,1),V(d*.07,.05,.07).normalize());
       pipe(unit,bronze,.026,[[.33*d,.14,-.22],[.4*d,-.07,-.32],[.21*d,-.15,-.34]]);
+      if(family==="S55"){
+        // Live-animated Electronic Wastegate (EWG) stepper pod + moving crank arm & stainless pushrod (turbo_side.jpg!)
+        box(unit,dark,-.36,-.12,-.04,.22,.24,.24,.040);
+        cyl(unit,alloy,-.46,-.12,-.04,.082,.07,"x",16);
+        const ewgPivot=group(root,x-.46,y-.12,z-.04);
+        ewgPivot.name="S55 電子洩壓閥連桿 "+(i+1);
+        cyl(ewgPivot,chrome,0,-.06,0,.028,.14,"y",12);
+        pipe(ewgPivot,chrome,.022,[[0,-.12,0],[.02,-.16,-.14],[.22,-.14,-.24]]);
+        updates.push(()=>{
+          const open=clamp(motion.wastegateOpen??1,0,1);
+          ewgPivot.rotation.x = -.42 + open * .72;
+        });
+        // Braided stainless turbo oil feed line + brass banjo bolt from block gallery into CHRA
+        pipe(fixed,metal(0x8e959e,.74,.34),.024,[[-.96,y+.22,z],[x+.24,y+.28,z],[x,y+.24,z]]);
+        cyl(unit,bronze,0,.25,0,.048,.055,"y",6);
+      }
       const drain=[x+d*.12,y-.68,z-.10];
       cyl(fixed,bronze,...drain,.055,.10,"y",6);
       pipe(fixed,gun,.035,[[x,y-.32,z-.19],[x,y-.52,z-.15],drain]);
@@ -12751,7 +13467,7 @@ function assembleMotor(p,spec,outer){
       const end=[...plenums[i%plenums.length]];
       if(cooler==="top")end.splice(0,3,-.82+(i?-.26:.26),topY+.02,.06+length*.33);
       else if(outlets>plenums.length)end[0]+=(i?-.24:.24);
-      if(outer)cyl(fixed,gun,...end,.224,.29,"z");
+      if(outer && family!=="S55")cyl(fixed,gun,...end,.224,.29,"z");
       else{
         flow(cold,.16,[[x,y,z+.33],[x,y+.10,z+.23],start]);
         if(cooler==="top")flow(charge,.18,[end,[-.82,topY+.02,length*.36],[-1.12,topY-.06,front+.12],[-1.32,deck+.58,front],plenums[0]]);
@@ -12765,7 +13481,7 @@ function assembleMotor(p,spec,outer){
       }else{
         const face=front+.61+(rearBoxer?0:i*.43);
         const points=[start,[x+d*.25,y+.7,z],[x+d*.18,y+.81,face]];
-        if(cooler==="external"){
+        if(cooler==="external" && family!=="S55"){
           if(!outer)flow(charge,.18,[[x,y+.81,face-.17],[x,y+1.18,face]]);
           else if(family==="S63" && /F90/i.test(p.name+" "+p.id)){
             const caseGroup=group(fixed,x,y+.95,face);
@@ -12783,20 +13499,25 @@ function assembleMotor(p,spec,outer){
           }
         }
         const outlet=[end[0],end[1],face];
-        if(cooler==="external"){
+        if(family==="S55"){
+          // S55 uses its sculpted top-mount charge cooler & twin arched over-head charge pipes directly on the cover.
+        }else if(cooler==="external"){
           chargeTube(fixed,carbon,.175,[...points.slice(0,-1),[x,y+.81,face-.17]],true);
           chargeTube(fixed,carbon,.175,[[x,y+1.18,face],[x,y+1.52,face],outlet,end],true);
         }else{
-          // S58 & B58 route charge pipes around the front of the timing cover into the integrated intercooler plenum.
-          const fwdZ=front+.42+i*.20, fwdY=deck-.05+i*.18;
-          chargeTube(fixed,carbon,.165,[start,[x+.22,y+.46,z+.28],[x+.24,fwdY,fwdZ],[0,fwdY-.08,fwdZ+.06],[end[0],fwdY,fwdZ],outlet,end],true);
+          // S58 & B58 route charge pipes cleanly in front of the timing cover & clear of the front belt pulleys.
+          const fwdZ=front+.52+i*.18, fwdY=deck*.56+i*.18;
+          chargeTube(fixed,carbon,.145,[start,[x+d*.20,y+.42,z+.24],[x+d*.22,fwdY,fwdZ],[0,fwdY,fwdZ+.06],[end[0],fwdY,fwdZ],end],true);
         }
       }
       const intakeX=rearBoxer?x+d*.73:hot?d*(head*.71+1.64):x+d*1.05;
       const inlet=[intakeX,y+.89,z+.76];
       const duct=hot?[[x,y,z+.33],[x,y+.17,z+.84],[x,y+1.85,z+1.04],[intakeX*.71,y+1.91,z+1.04],[intakeX,y+1.57,z+.76],[intakeX,y+1.31,z+.76]]:
         [[x,y,z+.33],[x,y,z+.63],[intakeX,y+.16,z+.85],inlet];
-      if(!outer)flow(cold,.179,duct.slice().reverse());
+      if(family==="S55"){
+        // S55 cold-air turbo inlets are sculpted directly on the engine assembly (no floating generic airboxes!)
+        if(!outer)flow(cold,.17,[[x,y+.4,z+.75],[x,y,z+.33]]);
+      }else if(!outer)flow(cold,.179,duct.slice().reverse());
       else{
       pipe(fixed,rubber,.179,duct,true,"duct");
       cyl(fixed,gun,intakeX,y+(hot?1.37:.81),z+.76,.199,.14);
@@ -12830,12 +13551,34 @@ function assembleMotor(p,spec,outer){
         [d*1.15,-1.42,-front-1.80],
         [endX,outletY,endZ+.90],
         [endX,outletY,endZ]
-      ]:[[x,startY,outletZ],
+      ]:family==="S55"?(i===0?[
+        // 1:1 BMW S55 front-turbo (cyl 1-3) close-coupled primary-cat downpipe:
+        // stays strictly OUTSIDE the -x block flank, clears ABOVE & OUTBOARD of the -x engine mount bracket (z≈-0.38),
+        // and runs below the rear turbo before sweeping inward behind the oil pan & bellhousing.
+        [x,y,z-.34],
+        [x-.42,y-.34,z-.66],
+        [x-.74,y-.82,z-1.52],
+        [x-.58,y-1.78,-front-.16],
+        [(x-.58)*.32+endX*.68,outletY+.14,endZ+.76],
+        [endX,outletY,endZ+.34],
+        [endX,outletY,endZ]
+      ]:[
+        // 1:1 BMW S55 rear-turbo (cyl 4-6) close-coupled primary-cat downpipe:
+        // descends cleanly outside the rear block/bellhousing parallel to the front downpipe.
+        [x,y,z-.34],
+        [x-.18,y-.56,z-.74],
+        [x-.20,y-1.38,-front-.18],
+        [endX-.06,outletY+.24,endZ+.78],
+        [endX,outletY,endZ+.34],
+        [endX,outletY,endZ]
+      ]):[[x,startY,outletZ],
         [x,y-.22,z-.62],
         [(x+endX)*.5,(y+outletY)*.5,Math.min(z-1.02,-front*.55)],
         [endX,outletY,endZ+1.00],
         [endX,outletY,endZ]];
-      const bore=clamp((p.audio.modelFrontDiameter??exhaustSizeDefaults(p).modelFrontDiameter)/200,.125,.6);
+      const bore=family==="S55"
+        ? clamp((p.audio.modelMidDiameter??exhaustSizeDefaults(p).modelMidDiameter)/200,.125,.6)
+        : clamp((p.audio.modelFrontDiameter??exhaustSizeDefaults(p).modelFrontDiameter)/200,.125,.6);
       if(outer){
         heatSources.push({parent:root,point:V(...down[Math.min(2,down.length-1)]),radius:bore*1.7,kind:"downpipe"});
         if(family==="S63"){
@@ -12876,6 +13619,26 @@ function assembleMotor(p,spec,outer){
             ring.quaternion.setFromUnitVectors(V(0,0,1),flexAxis);
           }
         }
+        if(family==="S55"){
+          // 1:1 BMW S55 close-coupled spun-stainless primary catalytic converter + O2 sensor + braided flex bellows (Image 1!)
+          const ca=V(...down[1]),cb=V(...down[2]),cAxis=cb.clone().sub(ca);
+          const cLen=Math.min(1.15,cAxis.length()*.92), cMid=ca.clone().lerp(cb,.48);
+          const cat=group(fixed,...cMid.toArray());cat.name="S55 主觸媒 "+(i+1);
+          cat.quaternion.setFromUnitVectors(V(0,1,0),cAxis.clone().normalize());
+          const prof=[[bore*.98,-cLen*.50],[bore*1.26,-cLen*.32],[bore*1.32,cLen*.28],[bore*.98,cLen*.50]];
+          mesh(cat,new T.LatheGeometry(prof.map(([r,h])=>new T.Vector2(r,h)),32),hotDownpipe,0,0,0);
+          for(const h of [-.48,.48])hoop(cat,edge,0,h*cLen,0,bore*1.04,.024,"y");
+          // Pre-cat & post-cat O2 sensors protruding from primary catalyst cone (Image 1)
+          cyl(cat,bronze,bore*1.25,-cLen*.34,0,.048,.16,"x",10);
+          cyl(cat,chrome,bore*1.36,-cLen*.34,0,.032,.12,"x",10);
+          // Braided stainless flex bellows right before twin parallel exit flange (Image 1 bottom-right)
+          const fa=V(...down[down.length-3]),fb=V(...down[down.length-2]),fAxis=fb.clone().sub(fa).normalize();
+          for(let k=0;k<7;k++){
+            const pt=fa.clone().lerp(fb,(k+.5)/7);
+            const ring=mesh(fixed,new T.TorusGeometry(bore*1.08,.020,8,24),gun,...pt.toArray());
+            ring.quaternion.setFromUnitVectors(V(0,0,1),fAxis);
+          }
+        }
       }else flow(spent,bore,[[x,turbos?y:y+.24,turbos?z-.28:z-.14],...down]);
     }
   }
@@ -12892,7 +13655,7 @@ function assembleMotor(p,spec,outer){
     cyl(fixed,alloy,.82,-.78,front-.20,.17,.34,"x");
     pipe(fixed,rubber,.065,[[.95,-.78,front-.2],[1.18,-.93,front-.40],[1.21,-.93,front-.85],[.79,-.86,front-1.04]],true);
   }
-  if(outer){
+  if(outer && family!=="S55"){
     // Oil filter, service lines and wiring follow the bank and sump dimensions.
     const x=inline?-.96:flat?-.61:0, y=flat?.91:hot?.88:1.54;
     socket(fixed,alloy,[x,y-.34,front-.35],[inline?-.53:0,inline?y-.42:.17,front-.35],.151);
@@ -12944,7 +13707,7 @@ function assembleMotor(p,spec,outer){
     for(let j=0;j<12;j++)cyl(fixed,alloy,x+.253*Math.cos(j*PI/6),y,front-.35+.253*Math.sin(j*PI/6),.016,.56,"y",8);
     line(fixed,rubber,.067,[[x,y-.36,front-.35],[x-.17,y-.56,front-.35],[x-.18,.26,front-.44],[-.94,.03,front-.44]]);
   }
-  if(outer&&!turbos&&(family!=="S85"||kit.chamberShape))for(const [x,y,z] of plenums){
+  if(outer&&!turbos&&((family!=="S85"&&family!=="S65"&&!isM156)||kit.chamberShape))for(const [x,y,z] of plenums){
     const d=x<0?-1:1;
     pipe(fixed,rubber,.224,[[x,y,z],[x,y,z+.48],[x+d*.69,y-.23,z+.51],[x+d*.91,y-.47,z+.22]],true);
     if(airCleanerMode)cleaner(x+d*.91,y-.47,z+.22,-1);else box(fixed,carbonAirbox?edge:carbon,x+d*.94,y-.49,z-.03,.74,.72,.86,.125);
@@ -13120,7 +13883,7 @@ function assembleMotor(p,spec,outer){
     const brassHanger=new T.MeshStandardMaterial({color:0xd8a852,metalness:.85,roughness:.28});
     if(!isExterior)for(const m of [steel,brushedTi,seam,weldGold]){m.transparent=true;m.opacity=.36;m.depthWrite=false}
     const add=(g,m,x,y,z)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);o.userData.exhaust=true;root.add(o);return o};
-    const tube=(points,r,mat=steel,endRadius=r)=>{
+    const tube=(points,r,mat=steel,endRadius=r,sealEnd=true)=>{
       const curve=new T.CatmullRomCurve3(points.map(V),false,"centripetal");
       if(!isExterior){
         const bridge=points.length===2&&points[0][0]*points[1][0]<0;
@@ -13174,6 +13937,13 @@ function assembleMotor(p,spec,outer){
         pos.needsUpdate=true;geometry.computeVertexNormals();
       }
       add(geometry,mat,0,0,0);
+      if(isExterior){
+        // Weld solid joint spheres at both open ends of every exhaust tube so angled seams never expose hollow gaps.
+        const capMat=mat.vertexColors?steel:mat;
+        const p0=points[0], p1=points[points.length-1];
+        add(new T.SphereGeometry(r*.995,16,12),capMat,p0[0],p0[1],p0[2]);
+        if(sealEnd)add(new T.SphereGeometry(endRadius*.995,16,12),capMat,p1[0],p1[1],p1[2]);
+      }
       if(isExterior && points.length>=3){
         // Subtle TIG weld rings along mandrel-bent mid/rear joints
         for(const t of [.32,.68]){
@@ -13258,6 +14028,16 @@ function assembleMotor(p,spec,outer){
         const act=add(new T.CylinderGeometry(.11,.11,.22,12),dark,x+sideSign*radius*1.15,y+.22,end+length*.85);
         act.rotation.z=-sideSign*Math.PI*.2;
         add(new T.CylinderGeometry(.025,.025,.28,8),brassHanger,x+sideSign*radius*.95,y+.12,end+length*.85);
+        // Live-animated stainless exhaust butterfly valve flap inside the outer tailpipe throat!
+        const flapGroup=new T.Group();
+        flapGroup.position.set(x,y,end+length*.72);
+        flapGroup.userData.exhaust=true;
+        const disc=new T.Mesh(new T.CylinderGeometry(inside*.92,inside*.92,.018,24),lip);
+        disc.rotation.x=Math.PI/2;
+        const shaft=new T.Mesh(new T.CylinderGeometry(.016,.016,inside*2.05,8),brassHanger);
+        flapGroup.add(disc,shaft);
+        root.add(flapGroup);
+        exhaustValveFlaps.push(flapGroup);
       }
       flowEmitters.push({x,y,z:end-.03,r:inside});
     };
@@ -13311,13 +14091,14 @@ function assembleMotor(p,spec,outer){
     const total=shortRear?start+front+2.84:placement==="rear"?9.6:placement==="mid"?Math.max(13,wheelbase*.52):wheelbase*.90+5;
     const sizes={...exhaustSizeDefaults(p),...p.audio};
     const r=clamp(sizes.modelMidDiameter/200,.125,.6);
-    const frontRadius=clamp(sizes.modelFrontDiameter/200,.125,.6);
-    const rearRadius=clamp(sizes.modelRearDiameter/200,.125,.6);
+    const frontRadius=r;
+    const rearRadius=r;
     const tipRadius=clamp(sizes.modelTipDiameter/200,.175,.8);
     const low=new T.Box3().setFromObject(installation,true).min.y;
-    const y=Math.min(-1.94,low-.45), mid=start-total*.49,tail=start-total;
+    const s55Stock=engineArchitecture(p).family==="S55" && (!kit || kit==="f80");
+    const y=s55Stock?sources[0].y:Math.min(-1.94,low-.45), mid=start-total*.49,tail=start-total;
     const dual=sources.length===2, cross=dual?p.audio.crossPipe:0;
-    const gap=Math.max(.72,1.95*r),join=mid+1.15,split=mid-1.15;
+    const gap=s55Stock?.44:Math.max(.72,1.95*r),join=mid+1.15,split=mid-1.15;
     const sides=dual?[-1,1]:[0];
     const compact=placement==="rear",canLen=compact?1.45:rearLength;
     const canZ=tail+canLen*.5;
@@ -13388,12 +14169,16 @@ function assembleMotor(p,spec,outer){
       const overlap=source.clone().addScaledVector(tangent,-.08);
       const lead=source.clone().addScaledVector(tangent,.85);
       const z0=start-(compact?2.10:2.85);
-      // Smooth 3D mandrel S-bend from engine exit down to the underbody tunnel (coaxial at the V-band joint).
-      const zPre=z0+1.15;
-      const bendA=[source.x+(x-source.x)*.25,source.y+(y-source.y)*.38,lead.z+(zPre-lead.z)*.34];
-      const bendB=[source.x+(x-source.x)*.75,source.y+(y-source.y)*.86,lead.z+(zPre-lead.z)*.72];
-      const entry=tube([overlap.toArray(),source.toArray(),lead.toArray(),bendA,bendB,[x,y,zPre]],frontRadius,frontPipeMat,r);
-      tube([[x,y,zPre+.04],[x,y,z0],[x,y,(z0+join)*.5],[x,y,join]],r,frontPipeMat);
+      // Smooth continuous mandrel S-bend from engine exit all the way to the underbody join (never reverses in Z).
+      if(s55Stock){
+        // 1:1 F80 M3: coaxial zero-kink twin parallel 60mm pipes straight off the downpipe flanges!
+        tube([[source.x,y,source.z+.06],[x,y,source.z-.65],[x,y,z0],[x,y,join]],frontRadius,frontPipeMat,r);
+      }else{
+        const zPre=Math.min(lead.z-.45,z0+1.15);
+        const bendA=[source.x+(x-source.x)*.25,source.y+(y-source.y)*.38,lead.z+(zPre-lead.z)*.34];
+        const bendB=[source.x+(x-source.x)*.75,source.y+(y-source.y)*.86,lead.z+(zPre-lead.z)*.72];
+        tube([overlap.toArray(),source.toArray(),lead.toArray(),bendA,bendB,[x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]],frontRadius,frontPipeMat,r);
+      }
       if(isExterior){
         // Sleek V-band flange sleeve + clamp collar aligned with the engine exit tangent.
         const flange=add(new T.CylinderGeometry(frontRadius*1.03,frontRadius*1.03,.10,24),seam,...source.toArray());
@@ -13406,7 +14191,17 @@ function assembleMotor(p,spec,outer){
       const axis=V([0,0,-1]);
       // S63 catalysts are already attached to the rear downpipes.
       const s63CloseCoupled=engineArchitecture(p).family==="S63";
-      if(!s63CloseCoupled){
+      if(s55Stock){
+        // 1:1 F80 M3 stock exhaust (f80_exh.jpg): twin parallel 60mm pipes straight off the downpipe flanges,
+        // staggered compact cylindrical secondary catalysts (primary cats are already close-coupled on the downpipes!).
+        const catZ=z0-1.05+(i?.55:-.15), catLen=1.18;
+        const catProf=[[r,-.5],[r*1.36,-.34],[r*1.36,.34],[r,.5]];
+        const catGeo=new T.LatheGeometry(catProf.map(([cr,ch])=>new T.Vector2(cr,ch*catLen)),32);
+        const cat=add(catGeo,frontPipeMat,x,y,catZ);
+        cat.quaternion.setFromUnitVectors(V([0,1,0]),axis);
+        for(const sign of [-1,1])vBandClamp(x,y,catZ+sign*catLen*.49,r*1.01);
+        sensor(x,catZ+catLen*.52);
+      }else if(!s63CloseCoupled){
       // Spun-metal catalytic converter seamlessly welded onto the front midpipe
       const catProf=[[r,-.5],[r*1.40,-.30],[r*1.42,.30],[r,.5]];
       const catGeo=new T.LatheGeometry(catProf.map(([cr,ch])=>new T.Vector2(cr,ch*length)),32);
@@ -13415,7 +14210,7 @@ function assembleMotor(p,spec,outer){
       for(const sign of [-1,1])vBandClamp(x,y,z+sign*length*.49,r*1.01);
       if(!compact)sensor(x,z+length*.5+.125);
       }
-      flexBellows(V([x,y,join+(z0-join)*.18]),axis,r,compact?.43:.72);
+      if(!s55Stock)flexBellows(V([x,y,join+(z0-join)*.18]),axis,r,compact?.43:.72);
       if(cross===3){
         tube([[x,y,join],[x*.76,y,mid+.76],[x*.24,y,mid+.46],[0,y,mid+.39]],r);
       }else if(cross===1||cross===5){
@@ -13474,14 +14269,14 @@ function assembleMotor(p,spec,outer){
       if(isExterior)vBandClamp(d*sx,y,tail+fitZ(routeStart),r);
       path(d,[[sx,routeStart],...points],r,rearRadius);
     };
-    function pressed(x,z,h,outline){
+    function pressed(x,z,h,outline,shellMat=brushedTi){
       const s=new T.Shape();
       if(x<0)outline=outline.map(([u,v])=>[-u,v]).reverse();
       outline.forEach(([a,b],i)=>i?s.lineTo(a,b*factor):s.moveTo(a,b*factor));
       s.closePath();
       const body=new T.ExtrudeGeometry(s,{depth:h-.22,bevelSize:.12,bevelThickness:.11,bevelSegments:5});
       body.rotateX(-Math.PI/2);
-      add(body,brushedTi,x,y-h/2+.11,tail+fitZ(z));
+      add(body,shellMat,x,y-h/2+.11,tail+fitZ(z));
       // Rolled center crimp seam flange + subtle TIG weld edge
       const edge=new T.ExtrudeGeometry(s,{depth:.048,bevelSize:.14,bevelThickness:.022,bevelSegments:3});
       edge.rotateX(-Math.PI/2);
@@ -13497,7 +14292,7 @@ function assembleMotor(p,spec,outer){
         for(let k=0;k<ribs;k++){
           const rx=cx+(ribs===1?0:(k/(ribs-1)-.5)*spanX);
           for(const sy of [-1,1])
-            add(new T.BoxGeometry(.10,.025,Math.max(.35,spanZ)),brushedTi,x+rx,y+sy*(h/2+.006),tail+fitZ(z)-cz);
+            add(new T.BoxGeometry(.10,.025,Math.max(.35,spanZ)),shellMat,x+rx,y+sy*(h/2+.006),tail+fitZ(z)-cz);
         }
         // Dual stainless hanger rods with rubber isolator bushings
         for(const a of [-Math.max(.48,spanX*.36),Math.max(.48,spanX*.36)]){
@@ -13520,7 +14315,7 @@ function assembleMotor(p,spec,outer){
       const startZ=inletZ+(hasCollar?.18:0), endZ=reducerZ-.06;
       const dz=startZ-endZ;
       tube([[d*x,y,startZ],[d*x,y,startZ-.22*dz],
-        [d*tx,y,endZ+.26*dz],[d*tx,y,endZ]],rearRadius,steel,tubeRadius);
+        [d*tx,y,endZ+.26*dz],[d*tx,y,endZ]],rearRadius,steel,tubeRadius,false);
       if(isExterior){
         const weld=add(new T.TorusGeometry(tubeRadius*1.04,tubeRadius*.08,8,22),heatTint?weldGold:seam,d*tx,y,reducerZ);
         weld.rotation.y=0;
@@ -13566,12 +14361,15 @@ function assembleMotor(p,spec,outer){
         });
       },
       f80(){
-        pressed(0,1.25,1.38,[[-3.94,.61],[-2.45,1.03],[2.45,1.03],[3.94,.61],[3.94,-.82],[2.7,-1.12],[-2.7,-1.12],[-3.94,-.82]]);
-        pressed(0,11.77,.96,[[-1.24,1.24],[1.24,1.24],[1.24,-.94],[.8,-1.43],[-.8,-1.43],[-1.24,-.94]]);
+        // 1:1 F80 M3 stock exhaust (f80_exh.jpg):
+        // Compact ribbed stainless center resonator + wide sweeping Y-pipes + iconic satin-black painted transverse rear muffler + quad M tips
+        const f80BlackCan=isExterior && !isTi ? new T.MeshStandardMaterial({color:new T.Color(0x181b20).convertSRGBToLinear(),metalness:.36,roughness:.54}) : brushedTi;
+        pressed(0,1.28,1.18,[[-3.82,.56],[-2.40,.98],[2.40,.98],[3.82,.56],[3.82,-.76],[2.62,-1.04],[-2.62,-1.04],[-3.82,-.76]],f80BlackCan);
+        pressed(0,11.6,.72,[[-.96,1.38],[.96,1.38],[.96,-1.10],[.64,-1.48],[-.64,-1.48],[-.96,-1.10]]);
         pair(d=>{
-          feed(d,[[gap,9.12],[1.07,6.2,.28],[2.18,4.4,.38],[2.91,1.72]]);
-          exitPipe(d,2.09,.38,2.29,-1.52,.43,false);
-          exitPipe(d,3.46,.38,3.43,-1.4,.43,true);
+          feed(d,[[gap,9.4],[.82,6.8,.22],[1.98,4.5,.34],[2.84,1.82]]);
+          exitPipe(d,2.14,.38,2.24,-1.52,.41,false);
+          exitPipe(d,3.40,.38,3.38,-1.40,.41,true);
         });
       },
       tuned(){
@@ -13587,9 +14385,9 @@ function assembleMotor(p,spec,outer){
       },
       b58(){
         if(lanes.length===1){
-          const startR=merged?r*1.18:r;
+          const startR=r;
           if(isExterior)vBandClamp(0,y,tail+fitZ(routeStart),startR);
-          path(1,[[0,routeStart],[0,10.7],[.55,7.6,.35],[.55,4.43,.48],[-1.13,1.86]],startR,rearRadius*1.12);
+          path(1,[[0,routeStart],[0,10.7],[.55,7.6,.35],[.55,4.43,.48],[-1.13,1.86]],startR,rearRadius);
         }else pair(d=>feed(d,[[gap,8],[1.18,5,.36],[1.34,1.97]]));
         oval(0,12.26,lanes.length===1?1.54:2.8,1.24,2.62);
         pressed(0,1.16,1.31,[[-3.62,.72],[-2.95,1.12],[2.95,1.12],[3.62,.72],[3.62,-.97],[-3.62,-.97]]);
@@ -13612,7 +14410,7 @@ function assembleMotor(p,spec,outer){
       },
       gtr(){
         // R35 GT-R Titanium Y-pipe -> large-bore single mid-pipe w/ bullet resonator -> twin-barrel transverse rear muffler -> quad burnt-Ti tips
-        if(lanes.length===1)path(1,[[0,routeStart],[0,10.8],[.28,6.8,.25],[0,2.65]],r*1.18);
+        if(lanes.length===1)path(1,[[0,routeStart],[0,10.8],[.28,6.8,.25],[0,2.65]],r);
         else pair(d=>feed(d,[[gap,10.5],[.95,6.2,.25],[.85,2.65]]));
         oval(0,11.8,lanes.length===1?1.42:2.4,1.18,2.55);
         can(0,y,tail+fitZ(1.45),6.95,1.38,2.15*factor);
@@ -13634,7 +14432,7 @@ function assembleMotor(p,spec,outer){
     const midEnd=compact?split-.72:split-Math.min(midLength+1.16,total*.19);
     const midStart=merged?mid+.39:split;
     for(const d of lanes){
-      const x=d*gap,rad=merged?r*1.25:r;
+      const x=d*gap,rad=r;
       tube([[x,y,midStart],[x,y,midEnd]],rad);
       if(model.resonator!=="straight" && !(compact && model.resonator===undefined)){
         const len=Math.min(midLength,(midStart-midEnd)*.83);
@@ -13893,6 +14691,7 @@ function assembleMotor(p,spec,outer){
     const add=(parent,geometry,material,x,y,z)=>{
       const o=new T.Mesh(geometry,material);o.position.set(x,y,z);parent.add(o);return o;
     };
+    supportFrame.rotation.z = -installation.rotation.z;
     const x=halfWidth+.25, z=-length*.08, top=bottom+.48, base=bottom-.15;
     add(supportFrame,new T.BoxGeometry(x*2+.56,.13,.48),metal,0,base-.065,z);
     for(const d of [-1,1]){
@@ -13901,13 +14700,15 @@ function assembleMotor(p,spec,outer){
         add(supportFrame,new T.CylinderGeometry(.24,.24,.045,20),cap,d*x,y,z);
       for(const dz of [-.16,.16])
         add(supportFrame,new T.CylinderGeometry(.037,.037,.045,6),cap,d*x,base+.027,z+dz);
-      const start=new T.Vector3(d*(halfWidth-.16),bottom+.82,z);
-      const end=new T.Vector3(d*x,base+.43,z);
+      // Anchor start directly onto the lower crankcase flank (safely above oil pan & clear of exhaust)
+      const isRolled=Math.abs(installation.rotation.z)>.05;
+      const start=isRolled ? new T.Vector3(d*.95,-.24,z) : new T.Vector3(d*(halfWidth-.16),bottom+.82,z);
+      const end=new T.Vector3(d*x,base+.43,z).applyAxisAngle(new T.Vector3(0,0,1),-installation.rotation.z);
       const delta=end.clone().sub(start);
       const bracket=add(engineRoot,new T.BoxGeometry(delta.length()+.12,.12,.28),metal,
-        (start.x+end.x)/2,(start.y+end.y)/2,z);
+        (start.x+end.x)/2,(start.y+end.y)/2,(start.z+end.z)/2);
       bracket.quaternion.setFromUnitVectors(new T.Vector3(1,0,0),delta.normalize());
-      add(engineRoot,new T.CylinderGeometry(.065,.065,.14,6),cap,d*x,base+.43,z);
+      add(engineRoot,new T.CylinderGeometry(.065,.065,.14,6),cap,end.x,end.y,end.z);
     }
   }
   const fitModel = () => {
@@ -13955,8 +14756,9 @@ function assembleMotor(p,spec,outer){
   const buildEngine3D = (p) => {
     gasPaths.length=0;updateAssembly=null; updateModelHeat=null; exhaustThermalSurfaces=[]; heatSources=[]; turboAngles=[];
     const showingS85Exhaust=!focusEngine && showExhaust && engineArchitecture(p).family==="S85";
-    yaw=targetYaw=!focusEngine && p.layout==="flat"?2.44:showingS85Exhaust?1.56:showExhaust && !focusEngine?1.30:isExterior?DEFAULT_YAW:1.32;
-    pitch=targetPitch=!focusEngine && p.layout==="flat"?.52:showingS85Exhaust?.37:isExterior?DEFAULT_PITCH:.14;
+    const isS55View=focusEngine && isExterior && engineArchitecture(p).family==="S55";
+    yaw=targetYaw=!focusEngine && p.layout==="flat"?2.44:showingS85Exhaust?1.56:showExhaust && !focusEngine?1.30:isS55View?-.30:isExterior?DEFAULT_YAW:1.32;
+    pitch=targetPitch=!focusEngine && p.layout==="flat"?.52:showingS85Exhaust?.37:isS55View?.34:isExterior?DEFAULT_PITCH:.14;
     engineRoot.position.set(0,0,0);engineRoot.rotation.set(0,0,0);
     clearGroup(engineRoot);
     clearGroup(mountFrame);
@@ -13970,6 +14772,7 @@ function assembleMotor(p,spec,outer){
 
     rotaryUnits = [];
     turboWheels = [];
+    exhaustValveFlaps = [];
     crankPulley = null;
 
 
@@ -13980,7 +14783,7 @@ function assembleMotor(p,spec,outer){
       const pitch=(radius*2.16+.028)*(spec.w?1.86:1);
       const count=Math.max(...spec.rows.map(b=>b.cylinders.length));
       const length=count*pitch+(spec.w?pitch*.5+.2:spec.rows.length>1?.28:.12);
-      addEngineMounts(.86+radius/2,length,-1.29);
+      addEngineMounts(.86+radius/2+(spec.family==="S55"?.36:0),length,spec.family==="S55"?-1.66:-1.29);
       createExhaustFlow();
       fitModel();
       return;
@@ -14224,6 +15027,21 @@ function rotaryAssembly(p,spec,outer){
     boostEl.textContent = p.aspiration === "turbo"
       ? `${curBoost >= 0 ? "+" : ""}${curBoost.toFixed(2)} bar`
       : `${Math.round(throttle * 100)}% 油門`;
+    const physEl = $("emPhys");
+    if (physEl) {
+      const fam = engineArchitecture(p).family;
+      const showPhys = fam === "S55" || fam === "S58" || fam === "B58";
+      physEl.hidden = !showPhys;
+      if (showPhys) {
+        const oilP = (motion.oilPressureBar ?? 0).toFixed(1);
+        const railP = Math.round(motion.fuelRailBar ?? 0);
+        const iatC = Math.round(motion.iat ?? (p.vehicle?.ambientTemp ?? 24));
+        const vvtMm = (motion.valvetronicLift ?? 0.3).toFixed(1);
+        const ewgPct = Math.round((motion.wastegateOpen ?? 1) * 100);
+        const vStr = (motion.exhaustValve ?? 0) > .5 ? "開" : "關";
+        physEl.textContent = `油壓 ${oilP}bar · 油軌 ${railP}bar · 進氣 ${iatC}°C · 揚程 ${vvtMm}mm · 洩壓閥 ${ewgPct}% · 閥門${vStr}`;
+      }
+    }
 
     if (renderer) {
       const rect = canvas.getBoundingClientRect();
@@ -14296,6 +15114,11 @@ function rotaryAssembly(p,spec,outer){
           turboAngles[i]=((turboAngles[i]||0)+shaft*14*Math.PI*2*dt*(rpm>0?visualRpm/rpm:0))%(Math.PI*2);
           tw.rotation.z=-turboAngles[i];
         });
+      }
+      if(exhaustValveFlaps.length){
+        const targetFlap = (motion.exhaustValve ?? 0) > .5 ? Math.PI * .47 : 0;
+        exhaustValveAngle += (targetFlap - exhaustValveAngle) * (1 - Math.exp(-16 * dt));
+        for(const flap of exhaustValveFlaps) flap.rotation.y = exhaustValveAngle;
       }
 
       const sceneKey=[sig,w,h,yaw.toFixed(4),pitch.toFixed(4),dist.toFixed(4),inspectSlow,Math.round(egt)].join("|");
