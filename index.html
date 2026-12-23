@@ -11218,7 +11218,7 @@ function assembleMotor(p,spec,outer){
     if(axis==="x")o.rotation.y=PI/2;
     return o;
   }
-  const pipeRoutes=[],starterKeepOut=[];
+  const pipeRoutes=[],starterKeepOut=[],turboKeepOut=[];
   function pipe(g,m,rad,pts,clamps=false,route=false){
     const path=new T.CatmullRomCurve3(pts.map(a=>V(...a)),false,"centripetal");
     const o=mesh(g,new T.TubeGeometry(path,Math.max(20,pts.length*10),rad,rad>.1?20:10,false),m,0,0,0);
@@ -12337,6 +12337,13 @@ function assembleMotor(p,spec,outer){
       rearBoxer?[d*(turbos?3.32:3.05),-1.47,-front+.25]:flat?[d*1.98,-1.12,z]:[d*(head*.71+1),.65,z];
     destinations.push(pos);
   }
+  // Reserve the turbine and compressor envelopes before routing any runners.
+  // The axial openings remain available to their connected ducts.
+  if(outer && turbos)for(const [x,y,z] of destinations){
+    for(const [a,b,r] of [[-.32,-.06,.40],[-.04,.25,.43]]){
+      turboKeepOut.push({rad:r,pts:[[x,y,z+a],[x,y,z+b]]});
+    }
+  }
   const bundleOfSnakes=p.audio?.crossPipe===5 && outlets===2 && rows.length===2 && !turbos;
   const s63Collectors=new Set();
   const collectorMembers=Array.from({length:outlets},()=>[]);
@@ -12499,9 +12506,9 @@ function assembleMotor(p,spec,outer){
           const bladeMat=chrome;bladeMat.side=T.DoubleSide;
           mesh(blade,geo,bladeMat,0,0,0);
         }
-        const drain=[d*(.84+radius*.5),-.32,z];
-        cyl(fixed,bronze,...drain,.076,.135,"x",6);
-        pipe(fixed,gun,.043,[[x,y-.19,z],[x,y-.58,z],[drain[0]+d*.22,-.28,z],drain]);
+        const drain=[x+d*.13,y-.69,z-.10];
+        cyl(fixed,bronze,...drain,.055,.10,"y",6);
+        pipe(fixed,gun,.035,[[x,y-.35,z-.19],[x,y-.53,z-.15],drain]);
         pipe(unit,bronze,.024,[[d*.25,-.08,.05],[d*.42,-.02,.02],[d*.43,-.21,-.20]]);
       }else{
       for(const t of [-1,1]){
@@ -12519,13 +12526,14 @@ function assembleMotor(p,spec,outer){
         const blade=group(wheel);blade.rotation.z=j*tau/11;
         box(blade,alloy,.122,0,.045,.155,.022,.09).rotation.x=.54;
       }
-      cyl(unit,gun,.33*d,.14,0,.099,.48,"z");
+      // The compressor outlet is tangential, separate from the axial inlet.
+      pipe(unit,alloy,.099,[[d*.24,.08,-.03],[d*.33,.12,.05],[d*.40,.17,.12]]);
+      const outletLip=hoop(unit,edge,d*.40,.17,.12,.099,.013);
+      outletLip.quaternion.setFromUnitVectors(V(0,0,1),V(d*.07,.05,.07).normalize());
       pipe(unit,bronze,.026,[[.33*d,.14,-.22],[.4*d,-.07,-.32],[.21*d,-.15,-.34]]);
-      const drain=[d*(.84+radius*.5),-.32,z];
-      cyl(fixed,bronze,...drain,.076,.135,"x",6);
-      line(fixed,gun,.046,rearBoxer?
-        [[x-d*.25,y,z],[x-d*.54,y+.22,z+.2],[drain[0]+d*.25,-.53,z+.2],drain]:
-        [[x,y-.19,z],[x,y-.58,z],[drain[0]+d*.22,-.28,z],drain]);
+      const drain=[x+d*.12,y-.68,z-.10];
+      cyl(fixed,bronze,...drain,.055,.10,"y",6);
+      pipe(fixed,gun,.035,[[x,y-.32,z-.19],[x,y-.52,z-.15],drain]);
       cyl(unit,hotTurbine,0,0,-.19,.315,.32,"z");
       hoop(unit,gun,0,0,.19,.351,.021);
       for(let k=0;k<8;k++){
@@ -12583,7 +12591,7 @@ function assembleMotor(p,spec,outer){
           flow(charge,.17,outletPts);
         }
       }else{
-      const start=[x,y+.34,z+.21];
+      const start=[x+d*.40,y+.17,z+.12];
       const end=[...plenums[i%plenums.length]];
       if(cooler==="top")end.splice(0,3,-.82+(i?-.26:.26),topY+.02,.06+length*.33);
       else if(outlets>plenums.length)end[0]+=(i?-.24:.24);
@@ -12797,16 +12805,16 @@ function assembleMotor(p,spec,outer){
     }
     const axes=[V(1,0,0),V(-1,0,0),V(0,1,0),V(0,-1,0),V(0,0,1),V(0,0,-1)];
     const scratch=V(0,0,0),delta=V(0,0,0);
-    for(const q of starterKeepOut){
+    for(const q of [...starterKeepOut,...turboKeepOut]){
       q.samples=samples(q.pts);
       q.bounds=new T.Box3().setFromPoints(q.samples).expandByScalar(q.rad+.04);
     }
     for(const q of pipeRoutes.filter(q=>q.route)){
       const original=q.pts.map(a=>V(...a)),n=original.length;
       if(n<3)continue;
-      const reach=q.route==="header"?.32:q.route==="line"?.20:.55;
+      const reach=q.route==="header"?.52:q.route==="line"?.20:.70;
       const bounds=q.bounds.clone().expandByScalar(reach);
-      const obstacles=[...pipeRoutes,...starterKeepOut].filter(o=>o!==q&&bounds.intersectsBox(o.bounds));
+      const obstacles=[...pipeRoutes,...starterKeepOut,...turboKeepOut].filter(o=>o!==q&&bounds.intersectsBox(o.bounds));
       const nearBounds=obstacles.map(o=>o.bounds.clone().expandByScalar(q.rad));
       const shared=obstacles.map(o=>{
         const ports=[];
