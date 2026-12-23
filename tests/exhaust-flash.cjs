@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const html = fs.readFileSync('index.html', 'utf8');
-const original = require('node:child_process').execFileSync('git', ['show', '06a1c50:index.html'], {encoding:'utf8', maxBuffer: 50*1024*1024});
+const hash = text => require('node:crypto').createHash('sha256').update(text).digest('hex');
 function section(source, start, end) {
   const a=source.indexOf(start), b=source.indexOf(end,a);
   assert.ok(a>=0 && b>a);
