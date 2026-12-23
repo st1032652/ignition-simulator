@@ -8773,215 +8773,187 @@ function drawW204Gauge() {
   p.done();
 }
 
+// E92 M3 dial geometry, measured from the supplied front-facing cluster reference.
+const e92SpeedMarks=[0,20,40,60,80,100,120,150,180,210,240,270,300,330];
+const e92SpeedAngles=[140,158,180,200,219,238,258,282,305,324,342,360,380,400];
+function e92SpeedAngle(value) {
+  const n=clamp(value,0,330);
+  let i=0;
+  while(i<e92SpeedMarks.length-2 && n>e92SpeedMarks[i+1]) i++;
+  const f=(n-e92SpeedMarks[i])/(e92SpeedMarks[i+1]-e92SpeedMarks[i]);
+  return e92SpeedAngles[i]+f*(e92SpeedAngles[i+1]-e92SpeedAngles[i]);
+}
 function drawE92Gauge() {
-  const p=clusterPainter(),{c,arc,line,disc,point,lcd}=p;
+  const p=clusterPainter(),{c,arc,line,point}=p;
   c.setTransform(tach.width/1200,0,0,tach.height/530,0,0);
-  c.fillStyle="#0a0c0e";c.fillRect(0,0,1200,530);
-  c.translate(600,265);c.scale(1.29,1.29);c.translate(-600,-232);
-  const text=(s,x,y,size,color="#f0efe9",align="center",weight="400")=>{
-    c.save();c.translate(x,y);c.scale(1,1);
+  c.fillStyle="#090a0c";c.fillRect(0,0,1200,530);
+  const white="#f3f2ec",orange="#ff7028";
+  const text=(s,x,y,size,color=white,weight=700)=>{
     c.fillStyle=color;c.font=weight+" "+size+'px E92Dial, "Arial Narrow", Arial, sans-serif';
-    c.textAlign=align;c.textBaseline="middle";c.fillText(String(s),0,0);c.restore();
+    c.textAlign="center";c.textBaseline="middle";c.fillText(String(s),x,y);
   };
-  const silver="#d8d7d0",white="#f2f1eb",red="#e42520",amber="#ff7e2e";
+  const circle=(x,y,r,fill)=>{
+    c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle=fill;c.fill();
+  };
+  const gradient=(x,y,r,stops)=>{
+    const g=c.createLinearGradient(x-r*.6,y-r,x+r*.6,y+r);
+    stops.forEach(([n,col])=>g.addColorStop(n,col));return g;
+  };
+  const tick=(x,y,outer,inner,a,width,col=white)=>
+    line(point(x,y,outer,a),point(x,y,inner,a),col,width);
+  const dot=(x,y,r,a,size=3.1,col=white)=>{
+    const [u,v]=point(x,y,r,a);circle(u,v,size,col);
+  };
+  const needle=(x,y,r,a,cap)=>{
+    c.save();c.translate(x,y);c.rotate(a*Math.PI/180);
+    c.shadowColor="#000a";c.shadowBlur=3;c.shadowOffsetY=2;
+    c.beginPath();c.moveTo(-cap*.65,-5);c.lineTo(r*.90,-2.1);
+    c.lineTo(r,0);c.lineTo(r*.90,2.1);c.lineTo(-cap*.65,5);c.closePath();
+    const g=c.createLinearGradient(0,-5,0,5);
+    g.addColorStop(0,"#ff6955");g.addColorStop(.35,"#ff3026");
+    g.addColorStop(.7,"#d71917");g.addColorStop(1,"#8e1718");
+    c.fillStyle=g;c.fill();
+    c.shadowBlur=0;c.shadowOffsetY=0;
+    line([cap*.8,-1.5],[r*.94,-.4],"#ff7963",.8);
+    c.restore();
+    circle(x+1,y+2,cap+1,"#111215");
+    circle(x,y,cap,gradient(x,y,cap,[[0,"#3d3e40"],[.48,"#282a2c"],[1,"#17181a"]]));
+    if(x===265 && cap>20){
+      c.save();c.translate(x,y);c.rotate(-Math.PI/4);
+      c.beginPath();c.moveTo(-cap*.78,1.5);c.quadraticCurveTo(0,3,cap*.75,-1);
+      c.strokeStyle="#141517";c.lineWidth=2.2;c.stroke();c.restore();
+    }
+  };
+  const xs=[265,935],cy=265;
+  for(const x of xs) {
+    circle(x,cy+3,252,"#050608");
+    circle(x,cy,250,gradient(x,cy,250,[[0,"#d0d0cb"],[.21,"#a9aaa6"],[.48,"#777977"],[.76,"#bfc0b9"],[.93,"#d4d4cc"],[1,"#777a76"]]));
+    circle(x,cy,236,"#24272b");
+    const face=c.createRadialGradient(x-42,cy-65,15,x,cy,235);
+    face.addColorStop(0,"#202123");face.addColorStop(.72,"#18191a");face.addColorStop(1,"#101114");
+    circle(x,cy,233,face);
+    // The lit inner rim stops at the lower ends of the main scale.
+    arc(x,cy,226,139,401,"#686e87",15);
+    arc(x,cy,225,139,401,"#aebce9",12);
+    arc(x,cy,223,139,401,"#d9e1ff",7);
+    arc(x,cy,220,139,401,"#7882a1",1.5);
+  }
   const speed=clamp(motion.speed*3.6,0,330);
   const rpm=clamp((motion.dialRpm??motion.rpm)/1000,0,9);
+  const rpmAngle=n=>140+260*n/9;
+  for(let i=0;i<e92SpeedMarks.length;i++){
+    const a=e92SpeedAngles[i];
+    tick(265,cy,211,197,a,5);
+    text(e92SpeedMarks[i],...point(265,cy,174,a),28);
+    if(i<e92SpeedMarks.length-1){
+      const mid=(a+e92SpeedAngles[i+1])/2;
+      dot(265,cy,205,mid,3.2);
+    }
+  }
+  text("km/h",265,185,19);
+  const warm=clamp((motion.oilTemp-40)/45,0,1);
+  const amberStart=5.5+2.5*warm,redStart=6+2.35*warm;
+  arc(935,cy,212,rpmAngle(amberStart),rpmAngle(redStart),"#e99428",10);
+  arc(935,cy,212,rpmAngle(redStart),rpmAngle(9),"#e42520",10);
+  for(let i=0;i<=18;i++){
+    const n=i/2,a=rpmAngle(n);
+    if(i%2===0){
+      tick(935,cy,211,197,a,5);
+      text(n,...point(935,cy,174,a),30);
+    }else dot(935,cy,205,a,3.2);
+  }
+  text("1/min x 1000",935,151,18);
+  drawMEmblem(c,935,191,20,false);
+
   const fuel=clamp(1-motion.fuelUsed/63,0,1);
   const oil=clamp((motion.oilTemp-50)/100,0,1);
-  // Real E92 M3 variable warm-up shutter: cold 5.5-6.0 amber / 6.0-9.0 red -> warm 8.0-8.35 amber / 8.35-9.0 red
-  const warmFrac=clamp((motion.oilTemp-40)/45,0,1);
-  const yellowStart=5.5+2.5*warmFrac;
-  const redStart=6.0+2.35*warmFrac;
-  const rpmAngle=n=>138+264*n/9;
-  const speedMarks=[0,20,40,60,80,100,120,150,180,210,240,270,300,330];
-  const speedAngles=speedMarks.map((_,index)=>140+20*index);
-  const speedAngle=n=>{
-    let i=0;
-    while(i<speedMarks.length-2&&n>speedMarks[i+1])i++;
-    const fraction=(n-speedMarks[i])/(speedMarks[i+1]-speedMarks[i]);
-    return speedAngles[i]+fraction*(speedAngles[i+1]-speedAngles[i]);
-  };
-  // Twin-arch matte binnacle hood
-  const shell=c.createLinearGradient(0,22,0,455);
-  shell.addColorStop(0,"#1f2126");shell.addColorStop(.26,"#101216");shell.addColorStop(1,"#060709");
-  c.beginPath();
-  c.moveTo(0,158);
-  c.bezierCurveTo(130,24,320,10,490,44);
-  c.quadraticCurveTo(600,64,710,44);
-  c.bezierCurveTo(880,10,1070,24,1200,158);
-  c.lineTo(1200,480);c.lineTo(0,480);c.closePath();
-  c.fillStyle=shell;c.fill();
-  // Twin large brushed-aluminum BMW M dials
-  for(const x of [352,848]){
-    c.save();c.shadowColor="rgba(0,0,0,.78)";c.shadowBlur=16;c.shadowOffsetY=5;
-    disc(x,230,180,"#090a0d");c.restore();
-    const rim=c.createLinearGradient(x-150,62,x+145,395);
-    [[0,"#ecebe4"],[.18,"#a6a7a2"],[.42,"#686a67"],[.68,"#bcbcb5"],[.88,"#e6e4db"],[1,"#6c6e6a"]].forEach(([n,col])=>rim.addColorStop(n,col));
-    arc(x,230,171,0,360,rim,11.5);
-    arc(x,230,164.5,0,360,"#3e4044",1.8);
-    arc(x,230,176.8,0,360,"rgba(255,255,255,.16)",1);
-    const face=c.createRadialGradient(x-32,188,12,x,230,162);
-    face.addColorStop(0,"#24272c");face.addColorStop(.72,"#15181c");face.addColorStop(1,"#0d0f12");
-    c.beginPath();c.arc(x,230,163,0,tau);c.fillStyle=face;c.fill();
-    arc(x,230,102,0,360,"rgba(255,255,255,.055)",1.2);
-  }
-  // Speedometer ticks & dots (0-330 km/h matching real E92 M3)
-  for(let i=0;i<speedMarks.length-1;i++){
-    for(let j=0;j<2;j++){
-      const n=speedMarks[i]+(speedMarks[i+1]-speedMarks[i])*j/2;
-      const a=speedAngle(n);
-      if(j===0){
-        line(point(352,230,158,a),point(352,230,146,a),white,4.2);
-      }else{
-        const [dx,dy]=point(352,230,153,a);
-        c.beginPath();c.arc(dx,dy,2.8,0,tau);c.fillStyle=white;c.fill();
-      }
-    }
-  }
-  line(point(352,230,158,speedAngle(330)),point(352,230,146,speedAngle(330)),white,4.2);
-  for(const n of speedMarks)text(n,...point(352,230,124,speedAngle(n)),21,white);
-  text("km/h",352,172,13.5,"#d0d0ca","center","500");
-
-  // Tachometer variable warm-up band along outer perimeter (8.0-8.35 amber, 8.35-9.0 red)
-  arc(848,230,156.5,rpmAngle(yellowStart),rpmAngle(redStart),"#b27b48",6);
-  arc(848,230,156.5,rpmAngle(redStart),rpmAngle(9),"#ae4b42",6);
-  // Tachometer ticks & exact 0.5 dots (0-9)
-  for(let i=0;i<=18;i++){
-    const n=i/2,a=rpmAngle(n),major=i%2===0;
-    if(major){
-      line(point(848,230,158,a),point(848,230,146,a),white,4.2);
-      text(n,...point(848,230,124,a),22,white);
-    }else{
-      const [dx,dy]=point(848,230,153,a);
-      c.beginPath();c.arc(dx,dy,2.7,0,tau);c.fillStyle=white;c.fill();
-    }
-  }
-  text("1/min x 1000",848,172,13.5,"#d0d0ca","center","500");
-
-  // Solid glowing BMW M red needle + metallic-collared hub cap
-  function e92Needle(x,y,r,angle,capR) {
-    c.save();c.translate(x,y);c.rotate(angle*Math.PI/180);
-    c.shadowColor="rgba(0,0,0,.7)";c.shadowBlur=3;c.shadowOffsetY=2;
-    c.beginPath();c.moveTo(-capR*.85,-3.4);c.lineTo(r,-1.35);c.lineTo(r+2,0);
-    c.lineTo(r,1.35);c.lineTo(-capR*.85,3.4);c.closePath();
-    c.fillStyle="#dd231c";c.fill();
-    c.shadowBlur=0;c.shadowOffsetY=0;
-    // The molded pointer has a dark channel and a narrow illuminated edge.
-    c.beginPath();c.moveTo(capR*.9,-1.45);c.lineTo(r*.96,-.45);
-    c.lineTo(capR*.9,.35);c.closePath();c.fillStyle="#85201d";c.fill();
-    c.beginPath();c.moveTo(capR*.9,1.5);c.lineTo(r*.97,.45);
-    c.strokeStyle="#ff8a70";c.lineWidth=.8;c.stroke();
-    c.restore();
-    // The E92 has matte black spindle caps with a fine edge.
-    c.beginPath();c.arc(x,y,capR,0,tau);c.fillStyle="#111316";c.fill();
-    const cap=c.createLinearGradient(x-capR,y-capR,x+capR,y+capR);
-    cap.addColorStop(0,"#34363a");cap.addColorStop(.48,"#24262a");cap.addColorStop(1,"#17191c");
-    c.beginPath();c.arc(x,y,capR-.8,0,tau);c.fillStyle=cap;c.fill();
-  }
-
-  // Lower sub-dials: Fuel (left) and Oil Temp (right) matching real E92 M3
-  for(const [x,val,labels] of [[352,fuel,["0","1/2","1"]],[848,oil,["50","100","150"]]]){
-    const y=296;
+  for(const [x,value,labels] of [[265,fuel,["0","1/2","1"]],[935,oil,["50","100","150"]]]){
+    const y=356;
     for(let j=0;j<=4;j++){
-      const a=140-100*j/4;
+      const a=140-25*j;
       if(j%2===0){
-        line(point(x,y,63,a),point(x,y,52,a),white,3.8);
-        text(labels[j/2],...point(x,y,78,a),17,white);
-      }else{
-        const [dx,dy]=point(x,y,55,a);
-        c.beginPath();c.arc(dx,dy,2.5,0,tau);c.fillStyle=white;c.fill();
-      }
+        tick(x,y,125,112,a,4.5);
+        text(labels[j/2],...point(x,y,100,a),21);
+      }else dot(x,y,121,a,3);
     }
-    c.save();c.translate(x,y+28);c.scale(1.3,1.3);c.strokeStyle="#e4e3dc";c.lineWidth=1.5;
-    if(x===352){
-      c.stroke(new Path2D("M-4 5V-5H3V5M-5 5H4M-2 -3H1V0H-2ZM3 -3L6 -1V3Q8 5 8 2V-2L6 -4"));
+    c.save();c.translate(x,y+42);c.strokeStyle=white;c.lineWidth=2;
+    c.lineJoin="round";c.lineCap="round";
+    if(x===265){
+      c.stroke(new Path2D("M-7 7V-8H2V7M-9 7H4M-5 -5H0V-1H-5ZM2 -5L6 -2V4Q9 8 9 3V-4L6 -7"));
     }else{
-      c.translate(-15,0);c.stroke(new Path2D("M-7 -2L-3 2H4L7 -2H-1V-8H1V-2M-6 4Q-3 2 0 4T6 4"));
+      c.translate(-12,0);
+      c.stroke(new Path2D("M-10 -3L-5 3H5L10 -3H0V-7H-4V-3ZM-10 -3L-13 -6M-7 7Q-3 5 0 7T8 7"));
+      text("°C",24,0,19);
     }
     c.restore();
-    if(x!==352)text("°C",x+20,y+28,14,"#e4e3dc","center","600");
-    e92Needle(x,y,67,140-100*val,19);
+    needle(x,y,123,140-100*value,17);
   }
-  e92Needle(352,230,152,speedAngle(speed),22);
-  e92Needle(848,230,152,rpmAngle(rpm),22);
+  needle(265,cy,207,e92SpeedAngle(speed),30);
+  needle(935,cy,207,rpmAngle(rpm),30);
 
-  // Slotted M-DCT shift LEDs recessed into the top aluminum tach bezel
+  // Shift LEDs illuminate as the engine approaches its limit.
   const dct=engine.vehicle.gearboxType===Gearbox.MDCT;
-  const lights=dct&&running&&shiftMode!==1;
-  const atRed=motion.limiter||motion.rpm>=engine.redline-120;
-  const flash=!atRed||Math.floor(performance.now()/110)%2===0;
-  for(let i=0;i<9;i++){
-    const a=235+i*8.75,active=lights&&flash&&(atRed||rpm>=engine.redline/1000*(.77+i*.03));
-    const xy=point(848,230,171.5,a);
-    c.save();c.translate(...xy);c.rotate((a+90)*Math.PI/180);
-    c.fillStyle="#242629";c.beginPath();c.roundRect(-7.1,-3.5,14.2,7,3.2);c.fill();
-    const ledCol=atRed?"#ff2a22":(i<5?"#ffb830":"#ff3024");
-    c.fillStyle=active?ledCol:"#4c4d4f";
-    if(active){c.shadowColor=ledCol;c.shadowBlur=9;}
-    c.beginPath();c.roundRect(-5.6,-2.2,11.2,4.4,2);c.fill();c.restore();
+  if(dct && running && motion.rpm>engine.redline*.75){
+    const flash= !motion.limiter || Math.floor(performance.now()/110)%2===0;
+    for(let i=0;i<9;i++){
+      const a=235+i*8.75,xy=point(935,cy,243,a);
+      const active=flash && motion.rpm>=engine.redline*(.76+i*.027);
+      circle(...xy,3.5,active?(i<5?"#ffae27":"#ff3024"):"#3b3c3e");
+    }
   }
-
-  // Authentic trapezoidal E92 M3 amber center LCD (narrower top, wider bottom)
-  c.save();
-  c.fillStyle="#08090b";
-  c.beginPath();c.moveTo(548,224);c.lineTo(652,224);c.lineTo(676,404);c.lineTo(524,404);c.closePath();c.fill();
-  c.strokeStyle="#26282c";c.lineWidth=1.5;c.stroke();
-  const upG=c.createLinearGradient(0,228,0,288);
-  upG.addColorStop(0,"#151619");upG.addColorStop(1,"#101114");
-  c.fillStyle=upG;c.beginPath();
-  c.moveTo(553,229);c.lineTo(647,229);c.lineTo(656,287);c.lineTo(544,287);c.closePath();c.fill();
-  const loG=c.createLinearGradient(0,293,0,398);
-  loG.addColorStop(0,"#181517");loG.addColorStop(1,"#100e0d");
-  c.fillStyle=loG;c.beginPath();
-  c.moveTo(542,293);c.lineTo(658,293);c.lineTo(671,398);c.lineTo(529,398);c.closePath();c.fill();
-  c.restore();
-
-  function matrix(s,x,y,step,align="center") {
-    const glyphs={
-      "0":[14,17,19,21,25,17,14],"1":[4,12,4,4,4,4,14],"2":[14,17,1,2,4,8,31],
-      "3":[30,1,1,14,1,1,30],"4":[2,6,10,18,31,2,2],"5":[31,16,16,30,1,1,30],
-      "6":[14,16,16,30,17,17,14],"7":[31,1,2,4,8,8,8],"8":[14,17,17,14,17,17,14],
-      "9":[14,17,17,15,1,1,14],"N":[17,25,25,21,19,19,17],
-      "S":[15,16,16,14,1,1,30],"D":[30,17,17,17,17,17,30],"R":[30,17,17,30,20,18,17],
-      ":":[0,4,4,0,4,4,0],".":[0,0,0,0,0,6,6],"+":[0,4,4,31,4,4,0],
-      "-":[0,0,0,31,0,0,0],"°":[6,9,9,6,0,0,0],"C":[14,17,16,16,16,17,14]," ":[0,0,0,0,0,0,0]
-    };
-    const chars=String(s).split(""),width=(chars.length*6-1)*step;
-    const x0=align==="left"?x:align==="right"?x-width:x-width/2;
-    c.fillStyle=amber;
-    chars.forEach((ch,k)=>{
-      const rows=glyphs[ch]||[];
-      rows.forEach((bits,row)=>{for(let col=0;col<5;col++)if(bits&(1<<(4-col)))
-        c.fillRect(x0+(k*6+col)*step,y-3.5*step+row*step,step*.86,step*.86);
-      });
-    });
+  // Parking brake and seat belt indicators are shown while stationary.
+  if(motion.speed<.5){
+    c.save();c.translate(540,36);c.strokeStyle="#ff3429";c.fillStyle="#ff3429";
+    c.shadowColor="#ff241a";c.shadowBlur=7;c.lineWidth=3;
+    c.beginPath();c.arc(0,0,11,0,tau);c.stroke();
+    c.beginPath();c.arc(0,0,17,2.3,4.0);c.stroke();
+    c.beginPath();c.arc(0,0,17,-.86,.86);c.stroke();
+    text("!",0,0,21,"#ff3429",700);c.restore();
+    c.save();c.translate(658,84);c.fillStyle="#ff3429";c.strokeStyle="#ff3429";
+    c.shadowColor="#ff241a";c.shadowBlur=7;
+    circle(0,-10,4,"#ff3429");
+    c.fill(new Path2D("M-4 -5H4L7 2L5 7H-5L-7 2ZM-6 9H6V14H-6Z"));
+    c.lineWidth=2;c.stroke(new Path2D("M-8 4L5 -5M-10 7H10"));
+    c.restore();
   }
-  matrix(new Date().toTimeString().slice(0,5),600,248,1.75);
+  const panel=(points)=>{
+    c.beginPath();c.moveTo(...points[0]);points.slice(1).forEach(q=>c.lineTo(...q));c.closePath();
+    const g=c.createLinearGradient(0,250,0,490);
+    g.addColorStop(0,"#4b1008");g.addColorStop(.5,"#59170a");g.addColorStop(1,"#3d1008");
+    c.fillStyle=g;c.fill();c.strokeStyle="#160c09";c.lineWidth=3;c.stroke();
+  };
+  panel([[546,260],[654,260],[665,346],[535,346]]);
+  panel([[528,358],[672,358],[690,397],[690,480],[510,480],[510,397]]);
+  const glyphs={
+    "0":[14,17,19,21,25,17,14],"1":[4,12,4,4,4,4,14],"2":[14,17,1,2,4,8,31],
+    "3":[30,1,1,14,1,1,30],"4":[2,6,10,18,31,2,2],"5":[31,16,16,30,1,1,30],
+    "6":[14,16,16,30,17,17,14],"7":[31,1,2,4,8,8,8],"8":[14,17,17,14,17,17,14],
+    "9":[14,17,17,15,1,1,14],":":[0,4,4,0,4,4,0],".":[0,0,0,0,0,6,6],
+    "+":[0,4,4,31,4,4,0],"-":[0,0,0,31,0,0,0],"°":[6,9,9,6,0,0,0],"C":[14,17,16,16,16,17,14]
+  };
+  const matrix=(s,x,y,step,align="center")=>{
+    const chars=String(s).split(""),w=(chars.length*6-1)*step;
+    const left=align==="left"?x:align==="right"?x-w:x-w/2;
+    c.save();c.fillStyle=orange;c.shadowColor="#ff521c";c.shadowBlur=2;
+    chars.forEach((ch,k)=>(glyphs[ch]||[]).forEach((bits,row)=>{
+      for(let col=0;col<5;col++)if(bits&(1<<(4-col)))
+        c.fillRect(left+(k*6+col)*step,y-3.5*step+row*step,step*.92,step*.92);
+    }));c.restore();
+  };
+  matrix(new Date().toTimeString().slice(0,5),600,286,2.35);
   const ambient=engine.vehicle.ambientTemp;
-  matrix((ambient>=0?"+":"")+ambient.toFixed(1)+"°C",600,272,1.35);
-
-  if(gear>0&&dct){
-    if(shiftMode===0){
-      matrix("S",555,332,2.4);
-      matrix(String(gear),585,326,4.2);
-    }else{
-      matrix(String(gear),554,335,2.4);
-      matrix("D",585,326,4.2);
-    }
-    const dlBars=shiftMode===0?5:shiftMode===2?4:2;
-    for(let i=0;i<5;i++){
-      c.fillStyle=i<dlBars?amber:"#4f2310";
-      c.fillRect(612+i*8,340-i*2.4,5.4,9+i*2.4);
-    }
-  }else{
-    matrix(gear>0?String(gear):gear<0?"R":"N",585,326,4.2);
-  }
-  line([552,364],[663,364],"#b84d1a",1.1);
-  text("km",542,363,9.5,amber,"center","600");
-  const odo=String(Math.floor(totalMetres()/1000)).padStart(6,"0");
-  const trip=((motion.distance/1000)%1000).toFixed(1);
-  matrix(odo,537,382,1.4,"left");
-  matrix(trip,663,382,1.4,"right");
+  matrix((ambient>=0?"+":"")+ambient.toFixed(1)+"°C",600,323,1.7);
+  // Range uses the simulator's consumed fuel and distance, with an initial estimate.
+  const range=Math.max(0,Math.round((63-motion.fuelUsed)*(motion.distance/1000+5)/(motion.fuelUsed+.65)));
+  c.save();c.translate(532,410);c.strokeStyle=orange;c.lineWidth=2.5;c.lineJoin="round";
+  c.stroke(new Path2D("M-8 6H-1M-7 6V-7H0V6M-5 -5H-2V-1H-5ZM0 -5L4 -2V3Q7 7 7 2V-4L4 -7M-18 0H-10M-14 -4L-10 0L-14 4"));
+  c.restore();
+  matrix(String(range),608,409,3.35);
+  text("km",667,417,17,orange);
+  line([520,442],[680,442],"#cf5621",1.5);
+  text("km",529,436,12,orange);
+  matrix(String(Math.floor(totalMetres()/1000)).padStart(6,"0"),520,461,1.65,"left");
+  matrix(((motion.distance/1000)%1000).toFixed(1).padStart(5,"0"),680,461,1.65,"right");
   p.done();
 }
 
