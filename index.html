@@ -2009,13 +2009,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <script>
 const WATTS_PER_HP = 745.6998715822702;
 const NM_PER_KGM = 9.80665;
-// Embedded browsers often share GPU and UI resources with the host app.
-const embeddedBrowser = window.top !== window.self ||
-  /ChatGPT|Codex|Electron|; wv\)|\bWebView\b/i.test(navigator.userAgent) ||
-  (/iP(hone|ad|od)/.test(navigator.userAgent) && /AppleWebKit/.test(navigator.userAgent) &&
-    !/Safari|CriOS|FxiOS|EdgiOS/.test(navigator.userAgent));
-let reducedRendering = embeddedBrowser;
-let slowFrameCount = 0, sampledFrames = 0;
 const audioDSP = String.raw`
 class MotorSynth {
   constructor(rate) {
@@ -9431,8 +9424,7 @@ function step(time, dt, renderFrame = true) {
   if (!renderFrame) return;
   haptics.update(motion.rpm, motion.load || 0, pedal, motion.slip || 0,
     Boolean(startup && !startup.caught), shiftTime > 0, running);
-  if ((running || coastAudio) && !startupPreview && audio.post &&
-      time - lastAudioUpdate >= (reducedRendering ? 32 : 0)) {
+  if ((running || coastAudio) && !startupPreview && audio.post && time > lastAudioUpdate) {
     const interval = (time - lastAudioUpdate) / 1000;
     lastAudioUpdate = time;
     const formula = engine.vehicle.gearboxType === Gearbox.F1;
@@ -9454,13 +9446,13 @@ function step(time, dt, renderFrame = true) {
   }
   if (document.hidden) return;
   const moving = running || coastAudio || motion.speed > .003 || Boolean(startupPreview);
-  if (time - lastUiUpdate > (moving ? (reducedRendering ? 200 : 100) : 500)) {
+  if (time - lastUiUpdate > (moving ? 100 : 500)) {
     lastUiUpdate = time;
     paintUi();
   }
   // Complex analog clusters are costly in embedded browsers. Keep the
   // instrument responsive while avoiding redundant paints at rest.
-  if (time - lastCanvasPaint >= (moving ? (reducedRendering ? 50 : 33) : 1000)) {
+  if (time - lastCanvasPaint >= (moving ? 33 : 1000)) {
     lastCanvasPaint = time;
     if (!tach.closest(".gauge").classList.contains("is-model-hidden")) drawGauge();
     drawScope(time);
@@ -9521,14 +9513,6 @@ setInterval(() => {
 function animate(time) {
   const elapsed = (time - previousTime) / 1000;
   const dt = clamp(elapsed, 0, .10);
-  // Fall back automatically when a host does not identify its web view.
-  if (!reducedRendering && running && !document.hidden && elapsed > 0 && elapsed < .25) {
-    if (elapsed > .045) slowFrameCount++;
-    if (++sampledFrames >= 20) {
-      if (slowFrameCount >= 6) reducedRendering = true;
-      slowFrameCount = sampledFrames = 0;
-    }
-  }
   // Account for cooling while an idle app was in the background.
   if (!running && elapsed > dt) {
     for (let remaining = Math.min(86400, elapsed - dt); remaining > 0; remaining -= 5)
@@ -9536,8 +9520,7 @@ function animate(time) {
   }
   previousTime = time;
   // Keep short gear changes and throttle blips resolved on slower displays.
-  const slices = running && !startupPreview
-    ? Math.min(reducedRendering ? 3 : 6, Math.max(1, Math.ceil(dt * (reducedRendering ? 60 : 120)))) : 1;
+  const slices = running && !startupPreview ? Math.min(6, Math.max(1, Math.ceil(dt * 120))) : 1;
   for (let i = 0; i < slices; i++) step(time, dt / slices, i === slices - 1);
   requestAnimationFrame(animate);
 }
@@ -11313,14 +11296,12 @@ $("applyShiftReference").addEventListener("click", () => {
   let crankPulley = null;
 
   let combLight = null;
-  let lastW = 0, lastH = 0, lastRatio = 0;
+  let lastW = 0, lastH = 0;
 
   // Refraction samples the rendered scene only around hot components.
   // The normal rendering path remains in use while the engine is cold.
   let heatTarget=null,heatPass=null;
   function renderWithHeatHaze(time,thermal,w,h){
-    // The refraction pass requires rendering the whole scene twice.
-    if (reducedRendering) return false;
     const T=THREE, sources=heatSources.slice(0,8);
     if(!isExterior || !sources.length || !renderer.capabilities.isWebGL2)return false;
     const hot=source=>source.kind==="turbo"?thermal.turbo:
@@ -11418,8 +11399,7 @@ $("applyShiftReference").addEventListener("click", () => {
   const initThree = () => {
     if (renderer || typeof THREE === "undefined") return Boolean(renderer);
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !reducedRendering,
-        powerPreference: reducedRendering ? "low-power" : "high-performance" });
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = .76; renderer.outputEncoding=THREE.sRGBEncoding;
       scene = new THREE.Scene();
@@ -15364,8 +15344,7 @@ function rotaryAssembly(p,spec,outer){
       return;
     }
     // Keep camera and exhaust motion responsive while limiting GPU work.
-    const frameInterval = reducedRendering ? (running || trial ? 66 : 100) : (running || trial ? 33 : 66);
-    if (now - lastT < frameInterval) {
+    if (now - lastT < (running || trial ? 33 : 66)) {
       rafId = requestAnimationFrame(loop);
       return;
     }
@@ -15453,12 +15432,10 @@ function rotaryAssembly(p,spec,outer){
       const rect = canvas.getBoundingClientRect();
       const w = Math.max(120, Math.min(4096, Math.round(rect.width)));
       const h = Math.max(100, Math.min(4096, Math.round(rect.height)));
-      const ratio = Math.min(reducedRendering ? 1 : 1.5, window.devicePixelRatio || 1);
-      if (w !== lastW || h !== lastH || ratio !== lastRatio) {
+      if (w !== lastW || h !== lastH) {
         lastW = w;
         lastH = h;
-        lastRatio = ratio;
-        renderer.setPixelRatio(ratio);
+        renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
         renderer.setSize(w, h, false);
         camera.aspect = w / h; fitModel();
         camera.updateProjectionMatrix();
