@@ -4024,7 +4024,7 @@ const engineFields = {
 
 const extraVehicle = {
   hybrid:0, batteryKJ:4000, batteryStart:1, motorKW:120, motorTorque:200, regenKW:120, regenEfficiency:.8, liftRegen:0,
-  activeAero:0, dragReduction:.22, downforceReduction:.33, aeroSpeed:80, fanDelta:10, oilStat:103, statTime:7, coolantLoadDrop:0, egtIdle:270, egtFull:890,
+  activeAero:0, dragReduction:.22, downforceReduction:.33, aeroSpeed:80, fanDelta:10, oilStat:103, statTime:7, coolantLoadDrop:0, egtIdle:320, egtFull:890,
   smgD:3, smgS:4, freeRevDrag: 1, neutralBoost: .13,
   mSetupEnabled: 0, computerStyle: 0, gaugeStyle: 0, quickTuneFields: defaultQuickTuneFields, quickTuneTitle: "", quickTuneLabels: {},
   driveProfiles: ["comfort", "sport", "sportPlus"], driveTunes: {}, driveLayoutOptions: [],
@@ -4908,36 +4908,47 @@ function stepEngineTemperatures(state, engine, firing, dt) {
   //                       - G_head*(T_wall - T_block)
   // Distinguishes true brake-load/boost mass flow from unloaded neutral revving, models cold-start
   // catalyst light-off, Stefan-Boltzmann T^4 glow cooling, Hot-V underhood soak, and overrun purge.
-  const egtIdle = v.egtIdle ?? 270;
+  const catLightoff = cold * clamp(1 - (state.exhaustTemp - ambient) / 230, 0, 1) * (1 - (state.overrun ?? 0));
+  const egtIdle = v.egtIdle ?? 320;
   const egtFull = v.egtFull ?? 890;
   const isTurbo = engine.aspiration === "turbo" || engine.aspiration === "twinturbo";
   const isHotV = isTurbo && engine.layout === "v" && engine.cylinders >= 8;
   const inGear = Boolean(state.gear && state.clutch > .35);
-  const effLoad = inGear ? load : load * .36;
   const boostRatio = 1 + Math.max(0, state.actualBoost ?? 0) / 1.013;
-  const rpmFlow = rpm * (engine.redline / 7500);
-  const ve = .24 + .76 * clamp(effLoad * .72 + clamp(state.throttleBody ?? load, 0, 1) * .28, 0, 1.1);
-  const mDot = firing ? rpmFlow * ve * (boostRatio ** .72) : 0;
-  const overrun = state.overrun ?? 0;
+  const plate = clamp(state.throttleBody ?? load, 0, 1);
+  const overrun = clamp(state.overrun ?? 0, 0, 1);
   const gurgleHeatFactor = engine.burble?.enabled && engine.burble?.lift ? clamp(engine.burble.gurgle ?? 0, 0, 2) : 0;
-  const catLightoff = cold * clamp(1 - (state.exhaustTemp - ambient) / 230, 0, 1) * (1 - overrun);
   const overrunBurn = firing ? overrun * gurgleHeatFactor * .22 * rpm : 0;
   const limiterBurn = firing && state.limiter ? .28 * (.60 + .40 * boostRatio / 2) : 0;
   const manifoldPostBurn = postBurn + limiterBurn + overrunBurn;
+  // Estimate mass flow from displacement, speed, manifold filling and density.
+  // Normalize to a 3 L engine at 6000 rpm for the wall heat-transfer coefficient.
+  const filling = clamp(.18 + .82 * (inGear ? load : plate), .12, 1);
+  const airKgS = firing ? displacement(engine) / 1e6 * state.rpm / 120 * 1.18 * filling * boostRatio : 0;
+  const mDot = airKgS / .177;
   let gasTarget;
   if (firing) {
-    const motoredGas = ambient + 75 + 95 * rpm + 35 * Math.max(0, state.actualBoost ?? 0);
-    const idleGas = Math.max(egtIdle, isHotV ? 315 : isTurbo ? 305 : 290);
-    const combDrive = clamp(.74 * effLoad + .22 * rpm + .08 * Math.max(0, boostRatio - 1), 0, 1.03);
-    const firedEgt = idleGas + (egtFull - idleGas) * (combDrive ** .80) + catLightoff * 140 + manifoldPostBurn * 260;
-    gasTarget = clamp(motoredGas + (firedEgt - motoredGas) * clamp(firingFraction + manifoldPostBurn * .78, 0, 1.12), ambient, 1060);
+    // Load and mixture dominate port EGT. RPM changes mass flow; free revving
+    // does not produce the same temperature as sustained full-load operation.
+    const torqueFraction = inGear
+      ? clamp(Math.max(0, state.clutchTorque ?? 0) / Math.max(65, driveTorque(engine, state.rpm, state.actualBoost ?? 0)), 0, 1)
+      : clamp(.045 + .13 * plate + .07 * rpm, 0, .25);
+    const combustionLoad = clamp((inGear ? .70 * torqueFraction + .30 * load : torqueFraction) * firingFraction, 0, 1);
+    const coldRetard = catLightoff * 55;
+    const combustionGas = egtIdle + (egtFull - egtIdle) * Math.pow(combustionLoad, .82)
+      + coldRetard + Math.min(110, manifoldPostBurn * 180);
+    const motoredGas = ambient + 55 + Math.max(0, state.exhaustTemp - ambient) * .24;
+    const burn = clamp(firingFraction + manifoldPostBurn * .5, 0, 1);
+    gasTarget = clamp(motoredGas + (combustionGas - motoredGas) * burn, ambient, Math.max(egtFull + 100, 1000));
   } else {
-    gasTarget = state.exhaustTemp;
+    // With no exhaust flow the sensor cools toward ambient, influenced by
+    // residual wall heat. The UI marks the flowing-gas reading unavailable.
+    gasTarget = ambient + Math.max(0, state.exhaustTemp - ambient) * .18;
   }
   const gasRising = gasTarget > (state.egt ?? ambient);
   const gasTime = firing
-    ? (gasRising ? .65 / (1 + 3.2 * mDot + 1.5 * manifoldPostBurn) : 1.8 / (1 + 2.2 * mDot))
-    : 4.5;
+    ? (gasRising ? .85 / (1 + 2.6 * mDot) : 1.9 / (1 + 1.8 * mDot))
+    : 8;
   state.egt = (state.egt ?? ambient) + (gasTarget - (state.egt ?? ambient)) * (1 - Math.exp(-dt / gasTime));
 
   const prevFan = state.fanSpeed ?? 0;
@@ -7204,7 +7215,7 @@ $("startCondition").addEventListener("change", ({target}) => {
   motion.blockTemp = warm ? 109 : ambient;
   motion.exhaustTemp = warm ? 270 : ambient;
   motion.bayTemp = warm ? 74 : ambient;
-  motion.egt = warm ? 340 : ambient;
+  motion.egt = warm ? engine.vehicle.egtIdle : ambient;
   motion.visualHeat={head:warm?116:ambient,turbo:warm?180:ambient,catalyst:warm?160:ambient,
     downpipe:warm?165:ambient,midpipe:warm?80:ambient,tail:warm?45:ambient};
   paintUi();
@@ -8682,7 +8693,7 @@ function paintUi() {
   $("startCondition").disabled = running || starting || engine.vehicle.gearboxType === Gearbox.F1;
   $("coolantTemp").value = Math.round(motion.coolantTemp) + " °C";
   $("oilTemp").value = Math.round(motion.oilTemp) + " °C";
-  $("egtTemp").value = Math.round(motion.egt) + " °C";
+  $("egtTemp").value = running || starting ? Math.round(motion.egt) + " °C" : "—";
   const quickDrive = $("customQuickOptions").querySelector('[data-quick-tune="driveLayout"]');
   if (quickDrive) quickDrive.disabled = motion.speed > .08 || pedal > .02;
   if (!$("mSetup").hidden && engine.vehicle.computerStyle === 2) {
