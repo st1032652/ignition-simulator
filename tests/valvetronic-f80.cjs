@@ -12,9 +12,17 @@ const presetLine = html.split("\n").find(line => line.startsWith("const f80Prese
 const preset = JSON.parse(presetLine.slice(presetLine.indexOf("{"), presetLine.lastIndexOf("}") + 1));
 const tuned = html.slice(html.indexOf('...f80Preset,id:"f80-550-6mt"'), html.indexOf('  stockEngine({', html.indexOf('...f80Preset,id:"f80-550-6mt"')));
 assert.match(tuned, /exhaustKit:"tuned"/);
-assert.match(tuned, /crossPipe:2,pipeDiameter:67,pipes:\[.0042,.0042\]/);
-assert.match(tuned, /catalystCells:200/);
+assert.match(tuned, /crossPipe:2,pipes:\[.0042,.0042\]/);
+assert.doesNotMatch(tuned, /catalystCells:200|boostPressure:1.65/);
+assert.match(tuned, /431 PS/);
 const audio = new Function("f80Preset", "return ({" + tuned.match(/audio:(\{\.\.\.f80Preset\.audio,[\s\S]*?\})\s*\n/)[1].slice(1,-1) + "})")(preset);
+const curve = tuned.match(/torque:(\[\[[\s\S]*?\.toFixed\(3\)\)\]\))/)[1];
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const boostAt = new Function("clamp", "return (" + html.slice(html.indexOf("function boostAt("), html.indexOf("function driveTorque(")).trim() + ")")(clamp);
+const torque = new Function("f80Preset", "boostAt", "return (" + curve + ")")(preset, boostAt);
+const outputs = torque.map(([rpm, base]) => [rpm, base * (1 + .72 * boostAt(preset, rpm))]);
+assert.ok(Math.abs(Math.max(...outputs.map(([, t]) => t)) - 550) < .1);
+assert.ok(Math.abs(Math.max(...outputs.map(([rpm, t]) => t * rpm * Math.PI / 30000)) - 317) < .5);
 function render(overrides, rpm, load) {
   const synth = new MotorSynth(48000);
   synth.configure({...synth.config, ...audio, aspiration:"turbo", cycleDegrees:720, idleRpm:750, redline:7600, stroke:89.6, ...overrides});
@@ -28,7 +36,7 @@ function render(overrides, rpm, load) {
   return {left, rms};
 }
 for (const rpm of [750, 2500, 5000, 7400]) {
-  const withCat = render({}, rpm, .7), noCat = render({catalystCells:0}, rpm, .7);
+  const withCat = render({catalystCells:200}, rpm, .7), noCat = render({catalystCells:0}, rpm, .7);
   const difference = withCat.left.reduce((sum, x, i) => sum + (x-noCat.left[i])**2, 0);
   assert.ok(difference > 0);
   console.log(rpm, "rpm", "RMS", withCat.rms.toFixed(4), "catalyst delta", Math.sqrt(difference/48000).toFixed(5));
