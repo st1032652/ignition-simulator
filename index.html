@@ -2193,8 +2193,9 @@ class MotorSynth {
       bank.fast = bank.slow = 0;
       bank.wall = bank.filtered = bank.outlet = bank.bypass = bank.closedOutlet = bank.openOutlet = 0;
       bank.returnPressure = 0;
-      bank.opfPressure = 0;
+      bank.opfPressure = bank.catPressure = 0;
     }
+    this.catAlpha = 1 - this.decay(8500);
     this.crossLow = 0;
     this.crossAlpha = 1 - this.decay(240);
     this.reflectionAlpha = 1 - this.decay(490);
@@ -3033,7 +3034,14 @@ class MotorSynth {
         const late = this.delayed(bank.delay, steepWay * reflectionRatio);
         bank.wall += (direct - bank.wall) * this.pipeAlpha;
         const damping = Math.min(.94, pipeLoss * (65 / diameter) * (1 + config.pipes[side] * 45));
-        const transmitted = direct + (bank.wall - direct) * damping;
+        let transmitted = direct + (bank.wall - direct) * damping;
+        // A high-flow catalyst attenuates the leading edge of the pressure wave.
+        // Cell density controls the amount of smoothing in this acoustic approximation.
+        if (config.catalystCells > 0) {
+          bank.catPressure += (transmitted - bank.catPressure) * this.catAlpha;
+          const loss = Math.min(.68, config.catalystCells / 1000);
+          transmitted += (bank.catPressure - transmitted) * loss;
+        }
         const reflected = transmitted - bank.returnPressure * reflection * .64 + late * returnWave * .62
           + direct*frontReflection*.45 + late*rearReflection*.45 + returning*tipReflection*.35;
         // Pressure radiated at the outlet also follows changes in flow. This
@@ -3993,6 +4001,7 @@ const engineFields = {
   "audio.pulse": [.05, 4, .01],
   "audio.body": [35, 650, 1],
   "audio.crossPipe": [0, 5, 1],
+  "audio.catalystCells": [0, 1200, 1],
   "audio.airboxType": [0, 2, 1],
   "audio.twinScroll": [0, 1, 1],
   "audio.downpipeWhistle": [0, 1, .01],
@@ -4192,7 +4201,7 @@ const extraAudio = {
   diffuser:0,diffuserFlow:.72,diffuserThreshold:.48,diffuserBurn:1,diffuserDuty:.62,
   antiLag:0, alsHz:16, alsEnergy:.7, alsDuration:.48,
   tipIn: 1, overrunLevel: .28, wetBurble: 0,
-  crossPipe: 0, airboxType: 0, twinScroll: 0, downpipeWhistle: 0, titaniumWall: 0, cycleVariation: .14, intakeHz: 560, itb: 0, turbineLoss: .52, twinTurbineModel: 0, softCut: 0, launchCut: 0,
+  catalystCells:0, crossPipe: 0, airboxType: 0, twinScroll: 0, downpipeWhistle: 0, titaniumWall: 0, cycleVariation: .14, intakeHz: 560, itb: 0, turbineLoss: .52, twinTurbineModel: 0, softCut: 0, launchCut: 0,
   blowoff: .85, shiftSound: .78, cabinFilter: 775, cabinExhaustGain: .44, cabinIntakeGain: 1.9, cabinMechanicalGain: 1.25,
   pulseLength: 1, loadDynamics: 1, revDynamics: 1, idleJitter: .11, mechanical: .16, mechanicalPitch: 1360,
   valveType: 0, valveDefault: 0, valveRpm: .59, valveLoad: .66, valveClosed: .57, valveOpen: 1, openOutletHz: 6200,
@@ -4226,7 +4235,7 @@ function completeBurble(settings) {
 // factory drawings do not specify pipe OD. Tips are separate from tubing.
 const exhaustSizePresets = {
   g80:[55,60,60,98], f90:[60,65,65,102], f10:[60,63,63,96],
-  f80:[60,60,60,82], e92:[55,60,60,75], tuned:[60,65,65,100], e60:[52,60,60,80],
+  f80:[60,60,60,82], e92:[55,60,60,75], tuned:[60,70,70,89], e60:[52,60,60,80],
   b58:[60,65,65,94], gt2:[65,70,70,100], gt3:[60,65,65,90],
   gtr:[65,70,70,105]
 };
@@ -4484,8 +4493,8 @@ const stockEngines = [
   }),
   // F80 M DCT. Keep legacy id for mileage. Estimated tune, torque before boost, aftermarket valved exhaust.
   ...(f80Preset ? [withProfileDefaults({
-    ...f80Preset,id:"f80-550-6mt",name:"F80 M3 · 550 PS M DCT",boostPressure:1.65,
-    model:{oilBase:"front",face:"solid",roll:-30},
+    ...f80Preset,id:"f80-550-6mt",name:"F80 M3 · 550 PS · Valvetronic EL 200 目",boostPressure:1.65,
+    model:{oilBase:"front",face:"solid",roll:-30,exhaustKit:"tuned"},
     torque:[[750,172],[1250,229],[2000,294],[2800,324],[4800,302],[5500,294],[6200,279],[6800,259.6],[7200,228],[7600,199]],
     vehicle:{...f80Preset.vehicle,...dctVariants[4].tuning,gearboxType:Gearbox.MDCT,
       dctVariant:4,mass:1660,efficiency:.88,revMatchEnabled:1,
@@ -4494,11 +4503,12 @@ const stockEngines = [
           popCount:key==="comfort"?1:key==="sport"?2:3}]))},
     burble:{...f80Preset.burble,style:3,force:1.22,count:5,shiftChance:1,chance:1,threshold:.36,
       delay:34,gap:56,spread:20,brightness:.62,crack:.44,shiftPattern:[],liftPattern:[]},
-    audio:{...f80Preset.audio,valveType:2,valveDefault:1,crossPipe:0,pipeDiameter:70,pipes:[.0036,.00485],
+    audio:{...f80Preset.audio,valveType:2,valveDefault:1,crossPipe:2,pipeDiameter:67,pipes:[.0042,.0042],
+      catalystCells:200,midStageMs:3.2,midStageMix:.12,rearStageMs:6.4,rearStageMix:.10,
       headers:[355,312,268,378,330,282],weights:[1.02,.91,.99,.92,1.01,.93],
       valveClosed:.56,valveOpen:1.18,body:124,bodyMix:1.38,rasp:270,raspMix:1.12,edge:.28,
       decay:66,pulseLength:.95,turbineLoss:.40,pipeDamping:.23,pipeReflection:.56,pipeReturn:.36,
-      titaniumWall:.28,mufflerHz:5600,openOutletHz:5200,closedMufflerHz:1050,
+      titaniumWall:0,mufflerHz:5600,openOutletHz:5200,closedMufflerHz:1050,
       cycleVariation:.22,idleJitter:.14,downpipeWhistle:.22,turbo:.92,
       eqBass:2.0,eqMid:-1.6,eqTreble:2.8,eqLowSplit:180,eqHighSplit:950,highPass:34,
       exhaustLevel:1.14,overrunLevel:.44,cabinFilter:1180,cabinExhaustGain:.68,intake:.90,blowoff:.40}
@@ -4879,7 +4889,7 @@ const modelChoices={
   position:["引擎位置",{front:"前置",mid:"中置",rear:"後置"}],
   orientation:["曲軸方向",{long:"縱置",reverse:"反向縱置",left:"橫置 · 皮帶朝左",right:"橫置 · 皮帶朝右"}],
   roll:["引擎傾角",{"0":"直立","-30":"左傾 30°","30":"右傾 30°","-90":"左側放","90":"右側放","180":"倒放 180°"}],
-  exhaustKit:["中尾段總成",{g80:"G80 M3",f90:"F90 M5",f10:"F10 M5",e60:"E60 M5",f80:"F80 M3",tuned:"F80 550 PS",b58:"G20 M340i",gt2:"991.2 GT2 RS",gt3:"992 GT3 RS",gtr:"R35 GT-R 鈦合金"}],
+  exhaustKit:["中尾段總成",{g80:"G80 M3",f90:"F90 M5",f10:"F10 M5",e60:"E60 M5",f80:"F80 M3",tuned:"F80 Valvetronic EL 200 目",b58:"G20 M340i",gt2:"991.2 GT2 RS",gt3:"992 GT3 RS",gtr:"R35 GT-R 鈦合金"}],
   rearCan:["尾段消音器",{split:"左右分筒",shared:"橫置共用",straight:"直通"}],
   tips:["尾管出口",{single:"單邊單出",pair:"左右雙出",quad:"左右四出",center:"中置雙出"}],
   resonator:["中段配置",{can:"消音筒",straight:"直管"}],
@@ -6162,7 +6172,7 @@ const stockCarLabels = {
   "f10-m5-s63tu": "F10 M5",
   "f80-m3-competition": "F80 M3 Competition",
   "e60-m5-s85": "E60 M5",
-  "f80-550-6mt": "F80 M3 550 PS",
+  "f80-550-6mt": "F80 M3 550 PS · Valvetronic",
   "g20-m340i-valvetronic": "G20 M340i",
   "9912-gt2rs": "991.2 GT2 RS",
   "9912-gt3rs-valvetronic": "992 GT3 RS",
@@ -9679,6 +9689,7 @@ const fieldGroups = {
     ["audio.alsEnergy","燃爆能量","×"]
   ],
   pipeFields: [
+    ["audio.catalystCells", "觸媒孔數", "cpsi", "設定每平方英吋孔數，控制排氣脈衝的高頻衰減。"],
     ["audio.crossPipe", "排氣匯流", null, "X/H/Z 管平衡左右岸脈衝；180° 交叉蛇籠管將同岸連續點火跨岸導流，使十字曲軸 V8 呈現近似平面曲軸的 180° 等距高頻撕裂聲。", {options:[[0,"獨立雙管"],[1,"X-pipe"],[2,"H-pipe"],[3,"合流單管"],[4,"Z-pipe"],[5,"180° 交叉歧管（蛇籠管）"]]}],
     ["audio.titaniumWall", "薄壁鈦合金管壁撕裂", "%", "模擬薄壁鈦合金排氣在高壓廢氣下的非線性金屬管壁震動與高轉嘶吼（適合 R35 GT-R 與超跑鈦管）。", {scale:100}],
     ["audio.midStageMs","中段反射延遲","ms","以估計值模擬中段傳遞時間。"],
@@ -14295,11 +14306,11 @@ function assembleMotor(p,spec,outer){
     const total=shortRear?start+front+2.84:placement==="rear"?9.6:placement==="mid"?Math.max(13,wheelbase*.52):wheelbase*.90+5;
     const sizes={...exhaustSizeDefaults(p),...p.audio};
     const r=clamp(sizes.modelMidDiameter/200,.125,.6);
-    const frontRadius=r;
+    const frontRadius=kit==="tuned"?clamp(sizes.modelFrontDiameter/200,.125,.6):r;
     const rearRadius=r;
     const tipRadius=clamp(sizes.modelTipDiameter/200,.175,.8);
     const low=new T.Box3().setFromObject(installation,true).min.y;
-    const s55Stock=engineArchitecture(p).family==="S55" && (!kit || kit==="f80");
+    const s55Stock=engineArchitecture(p).family==="S55" && (!kit || kit==="f80" || kit==="tuned");
     const y=s55Stock?sources[0].y:Math.min(-1.94,low-.45), mid=start-total*.49,tail=start-total;
     const dual=sources.length===2, cross=dual?p.audio.crossPipe:0;
     const gap=s55Stock?.44:Math.max(.72,1.95*r),join=mid+1.15,split=mid-1.15;
@@ -14396,9 +14407,9 @@ function assembleMotor(p,spec,outer){
       // S63 catalysts are already attached to the rear downpipes.
       const s63CloseCoupled=engineArchitecture(p).family==="S63";
       if(s55Stock){
-        // 1:1 F80 M3 stock exhaust (f80_exh.jpg): twin parallel 60mm pipes straight off the downpipe flanges,
-        // staggered compact cylindrical secondary catalysts (primary cats are already close-coupled on the downpipes!).
-        const catZ=z0-1.05+(i?.55:-.15), catLen=1.18;
+        // Twin S55 downpipe connections. The Valvetronic version uses matched
+        // catalyst stations; the stock version retains its staggered layout.
+        const catZ=z0-1.05+(kit==="tuned"?0:(i?.55:-.15)), catLen=kit==="tuned"?1.36:1.18;
         const catProf=[[r,-.5],[r*1.36,-.34],[r*1.36,.34],[r,.5]];
         const catGeo=new T.LatheGeometry(catProf.map(([cr,ch])=>new T.Vector2(cr,ch*catLen)),32);
         const cat=add(catGeo,frontPipeMat,x,y,catZ);
@@ -14577,15 +14588,20 @@ function assembleMotor(p,spec,outer){
         });
       },
       tuned(){
+        // Valvetronic equal-length twin 2.75-inch midsection, H crossover,
+        // shared four-chamber axle-back and four 3.5-inch tips.
+        pressed(0,1.25,1.36,[[-4.25,.66],[-3.72,1.27],[3.72,1.27],[4.25,.66],[4.25,-.86],[3.82,-1.27],[-3.82,-1.27],[-4.25,-.86]]);
         pair(d=>{
-          feed(d,[[gap,10.3],[1.64,7.14,.49],[3.16,4.52,.36],[3.16,2.6],[2.81,1.93]]);
-          oval(d*2.81,1.25,1.82,1.34,2.06);
-          // External valved bypass branches cleanly from the feed pipe at z=4.52 with no floating collar at z=-0.4.
-          path(d,[[3.16,4.52,.36],[3.82,3.10,.16],[4.02,1.45,0],[3.82,.35,0],[3.58,-.40,0]],rearRadius,tubeRadius);
-          if(isExterior)vBandClamp(d*3.16,y+.36,tail+fitZ(4.52),rearRadius*1.05);
-          exitPipe(d,2.54,.47,2.39,-1.82,.52,false,true);
-          exitPipe(d,3.58,-.40,3.58,-1.84,.52,true,false);
+          feed(d,[[1.22,10.3],[1.22,7.4],[1.22,5.1],[2.35,3.1,.16],[2.35,1.93]]);
+          exitPipe(d,2.14,.38,2.24,-1.52,.445,d>0);
+          exitPipe(d,3.40,.38,3.38,-1.40,.445,d>0);
         });
+        tube([[-1.22,y,tail+fitZ(7.4)],[1.22,y,tail+fitZ(7.4)]],r*.77);
+        if(isExterior)for(const d of [-1,1]){
+          const saddle=add(new T.TorusGeometry(r*.86,r*.14,8,20),heatTint?weldGold:seam,
+            d*(1.22-r*.62),y,tail+fitZ(7.4));
+          saddle.rotation.y=Math.PI/2;
+        }
       },
       b58(){
         if(lanes.length===1){
