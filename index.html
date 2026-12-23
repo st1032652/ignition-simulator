@@ -2986,10 +2986,10 @@ class MotorSynth {
           const lowGate = Math.max(0, 1 - Math.max(0, (rpm - 850) / 2400));
           const subCav = this.excite(bank.s65RearCavity, reflected);
           const pressureFront = transmitted * (1.58 + .42 * charge);
-          const subBody = subCav * (5.2 * lowGate * lowGate + .85);
-          const chestBody = chest * (4.2 + 1.1 * load - 1.8 * sharpness) * (config.bodyMix ?? 1);
+          const subBody = subCav * (3.6 * lowGate * lowGate + .38);
+          const chestBody = chest * (3.7 + .8 * load - 1.6 * sharpness) * (config.bodyMix ?? 1);
           bank.fundamental = (pressureFront + subBody + chestBody) * balance;
-          bank.formant = (ring * (1.35 + .45 * sharpness) + edge * (1.15 - .30 * sharpness) +
+          bank.formant = (ring * (1.45 + .80 * sharpness) + edge * (1.05 - .20 * sharpness) +
             shell * config.edge * (1.55 + 1.10 * sharpness + .85 * tip)) * (config.raspMix ?? 1) * balance;
           continue;
         }
