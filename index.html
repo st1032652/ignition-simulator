@@ -1461,7 +1461,7 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
 }
 
 /* E92 analogue cluster uses the available instrument width. */
-.instrument-body:has(.gauge[data-theme="e92"]) .gauge{width:100%;max-width:min(1200px,calc(52dvh * 1200 / 480)) !important;aspect-ratio:1200 / 480}
+.instrument-body:has(.gauge[data-theme="e92"]) .gauge{width:100%;max-width:min(1200px,calc(52dvh * 1200 / 530)) !important;aspect-ratio:1200 / 530}
 
 </style>
 <style>
@@ -8520,9 +8520,14 @@ function drawW204Gauge() {
 
 function drawE92Gauge() {
   const p=clusterPainter(),{c,arc,line,disc,point,lcd}=p;
+  // Fill the available panel while preserving circular dial geometry.
+  c.setTransform(tach.width/1200,0,0,tach.height/530,0,0);
+  c.fillStyle="#101316";c.fillRect(0,0,1200,530);
+  c.translate(600,265);c.scale(1.36,1.36);c.translate(-600,-226);
   const text=(s,x,y,size,color="#e8e6df",align="center")=>{
-    c.fillStyle=color;c.font='400 '+size+'px Arial, Helvetica, sans-serif';
-    c.textAlign=align;c.textBaseline="middle";c.fillText(String(s),x,y);
+    c.save();c.translate(x,y);c.scale(.84,1);
+    c.fillStyle=color;c.font='500 '+size+'px Arial, Helvetica, sans-serif';
+    c.textAlign=align;c.textBaseline="middle";c.fillText(String(s),0,0);c.restore();
   };
   const silver="#deddd7",white="#e8e6df",red="#ef3028",amber="#ff7944";
   const speed=clamp(motion.speed*3.6,0,330);
@@ -8559,8 +8564,8 @@ function drawE92Gauge() {
     c.beginPath();c.arc(x,226,160,0,Math.PI*2);c.fillStyle=face;c.fill();
   }
   for(let i=0;i<speedMarks.length-1;i++){
-    for(let j=0;j<5;j++){
-      const n=speedMarks[i]+(speedMarks[i+1]-speedMarks[i])*j/5;
+    for(let j=0;j<2;j++){
+      const n=speedMarks[i]+(speedMarks[i+1]-speedMarks[i])*j/2;
       const a=speedAngle(n);
       if(j===0){
         line(point(358,226,158,a),point(358,226,144,a),white,3);
@@ -8597,23 +8602,27 @@ function drawE92Gauge() {
     c.fillStyle="#261718";c.fill();c.restore();
     const cap=c.createLinearGradient(x,y-13,x,y+13);
     cap.addColorStop(0,"#484a49");cap.addColorStop(.48,"#282b2c");cap.addColorStop(1,"#101213");
-    c.beginPath();c.arc(x,y,r>70?22:16,0,Math.PI*2);c.fillStyle=cap;c.fill();
+    c.beginPath();c.arc(x,y,r>70?22:20,0,Math.PI*2);c.fillStyle=cap;c.fill();
   }
   for(const [x,val,labels,unit] of [[358,fuel,["0","½","1"],"FUEL"],[842,oil,["50","100","150"],"°C"]]){
-    const y=295;
+    const y=291;
     for(let j=0;j<=4;j++){
       const a=140-100*j/4;
       line(point(x,y,62,a),point(x,y,j%2?57:52,a),silver,j%2?1.5:3);
       if(j%2===0)text(labels[j/2],...point(x,y,74,a),13,white);
     }
+    c.save();c.translate(x,y+22);c.strokeStyle=white;c.lineWidth=1.6;
     if(x===358){
-      c.strokeStyle=white;c.lineWidth=1.8;c.strokeRect(x-4,y+19,7,10);
-      line([x+3,y+21],[x+7,y+24],white,1.5);line([x+7,y+24],[x+7,y+29],white,1.5);
-    }else text(unit,x,y+21,11,white);
-    e92Needle(x,y,48,140-100*val);
+      c.translate(-15,0);c.stroke(new Path2D("M-4 5V-5H3V5M-5 5H4M-2 -3H1V0H-2ZM3 -3L6 -1V3Q8 5 8 2V-2L6 -4"));
+    }else{
+      c.translate(9,0);c.stroke(new Path2D("M-7 -2L-3 2H4L7 -2H-1V-8H1V-2M-6 4Q-3 2 0 4T6 4"));
+    }
+    c.restore();
+    if(x!==358)text(unit,x-13,y+22,10,white);
+    e92Needle(x,y,62,140-100*val);
   }
-  e92Needle(358,226,151,speedAngle(speed));
-  e92Needle(842,226,151,rpmAngle(rpm));
+  e92Needle(358,226,155,speedAngle(speed));
+  e92Needle(842,226,155,rpmAngle(rpm));
   // Eight separate DCT shift LEDs follow the upper rim.
   const dct=engine.vehicle.gearboxType===Gearbox.MDCT;
   const lights=dct&&running&&shiftMode===0;
@@ -8628,10 +8637,10 @@ function drawE92Gauge() {
     c.beginPath();c.roundRect(-6.5,-2.5,13,5,2);c.fill();c.restore();
   }
   // Amber center LCD, split into upper information and lower transmission areas.
-  lcd(538,177,124,145);
+  lcd(532,222,136,178);
   c.fillStyle="#1d100c";c.beginPath();
-  c.moveTo(552,182);c.lineTo(648,182);c.lineTo(656,237);c.lineTo(544,237);c.closePath();c.fill();
-  c.fillStyle="#1c0d09";c.beginPath();c.roundRect(543,241,114,76,3);c.fill();
+  c.moveTo(552,227);c.lineTo(648,227);c.lineTo(656,285);c.lineTo(544,285);c.closePath();c.fill();
+  c.fillStyle="#1c0d09";c.beginPath();c.roundRect(543,291,114,104,3);c.fill();
   function matrix(s,x,y,step) {
     const glyphs={
       "0":[14,17,19,21,25,17,14],"1":[4,12,4,4,4,4,14],"2":[14,17,1,2,4,8,31],
@@ -8650,17 +8659,17 @@ function drawE92Gauge() {
       });
     });
   }
-  matrix(new Date().toTimeString().slice(0,5),600,195,1.75);
+  matrix(new Date().toTimeString().slice(0,5),600,245,1.75);
   const ambient=engine.vehicle.ambientTemp;
-  matrix((ambient>=0?"+":"")+ambient.toFixed(1)+"°C",600,219,1.35);
-  matrix(gear?String(gear):"N",581,264,3.6);
+  matrix((ambient>=0?"+":"")+ambient.toFixed(1)+"°C",600,269,1.35);
+  matrix(gear?String(gear):"N",581,325,3.6);
   if(dct&&gear)for(let i=0;i<5;i++){
     c.fillStyle=shiftMode===0&&i<3?amber:"#633520";
-    c.fillRect(605+i*8,273-i*2,5,8+i*2);
+    c.fillRect(605+i*8,334-i*2,5,8+i*2);
   }
-  line([548,288],[652,288],"#9c4026",1);
+  line([548,357],[652,357],"#9c4026",1);
   const odo=String(Math.floor(totalMetres()/1000)).padStart(6,"0");
-  matrix(odo+"."+(motion.distance/1000).toFixed(1),600,303,1.35);
+  matrix(odo+"."+(motion.distance/1000).toFixed(1),600,378,1.35);
   p.done();
 }
 
