@@ -2220,6 +2220,7 @@ class MotorSynth {
       bank.collectorLoad = bank.scavenge = 0;
       bank.radiation = 0;
       bank.s54Silencer = 0;
+      bank.s54Body = bank.s54Damping = 0;
       bank.canMode = this.acousticMode(Math.max(84, Math.min(190, config.body * bodyScale * .88)), 112);
       bank.canPressure = bank.canOpf = bank.openBody = bank.canDamping = bank.canLining = 0;
       // Optional downstream acoustic stages keep independent histories per bank.
@@ -2258,6 +2259,8 @@ class MotorSynth {
     this.collectorDecay = Math.exp(-1 / (this.rate * .0145));
     this.scavengeAlpha = 1 - this.decay(135);
     this.outAlpha=1-this.decay(config.mufflerHz??8400);
+    this.s54BodyAlpha=1-this.decay(420);
+    this.s54DampingAlpha=1-this.decay(920);
     this.openOutletAlpha = 1 - this.decay(config.openOutletHz ?? 6200);
     this.closedMufflerAlpha = 1 - this.decay(config.closedMufflerHz || 1450);
     this.opfAlpha = 1 - this.decay(config.opfHz ?? 1450);
@@ -3105,6 +3108,18 @@ class MotorSynth {
           const wall = this.excite(bank.shell, reflected) * config.edge;
           bank.fundamental = (transmitted * 2.15 + edge * .48 + pipeBody * .60) * balance;
           bank.formant = (.46 * collector + .34 * wall) * (config.raspMix ?? 1) * balance;
+          continue;
+        }
+        if (config.s54Stock) {
+          // The stock S54 silencer spreads the pressure front over several
+          // paths. A damped broadband response avoids a sustained pitched ring.
+          bank.s54Body += (reflected - bank.s54Body) * this.s54BodyAlpha;
+          bank.s54Damping += (bank.s54Body - bank.s54Damping) * this.s54DampingAlpha;
+          const turbulent = this.exhaustTurbulence * Math.abs(transmitted) *
+            (.20 + .48 * charge) * (1 - .55 * this.overrun);
+          bank.fundamental = (1.25 * transmitted + 1.05 * bank.s54Body +
+            .65 * bank.s54Damping) * balance;
+          bank.formant = (.18 * edge + .35 * turbulent) * balance;
           continue;
         }
         const chest = this.excite(bank.chamber, reflected);
