@@ -11594,9 +11594,10 @@ function assembleMotor(p,spec,outer){
   const [coverColor,coverMetal,coverRough]=coverFinishes[family] ??
     (flat?[0x878a8d,.70,.42]:[0x34373a,.23,.55]);
   const coverFinish=new T.MeshStandardMaterial({color:coverColor,metalness:coverMetal,roughness:coverRough});
-  const hotExhaust=new T.MeshStandardMaterial({color:family==="S63"?new T.Color(0x777b7e).convertSRGBToLinear():0x96999b,metalness:.78,roughness:.46});
+  const headerSteel=family==="S63"?0x777b7e:0x818588;
+  const hotExhaust=new T.MeshStandardMaterial({color:new T.Color(headerSteel).convertSRGBToLinear(),metalness:.76,roughness:.52});
   const hotTurbine=metal(0x645e59,.78,.44);
-  const hotDownpipe=new T.MeshStandardMaterial({color:new T.Color(family==="S63"?0x85898c:0x96999b).convertSRGBToLinear(),metalness:.82,roughness:.32});
+  const hotDownpipe=new T.MeshStandardMaterial({color:new T.Color(headerSteel).convertSRGBToLinear(),metalness:.76,roughness:.52});
   const sleeve=metal(0x56606a,.63,.32);
   sleeve.side=T.DoubleSide;
   const cold=0x56cdff,boosted=0x6af59f,spent=0xff873d;
@@ -11622,9 +11623,8 @@ function assembleMotor(p,spec,outer){
     const glow=k*k*(3-2*k);
     const rCol=1, gCol=.02+.32*glow*glow, bCol=.001+.055*glow*glow*glow;
     const patina=Math.max(0,Math.min(1,(temp-320)/460));
-    hotExhaust.color.set(family==="S63"?0x777b7e:0x96999b);
-    if(family==="S63")hotExhaust.color.convertSRGBToLinear();
-    hotExhaust.color.lerp(family==="S63"?new T.Color(0x997453).convertSRGBToLinear():new T.Color(0x997453),patina*.32)
+    hotExhaust.color.set(headerSteel).convertSRGBToLinear();
+    hotExhaust.color.lerp(new T.Color(0x997453).convertSRGBToLinear(),patina*.32)
       .lerp(new THREE.Color(0xe34c13),Math.pow(Math.max(0,Math.min(1,(temp-600)/350)),2)*.12);
     hotExhaust.emissiveIntensity=1.35*Math.pow(k,2.7);
     hotExhaust.emissive.setRGB(rCol,gCol,bCol);
@@ -11635,7 +11635,7 @@ function assembleMotor(p,spec,outer){
     hotTurbine.emissiveIntensity=1.15*Math.pow(turbineK,2.7);
     hotTurbine.emissive.setRGB(rCol,gCol*.88,bCol*.7);
     const pipeTemp=thermal.downpipe??temp*.78;
-    hotDownpipe.color.copy(exhaustMetalColor(family==="S63"?0x85898c:0x96999b,pipeTemp));
+    hotDownpipe.color.copy(exhaustMetalColor(headerSteel,pipeTemp));
     hotDownpipe.emissiveIntensity=0;
     if(!outer)sectionPipe.emissiveIntensity=hotExhaust.emissiveIntensity;
 
@@ -13303,12 +13303,24 @@ function assembleMotor(p,spec,outer){
   }
   // Collectors are partitioned by cylinder for inline, by bank for opposed
   // engines, or by firing event on cross-bank hot-V manifolds.
+  // Naturally aspirated headers sit on the head's exhaust face. Keep their
+  // flange, runners and collector in the same engine coordinates as the head.
+  const bankHeaders=!turbos && !hot && rows.length<=2 && !rearBoxer;
+  const headerBanks=bankHeaders?Array.from({length:rows.length},(_,b)=>{
+    const members=ports.filter(port=>port.b===b).sort((a,b)=>a.z-b.z);
+    const first=members[0],normal=V(...world(rows[b],first.sign,0,0)).normalize();
+    const anchor=V(...first.point);
+    const collector=anchor.clone().addScaledVector(normal,.45);
+    collector.y-=.80;
+    collector.z=-front+.02;
+    return {members,normal,collector};
+  }):[];
   const destinations=[];
   const outlets=turbos||Math.min(2,rows.length);
   for(let i=0;i<outlets;i++){
     const d=i?-1:1;
     const z=inline&&turbos===2?(i?-.237:.237)*length:-.12*length;
-    const pos=inline?[bmwI6?-1.54:1.54,deck*.52,z]:hot?[d*.56,head*(family==="S63"?.76:.52),z]:
+    const pos=bankHeaders?headerBanks[i].collector.toArray():inline?[bmwI6?-1.54:1.54,deck*.52,z]:hot?[d*.56,head*(family==="S63"?.76:.52),z]:
       rearBoxer?[d*(turbos?3.32:3.05),-1.47,-front+.25]:flat?[d*1.98,-1.12,z]:[d*(head*.71+1),.65,z];
     destinations.push(pos);
   }
@@ -13329,11 +13341,68 @@ function assembleMotor(p,spec,outer){
   }
   for(const members of collectorMembers)members.sort((a,b)=>a.z-b.z);
   const completedCollectors=new Set();
-  const headerRadius=Math.min(.153,radius*.27);
+  const headerRadius=bankHeaders?Math.min(.185,radius*.40):Math.min(.153,radius*.27);
+  if(outer && bankHeaders)for(const [b,header] of headerBanks.entries()){
+    const {members,normal,collector}=header;
+    const first=members[0],last=members.at(-1);
+    // One machined flange per cylinder head, with the bolt pairs on the
+    // head face. Its local rotation is identical to the cylinder bank's.
+    const flange=group(fixed);
+    flange.name="排氣歧管法蘭 "+(b+1);
+    flange.rotation.z=rows[b].tilt;
+    const zc=(first.z+last.z)/2,span=Math.abs(last.z-first.z);
+    box(flange,iron,first.sign*(side+.055),deck+.16,zc,.09,.34,span+.33,.035);
+    for(const port of members){
+      for(const dy of [-.145,.145]){
+        cyl(flange,gun,port.sign*(side+.11),deck+.16+dy,port.z,.035,.055,"x",6);
+      }
+    }
+    // The merge cone terminates at the exact start of the downpipe.
+    const a=collector.clone();a.y+=.24;a.z+=1.48;
+    const end=collector.clone();end.y+=.24;end.z-=.30;
+    const curve=new T.CatmullRomCurve3([a,collector.clone().setY(collector.y+.24),end]);
+    const collectorBore=clamp((p.audio.modelFrontDiameter??exhaustSizeDefaults(p).modelFrontDiameter)/200,.125,.6);
+    const geo=new T.TubeGeometry(curve,24,collectorBore,20,false);
+    const attr=geo.getAttribute("position");
+    for(let j=0;j<=24;j++){
+      const t=j/24,c=curve.getPointAt(t),u=Math.min(1,t*1.55),
+        scale=headerRadius/collectorBore*.82+(1-headerRadius/collectorBore*.82)*u*u*(3-2*u);
+      for(let k=0;k<=20;k++){
+        const n=j*21+k;
+        attr.setXYZ(n,c.x+(attr.getX(n)-c.x)*scale,c.y+(attr.getY(n)-c.y)*scale,c.z+(attr.getZ(n)-c.z)*scale);
+      }
+    }
+    attr.needsUpdate=true;geo.computeVertexNormals();mesh(fixed,geo,sectionPipe,0,0,0);
+    const rim=mesh(fixed,new T.TorusGeometry(collectorBore,.018,8,28),gun,...end.toArray());
+    rim.quaternion.setFromUnitVectors(V(0,0,1),V(0,0,1));
+  }
   if(outer)for(const pos of destinations)
     heatSources.push({parent:root,point:V(...pos),radius:turbos?.48:.34,kind:turbos?"turbo":"header"});
   for(const port of ports){
     const bankIdx=Number(port.b>=rows.length/2);
+    if(bankHeaders){
+      const {members,normal,collector}=headerBanks[port.b];
+      const rank=members.indexOf(port),from=V(...port.point);
+      // Keep each primary on the exhaust face and merge in cylinder order.
+      // The stations are spread along the collector instead of converging
+      // at one point, which otherwise makes the runners overlap.
+      const entry=collector.clone();
+      entry.y+=.24;entry.z+=.15+1.20*rank/Math.max(1,members.length-1);
+      const neck=from.clone().addScaledVector(normal,.12);
+      const bend=from.clone().addScaledVector(normal,.25+rank*.025);
+      const sweep=bend.clone().lerp(entry,.48).addScaledVector(normal,.10);
+      sweep.y-=.035;
+      const approach=entry.clone().addScaledVector(normal,.055);
+      approach.z+=.22;
+      const path=[from,neck,bend,sweep,approach,entry].map(v=>v.toArray());
+      if(outer){
+        portFlange(port.point,normal.toArray(),headerRadius,iron);
+        pipe(fixed,sectionPipe,headerRadius,path,false);
+        const weld=mesh(fixed,new T.TorusGeometry(headerRadius*1.015,.012,7,24),gun,...neck.toArray());
+        weld.quaternion.setFromUnitVectors(V(0,0,1),normal);
+      }else flow(spent,headerRadius,[world(rows[port.b],port.sign*radius*.52,deck+.03,port.z),...path],port,1);
+      continue;
+    }
     const i=outlets===1?0:bundleOfSnakes?(port.event%2):hot?port.event%2:inline?Number(port.id>Math.ceil(p.cylinders/2)):bankIdx;
     // S63 uses cross-bank, pulse-separated twin-scroll manifolds.
     // Each scroll receives two cylinders 360 crank degrees apart.
@@ -13410,7 +13479,7 @@ function assembleMotor(p,spec,outer){
   };
   for(const [i,[x,y,z]] of destinations.entries()){
     const d=x>0?1:-1;
-    if((!outer || !turbos) && family!=="S63"){
+    if((!outer || !turbos) && family!=="S63" && !bankHeaders){
       cyl(fixed,sectionPipe,x,y+.24,z-.14,.228,.39,"z");
       hoop(fixed,outer?gun:sectionPipe,x,y+.24,z-.32,.22,.028);
     }
@@ -13696,7 +13765,16 @@ function assembleMotor(p,spec,outer){
         [endX-.06,outletY+.24,endZ+.78],
         [endX,outletY,endZ+.34],
         [endX,outletY,endZ]
-      ]):[[x,startY,outletZ],
+      ]):bankHeaders?(()=>{
+        // Follow the short, rearward connection without doubling back
+        // through the collector or forming a loop beside the block.
+        const a=V(x,startY,outletZ),b=V(endX,outletY,endZ);
+        return [0,.25,.55,.80,1].map(t=>{
+          const u=t*t*(3-2*t),v=a.clone().lerp(b,u);
+          v.z=a.z+(b.z-a.z)*t;
+          return v.toArray();
+        });
+      })():[[x,startY,outletZ],
         [x,y-.22,z-.62],
         [(x+endX)*.5,(y+outletY)*.5,Math.min(z-1.02,-front*.55)],
         [endX,outletY,endZ+1.00],
@@ -13996,7 +14074,8 @@ function assembleMotor(p,spec,outer){
     const isTi=kit==="gtr" || ["titanium","heatTitanium"].includes(p.model?.exhaustMaterial);
     const heatTint=isTi && p.model?.exhaustMaterial==="heatTitanium";
     const s63=engineArchitecture(p).family==="S63";
-    const steel=new T.MeshStandardMaterial({color:new T.Color(s63?0x85898c:isTi?0xa9a49a:0x96999b).convertSRGBToLinear(),metalness:.78,roughness:isTi?.32:.39});
+    const frontSteel=s63?0x777b7e:0x818588;
+    const steel=new T.MeshStandardMaterial({color:new T.Color(isTi?0xa9a49a:frontSteel).convertSRGBToLinear(),metalness:.76,roughness:isTi?.32:.52});
     const frontPipeMat=downpipeMat && isExterior ? downpipeMat : steel;
     const brushedTi=new T.MeshStandardMaterial({color:isTi?0xb0aaa0:0x9b9d9e,metalness:.78,roughness:.38});
     const seam=new T.MeshStandardMaterial({color:isTi?0x827564:0x777a7c,metalness:.78,roughness:.42});
@@ -14008,7 +14087,7 @@ function assembleMotor(p,spec,outer){
     const brassHanger=new T.MeshStandardMaterial({color:0xd8a852,metalness:.85,roughness:.28});
     if(!isExterior)for(const m of [steel,brushedTi,seam,weldGold]){m.transparent=true;m.opacity=.36;m.depthWrite=false}
     const add=(g,m,x,y,z)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);o.userData.exhaust=true;root.add(o);return o};
-    const tube=(points,r,mat=steel,endRadius=r,sealEnd=true)=>{
+    const tube=(points,r,mat=steel,endRadius=r,sealEnd=true,sealStart=true)=>{
       const curve=new T.CatmullRomCurve3(points.map(V),false,"centripetal");
       if(!isExterior){
         const bridge=points.length===2&&points[0][0]*points[1][0]<0;
@@ -14025,7 +14104,7 @@ function assembleMotor(p,spec,outer){
         const colors=new T.BufferAttribute(new Float32Array(position.count*3),3);
         geometry.setAttribute("color",colors);
         const c=new T.Color(),frontColor=new T.Color(),rearColor=new T.Color();
-        const frontBase=s63?0x85898c:0x96999b, rearBase=isTi?0xa9a49a:frontBase;
+        const frontBase=frontSteel, rearBase=isTi?0xa9a49a:frontBase;
         let previous=-1;
         exhaustThermalSurfaces.push({update(temp,thermal={}){
           const front=thermal.downpipe??temp*.78, mid=thermal.midpipe??temp*.3, tail=thermal.tail??24;
@@ -14066,7 +14145,7 @@ function assembleMotor(p,spec,outer){
         // Weld solid joint spheres at both open ends of every exhaust tube so angled seams never expose hollow gaps.
         const capMat=mat.vertexColors?steel:mat;
         const p0=points[0], p1=points[points.length-1];
-        add(new T.SphereGeometry(r*.995,16,12),capMat,p0[0],p0[1],p0[2]);
+        if(sealStart)add(new T.SphereGeometry(r*.995,16,12),capMat,p0[0],p0[1],p0[2]);
         if(sealEnd)add(new T.SphereGeometry(endRadius*.995,16,12),capMat,p1[0],p1[1],p1[2]);
       }
       if(isExterior && points.length>=3){
@@ -14302,7 +14381,7 @@ function assembleMotor(p,spec,outer){
         const zPre=Math.min(lead.z-.45,z0+1.15);
         const bendA=[source.x+(x-source.x)*.25,source.y+(y-source.y)*.38,lead.z+(zPre-lead.z)*.34];
         const bendB=[source.x+(x-source.x)*.75,source.y+(y-source.y)*.86,lead.z+(zPre-lead.z)*.72];
-        tube([overlap.toArray(),source.toArray(),lead.toArray(),bendA,bendB,[x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]],frontRadius,frontPipeMat,r);
+        tube([overlap.toArray(),source.toArray(),lead.toArray(),bendA,bendB,[x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]],frontRadius,frontPipeMat,r,true,false);
       }
       if(isExterior){
         // Sleek V-band flange sleeve + clamp collar aligned with the engine exit tangent.
