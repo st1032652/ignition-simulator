@@ -8619,7 +8619,7 @@ if(document.fonts)document.fonts.load('500 20px E92Instrument').then(()=>{if(typ
 function drawE92Gauge() {
   const p=clusterPainter(),{c,arc,line,disc,point,lcd}=p;
   const text=(s,x,y,size,color="#e8e6df",align="center")=>{
-    c.fillStyle=color;c.font='500 '+size+'px E92Instrument, "Arial Narrow", Arial, sans-serif';
+    c.fillStyle=color;c.font='400 '+size+'px E92Instrument, "Arial Narrow", Arial, sans-serif';
     c.textAlign=align;c.textBaseline="middle";c.fillText(String(s),x,y);
   };
   const silver="#deddd7",white="#e8e6df",red="#ef3028",amber="#ff7944";
@@ -8630,9 +8630,12 @@ function drawE92Gauge() {
   const coldLimit=clamp(5+3.4*clamp((motion.oilTemp-40)/40,0,1),5,8.4);
   const rpmAngle=n=>138+264*n/9;
   const speedMarks=[0,20,40,60,80,100,120,150,180,210,240,270,300,330];
+  const speedAngles=[138,158,180,200,220,240,256,270,285,302,320,340,362,402];
   const speedAngle=n=>{
-    let i=0;while(i<speedMarks.length-2&&n>speedMarks[i+1])i++;
-    return 138+264*(i+(n-speedMarks[i])/(speedMarks[i+1]-speedMarks[i]))/(speedMarks.length-1);
+    let i=0;
+    while(i<speedMarks.length-2&&n>speedMarks[i+1])i++;
+    const fraction=(n-speedMarks[i])/(speedMarks[i+1]-speedMarks[i]);
+    return speedAngles[i]+fraction*(speedAngles[i+1]-speedAngles[i]);
   };
   const shell=c.createLinearGradient(0,25,0,450);
   shell.addColorStop(0,"#242428");shell.addColorStop(.24,"#121215");shell.addColorStop(1,"#08090b");
@@ -8654,7 +8657,7 @@ function drawE92Gauge() {
       line(point(341,226,158,a),point(341,226,j?152:144,a),white,j?1.8:3);
     }
   }
-  line(point(341,226,158,402),point(341,226,144,402),white,3);
+  line(point(341,226,158,speedAngle(330)),point(341,226,144,speedAngle(330)),white,3);
   for(const n of speedMarks)text(n,...point(341,226,132,speedAngle(n)),19,white);
   text("km/h",341,166,16,white);
   // The warning field moves as the oil warms.
@@ -8670,10 +8673,10 @@ function drawE92Gauge() {
   function e92Needle(x,y,r,angle) {
     c.save();c.translate(x,y);c.rotate(angle*Math.PI/180);
     c.shadowColor="#000";c.shadowBlur=4;c.shadowOffsetY=2;
-    c.beginPath();c.moveTo(-5,-3);c.lineTo(r,0);c.lineTo(-5,3);c.closePath();
+    c.beginPath();c.moveTo(-5,-4.5);c.lineTo(r,0);c.lineTo(-5,4.5);c.closePath();
     c.fillStyle="#d92920";c.fill();c.shadowBlur=c.shadowOffsetY=0;
-    c.beginPath();c.moveTo(10,-1.1);c.lineTo(r*.94,0);c.lineTo(10,1.1);c.closePath();
-    c.fillStyle="#50221d";c.fill();c.restore();
+    c.beginPath();c.moveTo(10,-2.1);c.lineTo(r*.94,0);c.lineTo(10,2.1);c.closePath();
+    c.fillStyle="#261718";c.fill();c.restore();
     const cap=c.createLinearGradient(x,y-13,x,y+13);
     cap.addColorStop(0,"#484a49");cap.addColorStop(.48,"#282b2c");cap.addColorStop(1,"#101213");
     c.beginPath();c.arc(x,y,r>70?15:9,0,Math.PI*2);c.fillStyle=cap;c.fill();
