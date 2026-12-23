@@ -2592,6 +2592,11 @@ class MotorSynth {
     const feedback = (config.pipeFeedback ?? .34) * (1 - .35 * pipeLoss) * (turbo && config.twinTurbineModel ? .65 : 1);
     const reflectionRatio = config.reflectionRatio ?? 2.35;
     const bodyFrequency = starter?.shutdownPitch ?? 82;
+    // The shaft target changes once per audio block. Update the collector
+    // decay at block rate instead of evaluating an exponential per sample.
+    const collectorDecay = Math.exp(-Math.max(4200, this.rpm * 6) / (105 * this.rate));
+    const inLeft = Math.sqrt(1 - (config.intakePan ?? 0)), inRight = Math.sqrt(1 + (config.intakePan ?? 0));
+    const outLeft = Math.sqrt(1 - (config.exhaustPan ?? 0)), outRight = Math.sqrt(1 + (config.exhaustPan ?? 0));
     for (let i = 0; i < left.length; i++) {
       const shuttingDown = this.shutdownRemaining > 0;
       const rundown = shuttingDown ? Math.max(0, this.shutdownRemaining - this.shutdownTail) / this.shutdownTotal : 0;
@@ -2902,7 +2907,7 @@ class MotorSynth {
         if(age<0) continue;
         if(!beat.reported) {
           beat.reported=true;
-          this.onExhaustBurst?.(Math.min(2,beat.strength));
+          this.onExhaustBurst?.(Math.min(2,beat.strength),beat.side);
         }
         if(age>=beat.length) {
           this.beats[j]=this.beats[this.beats.length-1];this.beats.pop();continue;
@@ -2999,8 +3004,7 @@ class MotorSynth {
         // Crank-angle-scaled collector emptying (~105 deg CA time constant):
         // preserves strong residual pressure at 90-deg cross-plane V8 consecutive pairs, empties by 270-deg gaps.
         if (!config.f90HotV) {
-          const caDecay = Math.exp(-Math.max(4200, rpm * 6) / (105 * this.rate));
-          bank.collectorLoad *= caDecay;
+          bank.collectorLoad *= collectorDecay;
         }
         const flow = bank.slow - bank.fast;
         // Low-frequency piston-displacement scavenging pressure body for V-engine chest weight
@@ -3512,9 +3516,8 @@ class MotorSynth {
         // Low engine orders travel through the mounts even with the tailpipe valve closed.
         const mountInput = blockVibration * level;
         cabinPath.structure += (mountInput - cabinPath.structure) * this.structureAlpha;
-        const pan=side?1:-1;
-        const inGain=Math.sqrt(1+pan*(config.intakePan??0));
-        const outGain=Math.sqrt(1+pan*(config.exhaustPan??0));
+        const inGain=side?inRight:inLeft;
+        const outGain=side?outRight:outLeft;
         const rear=tone.ceiling*outGain;
         const roadLeak = config.valveType === 2 ? .18 + .12*this.exhaustValve : .18;
         const rearLeak = roadLeak + this.raceWet*(1.16-roadLeak);
@@ -3574,7 +3577,7 @@ class LiveMotor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.motor = new MotorSynth(sampleRate);
-    this.motor.onExhaustBurst = strength => this.port.postMessage({exhaustBurst:strength});
+    this.motor.onExhaustBurst = (strength,side) => this.port.postMessage({exhaustBurst:strength,side});
     this.port.onmessage = ({data}) => this.motor.message(data);
     this.reportFrames = 0;
   }
@@ -3594,11 +3597,11 @@ class LiveMotor extends AudioWorkletProcessor {
 registerProcessor("live-motor", LiveMotor);
 `;
 
-let lastExhaustBurst={time:-Infinity,strength:0};
-function recordExhaustBurst(strength) {
-  const time=performance.now();
-  const previous=lastExhaustBurst;
-  lastExhaustBurst={time,strength:Math.max(Math.min(2,strength),time-previous.time<55?previous.strength*.72:0)};
+const exhaustBursts=[{time:-Infinity,strength:0},{time:-Infinity,strength:0}];
+function recordExhaustBurst(strength,side=0) {
+  const time=performance.now(), bank=side===1?1:0;
+  const previous=exhaustBursts[bank];
+  exhaustBursts[bank]={time,strength:Math.max(Math.min(2,strength),time-previous.time<55?previous.strength*.72:0)};
 }
 
 class EngineAudio {
@@ -3665,18 +3668,18 @@ class EngineAudio {
       try {
         try {
           // A data URL can load from a standalone file with an opaque origin.
-          await context.audioWorklet.addModule("data:text/javascript," + encodeURIComponent(workletSource));
-        } catch {
           const url = URL.createObjectURL(new Blob([workletSource], {type: "text/javascript"}));
           try {
             await context.audioWorklet.addModule(url);
           } finally {
             URL.revokeObjectURL(url);
           }
+        } catch {
+          await context.audioWorklet.addModule("data:text/javascript," + encodeURIComponent(workletSource));
         }
         this.node = new AudioWorkletNode(context, "live-motor", {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [4]});
         this.node.port.onmessage = ({data}) => {
-          if(data.exhaustBurst!==undefined) recordExhaustBurst(data.exhaustBurst);
+          if(data.exhaustBurst!==undefined) recordExhaustBurst(data.exhaustBurst,data.side);
           if(data.limiterGain!==undefined) this.limiterGain=data.limiterGain;
         };
         this.post = (packet) => this.node.port.postMessage(packet);
@@ -3686,12 +3689,26 @@ class EngineAudio {
     }
     if (!this.node) {
       const MotorSynth = new Function(audioDSP + "return MotorSynth;")();
-      const motor = new MotorSynth(context.sampleRate);
+      // ScriptProcessor runs on the UI thread. Render at half rate and
+      // interpolate only on this fallback to keep input responsive.
+      const motor = new MotorSynth(context.sampleRate / 2);
       motor.onExhaustBurst = recordExhaustBurst;
       this.node = context.createScriptProcessor(1024, 0, 4);
+      const low = Array.from({length:4}, () => new Float32Array(512));
+      const previous = new Float32Array(4);
       this.node.onaudioprocess = ({outputBuffer}) => {
-        motor.render(outputBuffer.getChannelData(0), outputBuffer.getChannelData(1),
-          outputBuffer.getChannelData(2), outputBuffer.getChannelData(3));
+        motor.render(low[0], low[1], low[2], low[3]);
+        for (let channel=0; channel<4; channel++) {
+          const out=outputBuffer.getChannelData(channel), input=low[channel];
+          let last=previous[channel];
+          for (let i=0; i<input.length; i++) {
+            const current=input[i];
+            out[2*i]=(last+current)*.5;
+            out[2*i+1]=current;
+            last=current;
+          }
+          previous[channel]=last;
+        }
         this.limiterGain = motor.outputGain;
       };
       this.post = (packet) => motor.message(packet);
@@ -3720,6 +3737,8 @@ class EngineAudio {
     this.mixPad = context.createGain();
     this.setMix(this.mixName);
     const channels = context.createChannelSplitter(4);
+    this.spatialChannels = channels;
+    this.spatialConnected = false;
     this.node.connect(channels);
     const stereo = context.createChannelMerger(2);
     channels.connect(stereo, 0, 0);
@@ -3734,7 +3753,6 @@ class EngineAudio {
       const source = context.createPanner();
       source.panningModel = "HRTF";
       source.rolloffFactor = 0;
-      channels.connect(source, channel);
       source.connect(this.spatialGain);
       return source;
     });
@@ -3750,6 +3768,17 @@ class EngineAudio {
     this.spatialEnabled = Boolean(enabled);
     if (!this.stereoGain) return;
     const now = this.context.currentTime;
+    clearTimeout(this.spatialDisconnectTimer);
+    if (this.spatialEnabled && !this.spatialConnected) {
+      this.spatialSources.forEach((source,i) => this.spatialChannels.connect(source,i+2));
+      this.spatialConnected = true;
+    } else if (!this.spatialEnabled && this.spatialConnected) {
+      this.spatialDisconnectTimer = setTimeout(() => {
+        if (this.spatialEnabled || !this.spatialConnected) return;
+        this.spatialSources.forEach((source,i) => this.spatialChannels.disconnect(source,i+2));
+        this.spatialConnected = false;
+      }, 180);
+    }
     this.stereoGain.gain.setTargetAtTime(this.spatialEnabled ? .12 : 1, now, .035);
     this.spatialGain.gain.setTargetAtTime(this.spatialEnabled ? .88 : 0, now, .035);
   }
@@ -9425,7 +9454,7 @@ function step(time, dt, renderFrame = true) {
   // instrument responsive while avoiding redundant paints at rest.
   if (time - lastCanvasPaint >= (moving ? 33 : 1000)) {
     lastCanvasPaint = time;
-    drawGauge();
+    if (!tach.closest(".gauge").classList.contains("is-model-hidden")) drawGauge();
     drawScope(time);
   }
 }
@@ -9491,7 +9520,7 @@ function animate(time) {
   }
   previousTime = time;
   // Keep short gear changes and throttle blips resolved on slower displays.
-  const slices = running && !startupPreview ? Math.max(1, Math.ceil(dt * 120)) : 1;
+  const slices = running && !startupPreview ? Math.min(6, Math.max(1, Math.ceil(dt * 120))) : 1;
   for (let i = 0; i < slices; i++) step(time, dt / slices, i === slices - 1);
   requestAnimationFrame(animate);
 }
@@ -14295,7 +14324,7 @@ function assembleMotor(p,spec,outer){
       }
       return curve;
     };
-    const inner=new T.MeshStandardMaterial({color:0x0b0c0e,metalness:.25,roughness:.85,side:T.DoubleSide});
+    const inner=new T.MeshStandardMaterial({color:0x08090a,metalness:.05,roughness:1,side:T.DoubleSide});
     const lip=new T.MeshStandardMaterial({color:0xa7aaac,metalness:.80,roughness:.32,side:T.DoubleSide});
     const vBandClamp=(x,y,z,rad,rotY=0)=>{
       const g=new T.Group();
@@ -14354,9 +14383,15 @@ function assembleMotor(p,spec,outer){
       const bore=add(new T.CylinderGeometry(inside*.92,inside,length+redLen*.9,40,1,true),
         inner,x,y,end+(length+redLen*.9)*.5);
       bore.rotation.x=Math.PI/2;
-      // Dark throat cap deep inside the pipe so it looks hollow and deep, never solid at the mouth
-      const throat=add(new T.CircleGeometry(inside*.92,24),new T.MeshBasicMaterial({color:0x040506}),x,y,end+length+redLen*.85);
-      throat.rotation.y=Math.PI;
+      // Continue the sooted inner wall around a bend into the silencer.
+      // A curved passage keeps the opening deep and avoids a flat end cap.
+      const bend=new T.CatmullRomCurve3([
+        new T.Vector3(x,y,end+length+redLen*.75),
+        new T.Vector3(x,y,end+length+redLen+.20),
+        new T.Vector3(x+(x<0?-.24:.24),y-.05,end+length+redLen+.58),
+        new T.Vector3(x+(x<0?-.46:.46),y-.09,end+length+redLen+.88)
+      ]);
+      add(new T.TubeGeometry(bend,20,inside*.90,24,false),inner,0,0,0);
       // Rolled burnt-titanium lip & front bevel
       const rim=add(new T.RingGeometry(inside,radius*1.01,40),heatTint?burntBlue:lip,x,y,end);
       rim.rotation.y=Math.PI;
@@ -14642,7 +14677,7 @@ function assembleMotor(p,spec,outer){
         }
       }
     }
-    function exitPipe(d,x,z,tx,tz,rad,valve,hasCollar=true){
+    function exitPipe(d,x,z,tx,tz,rad,valve,hasCollar=true,hideTipValve=false){
       const inletZ=tail+fitZ(z), reducerZ=tail+tz+.97;
       if(!isExterior){
         const inlet=feeds.filter(v=>v.z>tail+.5).sort((a,b)=>Math.abs(a.x-d*x)-Math.abs(b.x-d*x))[0];
@@ -14656,12 +14691,12 @@ function assembleMotor(p,spec,outer){
       const startZ=inletZ+(hasCollar?.18:0), endZ=reducerZ-.06;
       const dz=startZ-endZ;
       tube([[d*x,y,startZ],[d*x,y,startZ-.22*dz],
-        [d*tx,y,endZ+.26*dz],[d*tx,y,endZ]],rearRadius,steel,tubeRadius,false);
+        [d*tx,y,endZ+.26*dz],[d*tx,y,endZ]],rearRadius,steel,tubeRadius,false,false);
       if(isExterior){
         const weld=add(new T.TorusGeometry(tubeRadius*1.04,tubeRadius*.08,8,22),heatTint?weldGold:seam,d*tx,y,reducerZ);
         weld.rotation.y=0;
       }
-      exhaustTip(d*tx,y,tail+tz,rad,.73,tubeRadius,valve&&!!p.audio.valveType);
+      exhaustTip(d*tx,y,tail+tz,rad,.73,tubeRadius,valve&&!!p.audio.valveType&&!hideTipValve);
     }
     const pair=fn=>{fn(-1);fn(1)};
     const systems={
@@ -14745,7 +14780,7 @@ function assembleMotor(p,spec,outer){
         pair(d=>{
           feed(d,[[1.79,3.51],[3.67,3.16],[4.12,2.32],[3.59,1.46],[2.31,1.18]]);
           oval(d*4.09,2.34,1.51,1.17,2.1);
-          exitPipe(d,.81,.48,.59,-1.57,.5,true);
+          exitPipe(d,.81,.48,.59,-1.57,.5,true,true,true);
         });
         pressed(0,1.24,1.44,[[-2.76,.55],[-2.13,.93],[2.13,.93],[2.76,.55],[2.76,-.55],[1.92,-.96],[-1.92,-.96],[-2.76,-.55]]);
       },
@@ -14801,10 +14836,10 @@ function assembleMotor(p,spec,outer){
       }
     }
   }
-  // Volumetric turbulent exhaust plume, glowing ember sparks, and multi-stage Mach shock-diamond flames.
+  // Condensed water vapour and short, turbulent combustion flashes.
   function createExhaustFlow(){
     if(!flowEmitters.length)return;
-    const T=THREE, perPort=130, count=flowEmitters.length*perPort;
+    const T=THREE, perPort=80, count=flowEmitters.length*perPort;
     const geometry=new T.BufferGeometry();
     const position=new T.BufferAttribute(new Float32Array(count*3),3);
     const size=new T.BufferAttribute(new Float32Array(count),1);
@@ -14843,9 +14878,10 @@ function assembleMotor(p,spec,outer){
           vec2 axis=normalize(flowDirection);
           float along=dot(p,axis);
           float cross=dot(p,vec2(-axis.y,axis.x));
-          float d=length(vec2(along*0.64,cross*1.35));
-          float wispy=1.0-smoothstep(0.12,1.0,d);
-          float a=wispy*wispy*opacity;
+          float curl=sin(along*5.0+cross*3.0)*sin(cross*4.0-along*2.0);
+          float d=length(vec2(along*0.72,cross*1.42+curl*0.11));
+          float wispy=1.0-smoothstep(0.05,1.0,d);
+          float a=wispy*wispy*opacity*(0.82+0.18*curl);
           if(a<0.002)discard;
           vec3 coolSmoke=vec3(0.76,0.80,0.85);
           vec3 spark=vec3(1.0,0.88,0.55);
@@ -14859,8 +14895,7 @@ function assembleMotor(p,spec,outer){
     flowAttributes={position,size,alpha,heat};
     flowParticles=Array.from({length:count},(_,i)=>({life:0,port:Math.floor(i/perPort),spark:0}));
     for(const port of flowEmitters){port.credit=0;port.vaporCredit=0;}
-    // A short, turbulent volume appears only when a recorded exhaust event
-    // reaches the outlet. The box bounds the ray march and is never rendered.
+    // Bound each brief combustion flash with an invisible volume.
     const flameMat=()=>new T.ShaderMaterial({
       transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.FrontSide,
       uniforms:{uAge:{value:0},uPower:{value:0},uSeed:{value:0}},
@@ -14889,8 +14924,8 @@ function assembleMotor(p,spec,outer){
           float span=max(0.,min(exitT.x,min(exitT.y,exitT.z)));
           vec3 rgb=vec3(0.);
           float opacity=0.;
-          for(int j=0;j<18;j++){
-            vec3 q=localPos+d*span*(float(j)+.5)/18.;
+          for(int j=0;j<12;j++){
+            vec3 q=localPos+d*span*(float(j)+.5)/12.;
             float z=clamp((1.-q.z)*.5,0.,1.);
             vec3 adv=q*vec3(1.3,1.3,1.8)+vec3(uSeed,0.,uAge*17.);
             float n=turbulence(adv);
@@ -14899,12 +14934,14 @@ function assembleMotor(p,spec,outer){
             float distanceToAxis=length(q.xy-center);
             float density=1.-smoothstep(radius*.48,radius*1.22,distanceToAxis+n*.18);
             density*=smoothstep(0.,.035,z)*(1.-smoothstep(.74,1.,z));
-            float mach=pow(max(0.,cos(z*24.-uAge*36.-uSeed)),3.5)*(1.-smoothstep(.05,.52,z))*smoothstep(0.,.03,z);
-            float a=clamp((density+mach*.45)*uPower*span*.16,0.,.88);
-            vec3 blue=vec3(.22,.52,1.)+vec3(.65,.85,1.)*mach;
-            vec3 orange=mix(vec3(1.,.54,.10),vec3(.92,.12,.015),z);
-            vec3 c=mix(blue,orange,smoothstep(.08,.36,z));
-            c=mix(c,vec3(1.,.94,.72),clamp(density*density*(1.-z)*.72+mach*.55,0.,1.));
+            // Break the edge into hot pockets as gas mixes with air.
+            float pocket=smoothstep(-.48,.35,n+(.40-z)*.36);
+            density*=mix(.42,1.,pocket);
+            float a=clamp(density*uPower*span*.19,0.,.82);
+            vec3 blue=vec3(.18,.39,.86);
+            vec3 orange=mix(vec3(1.,.48,.065),vec3(.78,.075,.008),z);
+            vec3 c=mix(blue,orange,smoothstep(.025,.20,z));
+            c=mix(c,vec3(1.,.91,.62),clamp(density*density*(1.-z)*.62,0.,1.));
             rgb+=(1.-opacity)*a*c;
             opacity+=(1.-opacity)*a;
           }
@@ -14931,35 +14968,34 @@ function assembleMotor(p,spec,outer){
   function updateExhaustFlow(dt,rpm,load,active,height){
     if(!flowCloud)return;
     const nowMs=performance.now();
-    const age=(nowMs-lastExhaustBurst.time)/1000;
-    const life=.09+Math.min(1.4,lastExhaustBurst.strength)*.13;
-    const burstHit=active && age>=0 && age<life && lastExhaustBurst.strength>.18;
     const egt=motion.egt??motion.exhaustTemp??320;
     const thermalFactor=clamp((egt-240)/420,.38,1.35);
-    const burstPower=burstHit?Math.min(1.8,Math.max(0,(lastExhaustBurst.strength-.18)/.65))*(Math.sin(Math.PI*Math.min(1,age/life))**.38):0;
-    const limiterPulse=active && motion.limiter?(.55+.45*Math.sin(nowMs*.14)**2)*(.75+.35*thermalFactor):0;
-    const shiftFlash=active && (motion.shiftCut||0)>.15 && rpm>(engine.redline||7000)*.58?Math.min(1.25,(motion.shiftCut||0)*1.4):0;
-    const baseFlame=Math.max(burstPower,limiterPulse,shiftFlash)*thermalFactor;
-    const flameActive=active && baseFlame>.10;
-    const flameAge=burstHit?age:(nowMs*.001)%10;
+    // Each outlet follows the burn in its own bank.
+    const flashes=exhaustBursts.map(burst=>{
+      const age=(nowMs-burst.time)/1000;
+      const life=.045+Math.min(1.4,burst.strength)*.075;
+      const hit=active && age>=0 && age<life && burst.strength>.18;
+      const power=hit ? Math.min(1.8,Math.max(0,(burst.strength-.18)/.65)) *
+        Math.sin(Math.PI*Math.min(1,age/life))**.55 * thermalFactor : 0;
+      return {age,power};
+    });
+    const baseFlame=Math.max(flashes[0].power,flashes[1].power);
+    const flameActive=baseFlame>.10;
     for(let i=0;i<flameGroups.length;i++){
       const flame=flameGroups[i];
-      flame.visible=flameActive;
-      if(flameActive){
-        const flicker=.82+.28*Math.sin(nowMs*.09+i*2.1);
-        // Separate banks receive different pulses. Paired tips on one bank
-        // share the pulse; a merged pipe distributes it more evenly.
-        const bank=flowEmitters[i].x<0?-1:1;
-        const pulseBank=Math.sin((burstHit?lastExhaustBurst.time:nowMs)*.019)>0?1:-1;
-        const merged=engine.audio?.crossPipe===3||motion.limiter;
-        const share=merged?.88:bank===pulseBank?1:.34;
-        const power=Math.min(1.9,baseFlame)*flicker*share;
+      const bank=flowEmitters[i].x<0?0:1;
+      const merged=engine.audio?.crossPipe===3;
+      const flash=merged ? (flashes[0].power>=flashes[1].power?flashes[0]:flashes[1]) : flashes[bank];
+      flame.visible=flash.power>.10;
+      if(flame.visible){
+        const flicker=.88+.12*Math.sin(nowMs*.073+i*2.1);
+        const power=Math.min(1.9,flash.power)*flicker;
         const jet=flame.children[0],light=flame.children[1];
         const radius=flowEmitters[i].r*(1.02+power*.28);
-        const length=radius*(3.4+power*(5.6+load*2.6));
+        const length=radius*(1.6+power*(3.8+load*1.7));
         jet.scale.set(radius,radius,length*.5);
         jet.position.z=-length*.5;
-        jet.material.uniforms.uAge.value=flameAge;
+        jet.material.uniforms.uAge.value=flash.age;
         jet.material.uniforms.uPower.value=power*1.45;
         jet.material.uniforms.uSeed.value=flame.userData.seed;
         light.intensity=power*3.2;
@@ -14974,25 +15010,28 @@ function assembleMotor(p,spec,outer){
     const condensation=cold*humidity;
     // Condensed water stays visible at cold idle, where the exhaust mass
     // flow is low. The existing emission schedule for embers stays intact.
-    const vaporRate=active ? condensation*(.50+.72*rate) : 0;
+    const vaporRate=active ? condensation*(.28+.48*rate) : 0;
     const area=flowEmitters.reduce((sum,port)=>sum+port.r*port.r,0)||1;
     for(const port of flowEmitters){
       const share=port.r*port.r/area;
-      port.credit=active?Math.min(12,port.credit+dt*rate*136*share):0;
-      port.vaporCredit=active?Math.min(5,port.vaporCredit+dt*vaporRate*136*share):0;
+      // Hot petrol exhaust is normally invisible. Emit visible particles
+      // for condensation or rare incandescent debris during a burn.
+      port.credit=active && flameActive ? Math.min(2,port.credit+dt*baseFlame*2*share) : 0;
+      port.vaporCredit=active?Math.min(5,port.vaporCredit+dt*vaporRate*100*share):0;
     }
     const {position,size,alpha,heat}=flowAttributes;
+    const drag=Math.exp(-2.1*dt);
     for(let i=0;i<flowParticles.length;i++){
       const q=flowParticles[i],port=flowEmitters[q.port];
       if(q.life>0){
         q.life-=dt;
         q.x+=q.vx*dt;q.y+=q.vy*dt;q.z-=q.speed*dt;
-        q.vx*=Math.exp(-2.1*dt);q.vy+=q.spark?-4.4*dt:.36*dt;
+        q.vx*=drag; q.vy+=q.spark?-9.8*dt:.55*dt;
       }else if(port.credit>=1 || port.vaporCredit>=1){
         const standard=port.credit>=1;
         if(standard)port.credit--;
         else port.vaporCredit--;
-        const isSpark=standard && flameActive && baseFlame>.35 && Math.random()<.16*Math.min(1.6,baseFlame);
+        const isSpark=standard && flameActive && baseFlame>.65 && Math.random()<.08*Math.min(1.6,baseFlame);
         const a=Math.random()*Math.PI*2,rad=Math.sqrt(Math.random())*port.r*.76;
         q.x=port.x+Math.cos(a)*rad;q.y=port.y+Math.sin(a)*rad;q.z=port.z;
         q.spark=isSpark?1:0;
@@ -15016,7 +15055,7 @@ function assembleMotor(p,spec,outer){
           size.setX(i,port.r*(.85+ageP*5));
           // Vapour appears after mixing with ambient air and fades as it spreads.
           const mixing=clamp(ageP*7,0,1);
-          alpha.setX(i,(.32+.08*rate)*condensation*mixing*(1-ageP)**1.45);
+          alpha.setX(i,(.19+.045*rate)*condensation*mixing*(1-ageP)**1.7);
           heat.setX(i,0);
         }
       }else {size.setX(i,1);alpha.setX(i,0);heat.setX(i,0);}
@@ -15304,6 +15343,11 @@ function rotaryAssembly(p,spec,outer){
       rafId = 0;
       return;
     }
+    // Keep camera and exhaust motion responsive while limiting GPU work.
+    if (now - lastT < (running || trial ? 33 : 66)) {
+      rafId = requestAnimationFrame(loop);
+      return;
+    }
     const elapsed = Math.max(0, (now - lastT) / 1000);
     const dt = Math.min(0.12, elapsed);
     lastT = now;
@@ -15391,7 +15435,7 @@ function rotaryAssembly(p,spec,outer){
       if (w !== lastW || h !== lastH) {
         lastW = w;
         lastH = h;
-        renderer.setPixelRatio(Math.min(3, window.devicePixelRatio || 1));
+        renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
         renderer.setSize(w, h, false);
         camera.aspect = w / h; fitModel();
         camera.updateProjectionMatrix();
