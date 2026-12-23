@@ -8532,7 +8532,7 @@ function drawE92Gauge() {
   const coldLimit=clamp(5+3.4*clamp((motion.oilTemp-40)/40,0,1),5,8.4);
   const rpmAngle=n=>138+264*n/9;
   const speedMarks=[0,20,40,60,80,100,120,150,180,210,240,270,300,330];
-  const speedAngles=[138,158,180,200,220,240,256,270,285,302,320,340,362,402];
+  const speedAngles=speedMarks.map((_,index)=>140+20*index);
   const speedAngle=n=>{
     let i=0;
     while(i<speedMarks.length-2&&n>speedMarks[i+1])i++;
@@ -8541,36 +8541,52 @@ function drawE92Gauge() {
   };
   const shell=c.createLinearGradient(0,25,0,450);
   shell.addColorStop(0,"#242428");shell.addColorStop(.24,"#121215");shell.addColorStop(1,"#08090b");
-  c.beginPath();c.roundRect(76,24,1048,424,[138,138,57,57]);c.fillStyle=shell;c.fill();
-  for(const x of [341,859]){
+  c.beginPath();
+  c.moveTo(0,155);
+  c.bezierCurveTo(130,25,320,10,490,42);
+  c.quadraticCurveTo(600,62,710,42);
+  c.bezierCurveTo(880,10,1070,25,1200,155);
+  c.lineTo(1200,480);c.lineTo(0,480);c.closePath();
+  c.fillStyle=shell;c.fill();
+  for(const x of [358,842]){
     disc(x,226,181,"chrome");
     const rim=c.createLinearGradient(x-150,60,x+140,390);
     [[0,"#e8e6dd"],[.18,"#a9a8a1"],[.43,"#75756e"],[.69,"#b8b6ad"],[.88,"#e3dfd4"],[1,"#777870"]].forEach(([n,col])=>rim.addColorStop(n,col));
     arc(x,226,171,0,360,rim,11);
     arc(x,226,164,0,360,"#55554e",1.5);
     const face=c.createRadialGradient(x-35,185,10,x,226,159);
-    face.addColorStop(0,"#141719");face.addColorStop(1,"#080a0b");
+    face.addColorStop(0,"#24292c");face.addColorStop(1,"#101417");
     c.beginPath();c.arc(x,226,160,0,Math.PI*2);c.fillStyle=face;c.fill();
   }
   for(let i=0;i<speedMarks.length-1;i++){
     for(let j=0;j<5;j++){
       const n=speedMarks[i]+(speedMarks[i+1]-speedMarks[i])*j/5;
       const a=speedAngle(n);
-      line(point(341,226,158,a),point(341,226,j?152:144,a),white,j?1.8:3);
+      if(j===0){
+        line(point(358,226,158,a),point(358,226,144,a),white,3);
+      }else{
+        const [x,y]=point(358,226,155,a);
+        c.beginPath();c.arc(x,y,1.65,0,Math.PI*2);c.fillStyle=white;c.fill();
+      }
     }
   }
-  line(point(341,226,158,speedAngle(330)),point(341,226,144,speedAngle(330)),white,3);
-  for(const n of speedMarks)text(n,...point(341,226,136,speedAngle(n)),17,white);
-  text("km/h",341,166,16,white);
+  line(point(358,226,158,speedAngle(330)),point(358,226,144,speedAngle(330)),white,3);
+  for(const n of speedMarks)text(n,...point(358,226,120,speedAngle(n)),20,white);
+  text("km/h",358,168,15,white);
   // The warning field moves as the oil warms.
-  arc(859,226,158,rpmAngle(Math.min(9,coldLimit+.32)),402,red,10);
-  arc(859,226,158,rpmAngle(coldLimit),rpmAngle(Math.min(9,coldLimit+.32)),"#f5a528",10);
+  arc(842,226,158,rpmAngle(Math.min(9,coldLimit+.32)),402,red,10);
+  arc(842,226,158,rpmAngle(coldLimit),rpmAngle(Math.min(9,coldLimit+.32)),"#f5a528",10);
   for(let i=0;i<=45;i++){
     const n=i/5,a=rpmAngle(n),major=i%5===0;
-    line(point(859,226,153,a),point(859,226,major?139:147,a),white,major?3:1.5);
-    if(major)text(n,...point(859,226,128,a),19,white);
+    if(major){
+      line(point(842,226,153,a),point(842,226,139,a),white,3);
+    }else if(i%5===2){
+      const [x,y]=point(842,226,151,a);
+      c.beginPath();c.arc(x,y,1.4,0,Math.PI*2);c.fillStyle=white;c.fill();
+    }
+    if(major)text(n,...point(842,226,128,a),19,white);
   }
-  text("1/min × 1000",859,165,15,white);
+  text("1/min × 1000",842,168,15,white);
   // Separate lower fuel and oil-temperature instruments.
   function e92Needle(x,y,r,angle) {
     c.save();c.translate(x,y);c.rotate(angle*Math.PI/180);
@@ -8581,30 +8597,30 @@ function drawE92Gauge() {
     c.fillStyle="#261718";c.fill();c.restore();
     const cap=c.createLinearGradient(x,y-13,x,y+13);
     cap.addColorStop(0,"#484a49");cap.addColorStop(.48,"#282b2c");cap.addColorStop(1,"#101213");
-    c.beginPath();c.arc(x,y,r>70?15:9,0,Math.PI*2);c.fillStyle=cap;c.fill();
+    c.beginPath();c.arc(x,y,r>70?22:16,0,Math.PI*2);c.fillStyle=cap;c.fill();
   }
-  for(const [x,val,labels,unit] of [[341,fuel,["0","½","1"],"FUEL"],[859,oil,["50","100","150"],"°C"]]){
-    const y=288;
+  for(const [x,val,labels,unit] of [[358,fuel,["0","½","1"],"FUEL"],[842,oil,["50","100","150"],"°C"]]){
+    const y=295;
     for(let j=0;j<=4;j++){
       const a=140-100*j/4;
       line(point(x,y,62,a),point(x,y,j%2?57:52,a),silver,j%2?1.5:3);
       if(j%2===0)text(labels[j/2],...point(x,y,74,a),13,white);
     }
-    if(x===341){
+    if(x===358){
       c.strokeStyle=white;c.lineWidth=1.8;c.strokeRect(x-4,y+19,7,10);
       line([x+3,y+21],[x+7,y+24],white,1.5);line([x+7,y+24],[x+7,y+29],white,1.5);
     }else text(unit,x,y+21,11,white);
     e92Needle(x,y,48,140-100*val);
   }
-  e92Needle(341,226,151,speedAngle(speed));
-  e92Needle(859,226,151,rpmAngle(rpm));
+  e92Needle(358,226,151,speedAngle(speed));
+  e92Needle(842,226,151,rpmAngle(rpm));
   // Eight separate DCT shift LEDs follow the upper rim.
   const dct=engine.vehicle.gearboxType===Gearbox.MDCT;
   const lights=dct&&running&&shiftMode===0;
   const flash=!(motion.limiter||motion.rpm>=engine.redline)||Math.floor(performance.now()/120)%2===0;
   for(let i=0;i<8;i++){
     const a=237+i*9.4,active=lights&&flash&&rpm>=engine.redline/1000*(.77+i*.031);
-    const xy=point(859,226,170,a);
+    const xy=point(842,226,170,a);
     c.save();c.translate(...xy);c.rotate((a+90)*Math.PI/180);
     c.fillStyle="#252326";c.beginPath();c.roundRect(-8,-3.7,16,7.4,3);c.fill();
     c.fillStyle=active?(i<5?"#ffcc49":"#ff3027"):"#53504a";
@@ -8613,7 +8629,8 @@ function drawE92Gauge() {
   }
   // Amber center LCD, split into upper information and lower transmission areas.
   lcd(538,177,124,145);
-  c.fillStyle="#1d100c";c.beginPath();c.roundRect(543,182,114,55,3);c.fill();
+  c.fillStyle="#1d100c";c.beginPath();
+  c.moveTo(552,182);c.lineTo(648,182);c.lineTo(656,237);c.lineTo(544,237);c.closePath();c.fill();
   c.fillStyle="#1c0d09";c.beginPath();c.roundRect(543,241,114,76,3);c.fill();
   function matrix(s,x,y,step) {
     const glyphs={
