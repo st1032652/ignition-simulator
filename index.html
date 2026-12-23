@@ -8521,7 +8521,7 @@ function drawW204Gauge() {
 function drawE92Gauge() {
   const p=clusterPainter(),{c,arc,line,disc,point,lcd}=p;
   const text=(s,x,y,size,color="#e8e6df",align="center")=>{
-    c.fillStyle=color;c.font='500 '+size+'px Arial, Helvetica, sans-serif';
+    c.fillStyle=color;c.font='400 '+size+'px Arial, Helvetica, sans-serif';
     c.textAlign=align;c.textBaseline="middle";c.fillText(String(s),x,y);
   };
   const silver="#deddd7",white="#e8e6df",red="#ef3028",amber="#ff7944";
@@ -8560,7 +8560,7 @@ function drawE92Gauge() {
     }
   }
   line(point(341,226,158,speedAngle(330)),point(341,226,144,speedAngle(330)),white,3);
-  for(const n of speedMarks)text(n,...point(341,226,132,speedAngle(n)),19,white);
+  for(const n of speedMarks)text(n,...point(341,226,136,speedAngle(n)),17,white);
   text("km/h",341,166,16,white);
   // The warning field moves as the oil warms.
   arc(859,226,158,rpmAngle(Math.min(9,coldLimit+.32)),402,red,10);
@@ -8568,7 +8568,7 @@ function drawE92Gauge() {
   for(let i=0;i<=45;i++){
     const n=i/5,a=rpmAngle(n),major=i%5===0;
     line(point(859,226,153,a),point(859,226,major?139:147,a),white,major?3:1.5);
-    if(major)text(n,...point(859,226,124,a),21,white);
+    if(major)text(n,...point(859,226,128,a),19,white);
   }
   text("1/min × 1000",859,165,15,white);
   // Separate lower fuel and oil-temperature instruments.
