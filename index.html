@@ -4579,6 +4579,34 @@ const stockEngines = [
       cabinIntakeGain:1.20,eqBass:1.8,eqMid:-.4,eqTreble:2.2,eqLowSplit:195,eqHighSplit:1680,
       highPass:40,launchCut:.62,cutGain:.24,exhaustLevel:1.12,overrunLevel:.22}
   }),
+  // BMW E46 M3 European specification. Acoustic transfer values are estimates
+  // fitted to the reference recordings; microphone position changes the balance.
+  stockEngine({
+    id:"e46-m3-s54",name:"E46 M3 · S54 3.2 I6",layout:"line",artwork:null,
+    model:{oilBase:"front",face:"solid",roll:-30},
+    bore:87,stroke:91,compression:11.5,idle:800,redline:8000,response:9.2,
+    gears:[4.23,2.53,1.67,1.23,1,.83],final:3.62,
+    torque:[[800,170],[1500,240],[2500,300],[3500,340],[4900,365],
+      [6000,348],[7000,321],[7900,304.6],[8000,292]],
+    vehicle:{...gearboxTypes[Gearbox.MT].tuning,gearboxType:Gearbox.MT,gearboxMode:0,
+      mass:1570,wheel:2.04,wheelbase:2.731,driveLayout:1,frontDrive:0,
+      frontWeight:.51,dragArea:.69,grip:10.6,engineInertia:.16,efficiency:.88,
+      thermostatTemp:88,oilStat:100,egtFull:850},
+    burble:{enabled:0,lift:0,shift:0,limiter:0},
+    audio:{order:[1,5,3,6,2,4],banks:[0,1,0,1,0,1],
+      headers:[440,445,435,440,445,435],weights:[1,1,1,1,1,1],
+      pipes:[.0049,.0049],crossPipe:0,bankResonance:0,
+      body:105,bodyMix:.80,rasp:1380,raspMix:2.5,edge:1.05,decay:125,
+      pulseLength:.74,cycleVariation:.20,idleJitter:.12,
+      modelFrontDiameter:48,modelMidDiameter:54,modelRearDiameter:54,modelTipDiameter:70,
+      pipeDamping:.30,pipeReflection:.46,pipeReturn:.28,
+      mufflerHz:2100,openOutletHz:2100,closedMufflerHz:0,valveType:0,
+      turbo:0,blowoff:0,intake:1.05,itb:1,intakeHz:390,runnerLength:300,
+      filterHz:4200,inductionRush:.48,mechanical:.15,gearWhine:.06,shiftSound:.20,
+      exhaustFlow:.66,exhaustLevel:1.08,stereo:.40,
+      cabinFilter:1050,cabinExhaustGain:.92,cabinIntakeGain:1.2,
+      highPass:28,eqLowSplit:150,eqHighSplit:1100,eqBass:-1,eqMid:2,eqTreble:4}
+  }),
   // BMW 2009 E92 technical data and the S65 training manual anchor the
   // vehicle and engine. The intake/exhaust transfer parameters are estimates.
   stockEngine({
@@ -6169,6 +6197,7 @@ const stockCarLabels = {
   "9912-gt2rs": "991.2 GT2 RS",
   "9912-gt3rs-valvetronic": "992 GT3 RS",
   "w204-c63-m156": "W204 C63 AMG",
+  "e46-m3-s54": "E46 M3",
   "e92-m3-s65": "E92 M3"
 };
 function carLabel(car) {
