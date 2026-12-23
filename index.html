@@ -2184,6 +2184,10 @@ class MotorSynth {
     const housingHz = config.starter?.motorResonance ?? 1120;
     this.motorHousing = this.motorMode(housingHz, housingHz * .27);
     this.motorMount = this.motorMode(Math.min(235, config.body * 1.22), 57);
+    this.s54BlockLow = this.s54BlockMid = this.s54IntakePressure = 0;
+    this.s54BlockLowAlpha = 1 - this.decay(125);
+    this.s54BlockMidAlpha = 1 - this.decay(430);
+    this.s54IntakeAlpha = 1 - this.decay(370);
     this.blockPressure = 0;
     this.blockRelease = this.decay(330);
     this.blockMode = this.motorMode(165, 125);
@@ -2702,7 +2706,7 @@ class MotorSynth {
           * config.weights[event] * jitter * pulseGain;
         this.blockPressure += pulse * (1 - .85 * this.overrun);
         // Compression and combustion excite the block even on overrun.
-        for (const mode of this.engineRadiation) mode.impulse += pulse;
+        if (!config.s54Stock) for (const mode of this.engineRadiation) mode.impulse += pulse;
         if (rundown > 0) {
           this.rockLevel += (starter?.shutdownRock ?? .48) * .18 * jitter;
         }
@@ -3333,8 +3337,19 @@ class MotorSynth {
       }
       this.intakePulse *= this.inletDecay;
       const suction = this.intakePulse * (1 + .56 * this.flowNoise);
-      const airbox = this.excite(this.airbox, suction);
-      const runner = this.excite(this.runner, suction);
+      let airbox = 0, runner = 0;
+      if (config.s54Stock) {
+        // The stock airbox carries a short pressure draw and turbulent flow.
+        // Avoid continuously ringing a fixed-pitch mode on every intake event.
+        this.s54IntakePressure += (suction - this.s54IntakePressure) * this.s54IntakeAlpha;
+        const draw = this.s54IntakePressure;
+        const turbulence = (this.flowNoise - .35 * this.air) *
+          (.18 + .55 * Math.min(1.3, draw));
+        airbox = .32 * draw + .38 * turbulence;
+      } else {
+        airbox = this.excite(this.airbox, suction);
+        runner = this.excite(this.runner, suction);
+      }
       const airboxGain = config.itb ? 1.14 : this.airboxType === 1 ? .82 : this.airboxType === 2 ? .74 : .61;
       const rushExpose = this.airboxType === 2 ? 1.38 : this.airboxType === 1 ? 1.14 : 1;
       const rawIn=intakeGain*(airbox*airboxGain+runner*.53*this.runnerGain+
@@ -3349,7 +3364,7 @@ class MotorSynth {
       this.intakeCabin += (intake - this.intakeCabin) * this.intakeCabinAlpha;
       const tickInput = this.tickEnvelope * (hiss + .34);
       this.tickEnvelope *= this.tickDecay;
-      const valveTick = this.excite(this.tickFilter, tickInput);
+      const valveTick = config.s54Stock ? tickInput * .42 : this.excite(this.tickFilter, tickInput);
       const mechanical = (config.mechanical ?? 0) * (valveTick * 1.45 + tickInput * .32);
       this.gearSpeed += (shaft * gearRatio - this.gearSpeed) * this.loadSmoothing;
       this.gearLoad += (gearLoad - this.gearLoad) * this.loadSmoothing;
@@ -3378,7 +3393,13 @@ class MotorSynth {
       this.blockPressure *= this.blockRelease;
       const blockVibration = this.excite(this.blockMode, this.blockPressure);
       let blockRadiation = 0;
-      for (let i = 0; i < this.engineRadiation.length; i++) {
+      if (config.s54Stock) {
+        // Broad, rapidly damped block response avoids a pitched ringing tone.
+        this.s54BlockLow += (this.blockPressure - this.s54BlockLow) * this.s54BlockLowAlpha;
+        this.s54BlockMid += (this.blockPressure - this.s54BlockMid) * this.s54BlockMidAlpha;
+        blockRadiation = .28 * this.s54BlockLow + .12 * (this.s54BlockMid - this.s54BlockLow);
+        for (const m of this.engineRadiation) m.impulse = 0;
+      } else for (let i = 0; i < this.engineRadiation.length; i++) {
         const m = this.engineRadiation[i];
         const y = m.a*m.y1 + m.b*m.y2 + m.gain*m.impulse;
         m.y2=m.y1; m.y1=y; m.impulse=0;
@@ -7613,7 +7634,7 @@ const canvasObserver = typeof ResizeObserver === "function" ? new ResizeObserver
 }) : null;
 function gaugePixelRatio(width, height, deviceRatio) {
   const area = Math.max(1, width * height);
-  return Math.min(3, Math.max(2, deviceRatio), Math.sqrt(3600000 / area));
+  return Math.min(2, Math.max(1, deviceRatio), Math.sqrt(1800000 / area));
 }
 function canvasSize(canvas) {
   let bounds = canvasDimensions.get(canvas);
@@ -7639,6 +7660,7 @@ function canvasSize(canvas) {
   return width > 0 && height > 0;
 }
 window.addEventListener("resize", () => {
+  lastCanvasPaint = -Infinity;
   canvasDimensions.delete(tach);
   canvasDimensions.delete(scope);
 });
@@ -9394,12 +9416,14 @@ function step(time, dt, renderFrame = true) {
         (gearboxFamily(engine.vehicle.gearboxType) === Gearbox.SEQ ? engine.vehicle.seqWhine : 1) : 0});
   }
   if (document.hidden) return;
-  if (time - lastUiUpdate > 80) {
+  const moving = running || coastAudio || motion.speed > .003 || Boolean(startupPreview);
+  if (time - lastUiUpdate > (moving ? 100 : 500)) {
     lastUiUpdate = time;
     paintUi();
   }
-  // Limit redundant canvas work during high refresh rate displays.
-  if (time - lastCanvasPaint >= 15) {
+  // Complex analog clusters are costly in embedded browsers. Keep the
+  // instrument responsive while avoiding redundant paints at rest.
+  if (time - lastCanvasPaint >= (moving ? 33 : 1000)) {
     lastCanvasPaint = time;
     drawGauge();
     drawScope(time);

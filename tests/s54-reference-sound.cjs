@@ -30,3 +30,19 @@ function render(rpm, load) {
 for (const rpm of [800,1200,2400,4000,6500,7900]) {
   console.log("S54",rpm,"RPM RMS",render(rpm,.65).toFixed(4));
 }
+
+// Stock S54 intake and valve train must not excite the fixed pitched filters.
+{
+  const synth = new MotorSynth(48000);
+  synth.configure({...synth.config, ...car.audio, aspiration:"na", cycleDegrees:720,
+    idleRpm:car.idle, redline:car.redline, stroke:car.stroke, s54Stock:true});
+  const forbidden = new Set([synth.airbox, synth.runner, synth.tickFilter]);
+  const excite = synth.excite;
+  synth.excite = function(mode, input) {
+    assert.ok(!forbidden.has(mode), "stock S54 excited a pitched intake or valve filter");
+    return excite.call(this, mode, input);
+  };
+  synth.message({kind:"state",on:true,ignition:1,rpm:3500,load:.7,throttle:.7,boost:0});
+  synth.render(new Float32Array(4096), new Float32Array(4096));
+  assert.ok(synth.engineRadiation.every(mode => mode.impulse === 0));
+}
