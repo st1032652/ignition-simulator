@@ -11105,16 +11105,16 @@ function combustionTiming(rpm, load, cycle) {
 // occupy separate axial planes. Dimensions are scaled to the engine model.
 function accessoryDriveProfile(key) {
   const profiles={
-    S55:{w:[[0,0,0.42,"crank"],[1.379,0.162,0.3,"compressor"],[1.261,0.861,0.27,"alternator"],[-1.039,1.01,0.19,"tensioner"],[-1.126,0.434,0.25,"idler"],[0.04,0.87,0.35,"coolant"]],loops:[{"s":[0,2,-4,-3,1],"z":-0.095},{"s":[0,5],"z":0.095}]},
-    S58:{w:[[0,0,0.43,"crank"],[1.398,0.579,0.29,"compressor"],[0.802,1.022,0.27,"alternator"],[0.264,1.776,0.34,"coolant"],[-0.943,0.919,0.18,"tensioner"],[-1.127,0.392,0.2,"idler"]],loops:[{"s":[0,1,-5,-4,2,3],"z":0}]},
-    B58:{w:[[0,0,0.44,"crank"],[1.394,1.001,0.31,"compressor"],[-0.473,0.518,0.19,"tensioner"],[-1.63,0.41,0.33,"alternator"],[0.71,0.375,0.3,"coolant"]],loops:[{"s":[0,4,3,-2,1],"z":0}]},
-    S63:{w:[[0,0,0.48,"crank"],[0.951,-0.189,0.32,"compressor"],[0.985,1.926,0.3,"coolant"],[0.22,1.526,0.31,"alternator"],[0.103,0.815,0.21,"tensioner"]],loops:[{"s":[0,1,-4,2,3],"z":0}]},
-    S63TU:{w:[[0,0,0.46,"crank"],[0.875,1.381,0.28,"alternator"],[-0.519,1.292,0.3,"coolant"],[-1.129,-0.496,0.34,"steering"],[0.088,1.088,0.18,"tensioner"],[1.32,0.18,0.3,"compressor"]],loops:[{"s":[0,1,-4,3,2],"z":-0.095},{"s":[0,5],"z":0.095}]},
-    S85:{w:[[0,0,0.61,"crank"],[1.06,-0.29,0.29,"alternator"],[0.22,1.3,0.35,"coolant"],[0.66,0.79,0.17,"tensioner"],[-0.524,1.185,0.28,"steering"],[-1.188,0.159,0.29,"compressor"],[-0.758,0.636,0.17,"tensioner"]],loops:[{"s":[0,1,-3,2],"z":-0.095},{"s":[0,4,-6,5],"z":0.095}]},
-    S65:{w:[[0,0,0.46,"crank"],[1.34,0.49,0.29,"alternator"],[0.08,1.48,0.42,"coolant"],[0.04,0.77,0.18,"tensioner"],[-1.13,0.74,0.34,"steering"],[-1.55,-0.14,0.34,"compressor"],[-0.69,-0.13,0.17,"tensioner"]],loops:[{"s":[0,1,2,-3],"z":-0.095},{"s":[0,4,5,-6],"z":0.095}]},
-    GT2RS:{w:[[0,0,0.41,"crank"],[1.18,1.02,0.28,"alternator"],[0.56,1.46,0.19,"tensioner"],[-0.56,1.46,0.31,"coolant"],[-1.18,1.02,0.26,"compressor"]],loops:[{"s":[0,4,1,-2,3],"z":0}]},
-    GT3RS:{w:[[0,0,0.38,"crank"],[0.96,1.18,0.27,"alternator"],[0.27,1.5,0.31,"coolant"],[-0.96,1.18,0.28,"compressor"],[-0.49,0.69,0.17,"tensioner"]],loops:[{"s":[0,1,2,3,-4],"z":0}]},
-    M156:{w:[[0,0,0.52],[1.74,-0.507,0.33,"compressor"],[1.298,0.558,0.19,"idler"],[0.541,1.356,0.29,"alternator"],[-0.773,1.31,0.32,"coolant"],[-1.502,0.775,0.3,"steering"],[-0.73,0.283,0.2,"tensioner"],[0.739,0.162,0.16,"idler"]],loops:[{"s":[0,4,-7,1,-2,3,-6,5],"z":0}]}
+    S55:{w:[[0,0,0.42,"crank"],[1.218,0.104,0.3,"compressor"],[1.556,1.161,0.27,"alternator"],[-1.039,1.01,0.19,"tensioner"],[-0.7,0.311,0.25,"idler"],[0.034,0.875,0.35,"coolant"]],loops:[{"s":[0,1,2,3,-4],"z":-0.095},{"s":[0,5],"z":0.095}]},
+    S58:{"w":[[0,0,0.43,"crank"],[1.18,0.42,0.29,"compressor"],[0.82,1.12,0.27,"alternator"],[-0.04,1.38,0.34,"coolant"],[-0.86,1.02,0.18,"tensioner"],[0.67,-0.03,0.2,"idler"]],"loops":[{"s":[0,5,1,2,3,4],"z":0}]},
+    B58:{w:[[0,0,0.44,"crank"],[1.477,1.089,0.31,"compressor"],[-0.603,0.475,0.19,"tensioner"],[-1.81,0.452,0.33,"alternator"],[0.889,0.307,0.3,"coolant"]],loops:[{"s":[0,4,1,3,-2],"z":0}]},
+    S63:{w:[[0,0,0.48,"crank"],[0.836,-0.186,0.32,"compressor"],[0.985,1.926,0.3,"coolant"],[0.22,1.526,0.31,"alternator"],[0.066,0.782,0.21,"tensioner"]],loops:[{"s":[0,1,-4,2,3],"z":0}]},
+    S63TU:{w:[[0,0,0.46,"crank"],[0.875,1.381,0.28,"alternator"],[-0.651,1.438,0.3,"coolant"],[-1.002,-0.363,0.34,"steering"],[0.231,1.049,0.18,"tensioner"],[1.328,0.195,0.3,"compressor"]],loops:[{"s":[0,-4,1,2,3],"z":-0.095},{"s":[0,5],"z":0.095}]},
+    S85:{w:[[0,0,0.61,"crank"],[1.128,-0.202,0.29,"alternator"],[0.228,1.287,0.35,"coolant"],[0.587,0.761,0.17,"tensioner"],[-0.531,1.307,0.28,"steering"],[-1.188,0.159,0.29,"compressor"],[-0.852,0.562,0.17,"tensioner"]],loops:[{"s":[0,1,-3,2],"z":-0.095},{"s":[0,4,-6,5],"z":0.095}]},
+    S65:{w:[[0,0,0.46,"crank"],[1.415,0.553,0.29,"alternator"],[0.071,1.517,0.42,"coolant"],[-0.063,0.773,0.18,"tensioner"],[-1.13,0.74,0.34,"steering"],[-1.662,-0.251,0.34,"compressor"],[-0.69,-0.13,0.17,"tensioner"]],loops:[{"s":[0,1,2,-3],"z":-0.095},{"s":[0,4,5,-6],"z":0.095}]},
+    GT2RS:{w:[[0,0,0.41,"crank"],[1.18,1.02,0.28,"alternator"],[0.616,1.375,0.19,"tensioner"],[-0.467,1.428,0.31,"coolant"],[-1.18,1.02,0.26,"compressor"]],loops:[{"s":[0,1,-2,3,4],"z":0}]},
+    GT3RS:{w:[[0,0,0.38,"crank"],[0.96,1.18,0.27,"alternator"],[0.119,1.485,0.31,"coolant"],[-1.113,1.017,0.28,"compressor"],[-0.49,0.69,0.17,"tensioner"]],loops:[{"s":[0,1,2,3,-4],"z":0}]},
+    M156:{w:[[0,0,0.52],[1.793,-0.554,0.33,"compressor"],[1.396,0.683,0.19,"idler"],[0.548,1.432,0.29,"alternator"],[-0.773,1.31,0.32,"coolant"],[-1.502,0.775,0.3,"steering"],[-0.73,0.283,0.2,"tensioner"],[0.849,0.098,0.16,"idler"]],loops:[{"s":[0,-7,1,-2,3,4,5,-6],"z":0}]}
   };
   return profiles[key]||null;
 }
@@ -11877,49 +11877,66 @@ function assembleMotor(p,spec,outer){
   const pulleyFace=kit.face||defaultPulleyFace;
   const driveProfile=accessoryDriveProfile(pulleyKey);
   const crankR=driveProfile?.w[0][2]??(family==="S85"?.61:.425);
-  function pulley(g,x,y,r,ratio,smooth=false,offset=0){
+  // Each pulley has one face and a narrow contact surface in its belt plane.
+  // A crank with two belts uses one hub with two separate contact surfaces.
+  function pulley(g,x,y,r,ratio,smooth=false,offset=0,lanes=[0]){
     const wheel=group(g,x,y,beltZ+offset);
     if(g===root)turn(wheel,ratio);
-    cyl(wheel,gun,0,0,0,r,.18,"z",36);
-    if(!smooth)for(let i=-2;i<=2;i++)hoop(wheel,i===2?edge:rubber,0,0,i*.04,r,.012);
+    const rear=Math.min(...lanes)-.046, frontFace=Math.max(...lanes)+.046;
+    cyl(wheel,gun,0,0,(rear+frontFace)*.5,r-.035,frontFace-rear,"z",48);
+    for(const lane of lanes){
+      cyl(wheel,smooth?iron:gun,0,0,lane,r-.004,.082,"z",48);
+      if(!smooth){
+        for(const dz of [-.037,-.018,0,.018,.037])
+          hoop(wheel,gun,0,0,lane+dz,r-.004,.005);
+      }
+    }
+    const f=frontFace;
     if(pulleyFace==="spoke"){
-      hoop(wheel,edge,0,0,.113,r*.83,.021);
+      hoop(wheel,edge,0,0,f+.008,r*.83,.015);
       for(let j=0;j<5;j++){
         const spoke=group(wheel);spoke.rotation.z=j*tau/5;
-        box(spoke,edge,r*.56,0,.115,r*.56,r*.16,.04,.01);
+        box(spoke,edge,r*.56,0,f+.008,r*.56,r*.16,.022,.008);
       }
-    }else cyl(wheel,pulleyFace==="solid"?iron:dark,0,0,.102,r*.8,.035,"z");
-    cyl(wheel,alloy,0,0,.126,r*.39,.055,"z",28);
-    cyl(wheel,goldAnod,0,0,.166,r*.18,.048,"z",6);
-    hoop(wheel,chrome,0,0,.148,r*.42,.014);
+    }else cyl(wheel,pulleyFace==="solid"?iron:dark,0,0,f+.006,r*.80,.018,"z");
+    cyl(wheel,alloy,0,0,f+.022,r*.39,.034,"z",28);
+    cyl(wheel,goldAnod,0,0,f+.044,r*.18,.026,"z",6);
+    hoop(wheel,chrome,0,0,f+.031,r*.42,.009);
     if(pulleyFace==="drilled"){
-      for(let j=0;j<12;j++)cyl(wheel,chrome,r*.62*Math.sin(j*PI/6),r*.62*Math.cos(j*PI/6),.125,r*.085,.017,"z",10);
+      for(let j=0;j<12;j++)cyl(wheel,chrome,r*.62*Math.sin(j*PI/6),r*.62*Math.cos(j*PI/6),f+.018,r*.085,.012,"z",10);
     }else if(!pulleyFace)for(let j=0;j<6;j++){
-      cyl(wheel,chrome,r*.59*Math.sin(j*PI/3),r*.59*Math.cos(j*PI/3),.125,r*.082,.028,"z",12);
-      cyl(wheel,goldAnod,r*.59*Math.sin(j*PI/3),r*.59*Math.cos(j*PI/3),.142,r*.045,.022,"z",6);
+      cyl(wheel,chrome,r*.59*Math.sin(j*PI/3),r*.59*Math.cos(j*PI/3),f+.018,r*.065,.014,"z",12);
     }
     if(g===root)batch(wheel,family==="S63",family==="S63");
   }
-  pulley(drive,0,0,crankR,1);
+  if(!outer)pulley(drive,0,0,crankR,1);
   if(outer){
     let wheels, routes;
     if(driveProfile && !kit.drivePack){
       wheels=driveProfile.w;
-      routes=driveProfile.loops.map(({s,z})=>({stations:s,offset:z,width:.076}));
+      routes=driveProfile.loops.map(({s,z})=>({stations:s,offset:z===0?0:Math.sign(z)*.15,width:.068}));
     }else{
       const packs={light:[[1.05,.62,.29],[-1.13,.61,.32]],tour:[[1.21,.28,.32],[.66,1.25,.24],[-.45,1.4,.27],[-1.26,.34,.33]],race:[[1.17,-.12,.25],[1.33,.75,.25],[.45,1.44,.21],[-.71,1.24,.19],[-1.23,.18,.33]]};
       wheels=[[0,0,crankR,"crank"],...(packs[kit.drivePack]||
         [[1.14,.48,.27,"alternator"],[.52,1.32,.28,"coolant"],[-.61,1.31,.20,"tensioner"],[-1.26,.23,.33,"compressor"]])];
-      routes=[{stations:wheels.map((_,i)=>i),offset:0,width:.11}];
+      routes=[{stations:wheels.map((_,i)=>i),offset:0,width:.068}];
     }
     const backside=new Set(routes.flatMap(route=>route.stations.filter(i=>i<0).map(i=>-i)));
     const planeFor=i=>routes.find(route=>route.stations.some(s=>Math.abs(s)===i))?.offset??0;
-    if(routes.length>1){
-      for(const route of routes){
-        const z=beltZ+route.offset;
-        hoop(drive,gun,0,0,z,crankR,.025);
-        hoop(drive,edge,0,0,z+.035,crankR,.009);
+    const crankLanes=[...new Set(routes.map(route=>route.offset))];
+    pulley(drive,0,0,crankR,1,false,0,crankLanes);
+    // All stationary housings stop behind the rearmost moving belt.
+    const housingFront=beltZ+Math.min(...crankLanes)-.085;
+    function housingRadius(i,extra){
+      const [x,y,r]=wheels[i];
+      let margin=extra;
+      for(let j=0;j<wheels.length;j++){
+        if(i===j)continue;
+        const [xx,yy,rr]=wheels[j];
+        const gap=Math.hypot(x-xx,y-yy)-r-rr;
+        margin=Math.min(margin,Math.max(0,(gap-.035)*.42));
       }
+      return r+margin;
     }
     function drawBelt({stations,offset,width}) {
       const loop=stations.map((station)=>{
@@ -11946,7 +11963,7 @@ function assembleMotor(p,spec,outer){
           path.push([wheel.x+wheel.r*nx,wheel.y+wheel.r*ny,nx,ny]);
         }
       }
-      const z=beltZ+offset, thickness=.016, vertices=[],indices=[];
+      const z=beltZ+offset, thickness=.012, vertices=[],indices=[];
       for(const [x,y,nx,ny] of path){
         vertices.push(x-nx*thickness,y-ny*thickness,z-width*.5,
           x+nx*thickness,y+ny*thickness,z-width*.5,
@@ -11974,39 +11991,37 @@ function assembleMotor(p,spec,outer){
       const labels={alternator:"發電機",coolant:"水泵",compressor:"冷氣壓縮機",steering:"方向機泵",
         tensioner:"皮帶張緊輪",idler:"皮帶惰輪"};
       const label=labels[kind]||kind;
-      cyl(fixed,gun,x,y,front+.205+offset*.5,.086,.27+Math.abs(offset),"z");
+      const wheelZ=beltZ+offset;
+      const shaftBack=housingFront-.035, shaftFront=wheelZ+.012;
+      cyl(fixed,gun,x,y,(shaftBack+shaftFront)*.5,.067,shaftFront-shaftBack,"z");
       pulley(root,x,y,r,crankR/r*(backside.has(i)?-1:1),backside.has(i),offset);
       if(label)root.children.at(-1).name=label;
-      if(backside.has(i)){
-        cyl(fixed,alloy,x,y,front+.018,r*.65,.24,"z");
-        continue;
-      }
       if(kind==="alternator"){
-        // Alternator housing: a dark core beneath an open ribbed casting.
-        const cr=r+.19;
-        cyl(fixed,dark,x,y,front-.07,cr,.64,"z",36);
-        cyl(fixed,copper,x,y,front-.10,cr*.77,.54,"z",36);
+        const cr=housingRadius(i,.16), depth=.56, z=housingFront-depth*.5;
+        cyl(fixed,dark,x,y,z,cr*.92,depth,"z",36);
+        cyl(fixed,copper,x,y,z,cr*.73,depth*.88,"z",36);
         for(let k=0;k<14;k++){
           const t=k*tau/14;
-          const rib=box(fixed,alloy,x+cr*.87*Math.cos(t),y+cr*.87*Math.sin(t),front-.07,.095,.10,.62,.018);
+          const rib=box(fixed,alloy,x+cr*.88*Math.cos(t),y+cr*.88*Math.sin(t),z,cr*.18,cr*.18,depth*.88,.012);
           rib.rotation.z=t;
         }
-        hoop(fixed,alloy,x,y,front+.235,cr*.9,.045);
-        hoop(fixed,alloy,x,y,front-.375,cr*.9,.045);
+        hoop(fixed,alloy,x,y,housingFront-.025,cr*.87,.025);
+        hoop(fixed,alloy,x,y,housingFront-depth+.025,cr*.87,.025);
         for(let k=0;k<5;k++){
           const t=k*tau/5;
-          fastener(fixed,x+cr*.66*Math.cos(t),y+cr*.66*Math.sin(t),front+.24,"z",.024);
+          fastener(fixed,x+cr*.64*Math.cos(t),y+cr*.64*Math.sin(t),housingFront-.015,"z",.018);
         }
       }else if(kind==="tensioner" || kind==="idler"){
-        cyl(fixed,gun,x,y,front-.10,r+.075,.42,"z",28);
-        cyl(fixed,alloy,x,y,front+.02,r+.06,.12,"z",28);
+        const cr=housingRadius(i,.035);
+        cyl(fixed,gun,x,y,housingFront-.12,cr,.24,"z",32);
+        cyl(fixed,alloy,x,y,housingFront-.026,cr*.83,.05,"z",32);
       }else{
-        const accZ=(flat?front+.08:front-.04)+offset*.5, accLen=flat?.34:.58;
-        cyl(fixed,alloy,x,y,accZ,r+.112,accLen,"z",28);
-        cyl(fixed,i===wheels.length-1?copper:iron,x,y,accZ+.06,r+.118,accLen*.48,"z");
-        for(let k=0;k<14;k++){
-          const t=k*PI/7;
-          box(fixed,alloy,x+(r+.116)*Math.cos(t),y+(r+.116)*Math.sin(t),accZ+.02,.058,.054,accLen*.78).rotation.z=t;
+        const cr=housingRadius(i,.10), depth=flat?.34:.56, z=housingFront-depth*.5;
+        cyl(fixed,alloy,x,y,z,cr,depth,"z",32);
+        cyl(fixed,iron,x,y,z+depth*.13,cr*.96,depth*.38,"z",32);
+        for(let k=0;k<12;k++){
+          const t=k*tau/12;
+          box(fixed,alloy,x+cr*.95*Math.cos(t),y+cr*.95*Math.sin(t),z,cr*.13,cr*.13,depth*.70,.008).rotation.z=t;
         }
       }
       socket(fixed,alloy,[0,.56,front-.25],[x,y,front-.16],.129);
