@@ -14,7 +14,7 @@ const tuned = html.slice(html.indexOf('...f80Preset,id:"f80-550-6mt"'), html.ind
 assert.match(tuned, /exhaustKit:"tuned"/);
 assert.match(tuned, /crossPipe:2,pipes:\[.0042,.0042\]/);
 assert.doesNotMatch(tuned, /catalystCells:200|boostPressure:1.65/);
-assert.match(tuned, /431 PS/);
+assert.match(tuned, /F80 M3 Equal-Length Midpipe/);
 const audio = new Function("f80Preset", "return ({" + tuned.match(/audio:(\{\.\.\.f80Preset\.audio,[\s\S]*?\})\s*\n/)[1].slice(1,-1) + "})")(preset);
 const curve = tuned.match(/torque:(\[\[[\s\S]*?\.toFixed\(3\)\)\]\))/)[1];
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));

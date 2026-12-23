@@ -4494,7 +4494,7 @@ const stockEngines = [
   // Stock S55 output with the requested equal-length valved midpipe.
   // Preserve the legacy id so existing mileage and selections remain available.
   ...(f80Preset ? [withProfileDefaults({
-    ...f80Preset,id:"f80-550-6mt",name:"F80 M3 · 431 PS · 等長中段",
+    ...f80Preset,id:"f80-550-6mt",name:"F80 M3 Equal-Length Midpipe",
     model:{oilBase:"front",face:"solid",roll:-30,exhaustKit:"tuned"},
     torque:[[750,175],[1250,360],[1850,550],[3500,550],[5500,550],[6000,504.5],
       [6500,465.7],[7000,432.4],[7300,414.7],[7600,380]]
@@ -4881,7 +4881,7 @@ const modelChoices={
   position:["引擎位置",{front:"前置",mid:"中置",rear:"後置"}],
   orientation:["曲軸方向",{long:"縱置",reverse:"反向縱置",left:"橫置 · 皮帶朝左",right:"橫置 · 皮帶朝右"}],
   roll:["引擎傾角",{"0":"直立","-30":"左傾 30°","30":"右傾 30°","-90":"左側放","90":"右側放","180":"倒放 180°"}],
-  exhaustKit:["中尾段總成",{g80:"G80 M3",f90:"F90 M5",f10:"F10 M5",e60:"E60 M5",f80:"F80 M3",tuned:"F80 等長中段",b58:"G20 M340i",gt2:"991.2 GT2 RS",gt3:"992 GT3 RS",gtr:"R35 GT-R 鈦合金"}],
+  exhaustKit:["中尾段總成",{g80:"G80 M3",f90:"F90 M5",f10:"F10 M5",e60:"E60 M5",f80:"F80 M3",tuned:"F80 Equal-Length Midpipe",b58:"G20 M340i",gt2:"991.2 GT2 RS",gt3:"992 GT3 RS",gtr:"R35 GT-R 鈦合金"}],
   rearCan:["尾段消音器",{split:"左右分筒",shared:"橫置共用",straight:"直通"}],
   tips:["尾管出口",{single:"單邊單出",pair:"左右雙出",quad:"左右四出",center:"中置雙出"}],
   resonator:["中段配置",{can:"消音筒",straight:"直管"}],
@@ -6164,7 +6164,7 @@ const stockCarLabels = {
   "f10-m5-s63tu": "F10 M5",
   "f80-m3-competition": "F80 M3 Competition",
   "e60-m5-s85": "E60 M5",
-  "f80-550-6mt": "F80 M3 431 PS · 等長中段",
+  "f80-550-6mt": "F80 M3 Equal-Length Midpipe",
   "g20-m340i-valvetronic": "G20 M340i",
   "9912-gt2rs": "991.2 GT2 RS",
   "9912-gt3rs-valvetronic": "992 GT3 RS",
@@ -13190,8 +13190,9 @@ function assembleMotor(p,spec,outer){
           const entryX=icX-.72, entryY=icY+.22;
           const cpx=side*.62, cpy=coverY+arcH-.07;
           pipe(cover,s55Tank,.158,[
-            [-1.54-.20,deck*.52+.18,zT+.08],
-            [-1.78,deck*.88,zT+.02],
+            [-1.54-.40,deck*.52+.17,zT+.12],
+            [-2.08,deck*.52+.29,zT+.24],
+            [-2.03,deck*.88,zT+.12],
             [-1.68,coverY+.08,zT*.35+zP*.65],
             [-1.38,coverY+.26,zP],
             [-side*.36,coverY+arcH,zP],
@@ -13212,8 +13213,9 @@ function assembleMotor(p,spec,outer){
           bellowsEnd,
           [-.76,deck*.68,coverLength*.55],
           [-1.32,deck*.46,coverLength*.46],
-          [-1.58,deck*.46,.237*length+.42],
-          [-1.54,deck*.52,.237*length+.30]
+          [-1.72,deck*.46,.237*length+.95],
+          [-1.54,deck*.52,.237*length+.68],
+          [-1.54,deck*.52,.237*length+.28]
         ];
         pipe(cover,s55Tank,.215,frontIn,false);
         const frontCurve=new T.CatmullRomCurve3(frontIn.map(a=>V(...a)),false,"centripetal");
@@ -13240,11 +13242,23 @@ function assembleMotor(p,spec,outer){
         const rearIn=[
           snout,
           [-2.06,coverY-.52,coverLength*.14],
-          [-2.14,deck*.52+.14,-.237*length+.52],
-          [-1.78,deck*.52+.02,-.237*length+.38],
-          [-1.54,deck*.52,-.237*length+.30]
+          [-2.14,deck*.52+.14,-.237*length+1.12],
+          [-1.78,deck*.52+.02,-.237*length+.84],
+          [-1.54,deck*.52,-.237*length+.64],
+          [-1.54,deck*.52,-.237*length+.28]
         ];
         pipe(cover,s55Tank,.195,rearIn,false);
+        // Each inlet approaches the compressor on its axis. The hollow
+        // coupling covers the joint without obscuring the wheel.
+        for(const zT of [-.237*length,.237*length]){
+          const profile=[[.224,.31],[.237,.34],[.237,.62],[.224,.65],
+            [.205,.65],[.205,.31],[.224,.31]];
+          const sleeve=new T.LatheGeometry(profile.map(([r,z])=>new T.Vector2(r,z)),36);
+          sleeve.rotateX(PI/2);
+          mesh(cover,sleeve,s55Tank,-1.54,deck*.52,zT);
+          for(const dz of [.36,.59])hoop(cover,chrome,-1.54,deck*.52,zT+dz,.239,.013);
+        }
+
         // Open hollow circular rolled intake mouth + gleaming stainless band clamp (Image 1 far-left!)
         cyl(cover,s55Tank,snout[0],snout[1],snout[2]+.06,.218,.16,"z",28);
         cyl(cover,metal(0x050608,.05,.92),snout[0],snout[1],snout[2]+.13,.178,.04,"z",24);
@@ -13461,7 +13475,8 @@ function assembleMotor(p,spec,outer){
     const members=collectorMembers[i], rank=members.indexOf(port);
     const spread=members.length>1?Math.min(.58,(members.length-1)*headerRadius*1.15):0;
     const offset=members.length>1?(rank/(members.length-1)*2-1)*spread:0;
-    const branch=s63?outlet:[outlet[0],outlet[1],outlet[2]+offset];
+    const branch=s63?outlet:turbos?[to[0],to[1]+.53,to[2]-.195+offset*.55]:
+      [outlet[0],outlet[1],outlet[2]+offset];
     // The crossovers run under the two turbine housings. Separate lanes
     // preserve the paired scrolls and avoid passing through the compressor.
     // Leave the inner head face toward the valley. The runners stay above
@@ -13488,9 +13503,17 @@ function assembleMotor(p,spec,outer){
     if(outer){
       portFlange(from,world(rows[port.b],sign,0,0),headerRadius,alloy);
       pipe(fixed,family==="S55"?iron:sectionPipe,headerRadius,path,!s63,"header");
-      if(!s63 && members.length>1 && !completedCollectors.has(i)){
+      if(!s63 && turbos && !completedCollectors.has(i)){
         completedCollectors.add(i);
-        pipe(fixed,family==="S55"?iron:sectionPipe,headerRadius*1.36,[
+        // The runners enter a rounded cast collector above the turbine inlet.
+        const material=family==="S55"?iron:sectionPipe;
+        const chamber=mesh(fixed,new T.SphereGeometry(1,28,18),material,to[0],to[1]+.53,to[2]-.195);
+        chamber.scale.set(headerRadius*1.25,headerRadius*1.12,spread*.55+headerRadius*1.12);
+        const neck=cyl(fixed,material,to[0],to[1]+.40,to[2]-.195,headerRadius*1.12,.24,"y",28,headerRadius*1.23);
+        box(fixed,gun,to[0],to[1]+.365,to[2]-.195,headerRadius*2.9,.065,headerRadius*2.8,.04);
+      }else if(!s63 && !turbos && members.length>1 && !completedCollectors.has(i)){
+        completedCollectors.add(i);
+        pipe(fixed,sectionPipe,headerRadius*1.36,[
           [outlet[0],outlet[1],outlet[2]-spread],outlet,
           [outlet[0],outlet[1],outlet[2]+spread]
         ]);
@@ -13529,35 +13552,38 @@ function assembleMotor(p,spec,outer){
       const unit=group(fixed,x,y,z),wheel=group(root,x,y,z+.25);
       turboWheels.push(wheel);
       unit.name="渦輪本體 "+(i+1);wheel.name="壓縮機葉輪 "+(i+1);
-      if(family==="S63"){
-        // Cast twin-scroll turbine and aluminum compressor volutes.
-        function volute(material,z0,startRadius,endRadius,thickness){
-          const pts=Array.from({length:49},(_,k)=>{
-            const t=k/48,a=-.4+t*tau*1.03,r=startRadius+(endRadius-startRadius)*t;
-            return V(r*Math.cos(a),r*Math.sin(a),z0);
-          });
-          const curve=new T.CatmullRomCurve3(pts),N=64,M=16;
-          const frames=curve.computeFrenetFrames(N,false),pos=[],idx=[];
-          for(let k=0;k<=N;k++){
-            const t=k/N,c=curve.getPointAt(t),r=thickness*(1-.46*t);
-            for(let j=0;j<M;j++){
-              const a=j*tau/M,p=c.clone().addScaledVector(frames.normals[k],r*Math.cos(a))
-                .addScaledVector(frames.binormals[k],r*Math.sin(a)*.86);
-              pos.push(p.x,p.y,p.z);
-              if(k<N){const n=k*M+j,q=k*M+(j+1)%M;idx.push(n,q,n+M,q,q+M,n+M)}
-            }
+      // Closed cast scrolls avoid exposed tube ends on every turbo family.
+      // The varying section gives each housing a broad inlet and a narrow tongue.
+      function castScroll(material,z0,hand){
+        const pos=[],idx=[],N=96,M=24;
+        for(let k=0;k<N;k++){
+          const theta=k*tau/N,bulge=(1+Math.cos(theta-hand*.65))*.5;
+          const center=.255+.030*bulge,radial=.105+.038*bulge,axial=.115+.035*bulge;
+          for(let j=0;j<M;j++){
+            const phi=j*tau/M,r=center+radial*Math.cos(phi);
+            pos.push(r*Math.cos(theta),r*Math.sin(theta),z0+axial*Math.sin(phi));
+            const n=k*M+j,q=k*M+(j+1)%M,next=((k+1)%N)*M+j,nextQ=((k+1)%N)*M+(j+1)%M;
+            idx.push(n,next,q,q,next,nextQ);
           }
-          const geo=new T.BufferGeometry();
-          geo.setAttribute("position",new T.Float32BufferAttribute(pos,3));geo.setIndex(idx);
-          geo.computeVertexNormals();mesh(unit,geo,material,0,0,0);
         }
-        // Revolved inlet with an open bore and a rolled lip.
-        function nozzle(material,profile){
-          const geo=new T.LatheGeometry(profile.map(([r,z])=>new T.Vector2(r,z)),40);
-          geo.rotateX(PI/2);mesh(unit,geo,material,0,0,0);
-        }
-        volute(hotTurbine,-.19,.29,.20,.17);
-        volute(alloy,.055,.30,.20,.16);
+        const geo=new T.BufferGeometry();
+        geo.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+        geo.setIndex(idx);geo.computeVertexNormals();mesh(unit,geo,material,0,0,0);
+      }
+      function turboMouth(material,profile){
+        const geo=new T.LatheGeometry(profile.map(([r,z])=>new T.Vector2(r,z)),48);
+        geo.rotateX(PI/2);mesh(unit,geo,material,0,0,0);
+      }
+      castScroll(hotTurbine,-.19,d);
+      castScroll(alloy,.055,-d);
+      function compressorDischarge(radius){
+        const end=V(d*.40,.17,.12),axis=V(d*.07,.05,.07).normalize();
+        pipe(unit,alloy,radius,[[d*.24,.075,.055],[d*.33,.12,.05],end.toArray()]);
+        const lip=mesh(unit,new T.TorusGeometry(radius*1.03,.014,10,32),edge,...end.toArray());
+        lip.quaternion.setFromUnitVectors(V(0,0,1),axis);
+      }
+      if(family==="S63"){
+        const nozzle=turboMouth;
         nozzle(alloy,[[.30,.06],[.28,.13],[.235,.20],[.218,.29],[.224,.34],
           [.221,.36],[.193,.36],[.185,.33],[.183,.24],[.15,.16]]);
         hoop(unit,edge,0,0,.353,.208,.014);
@@ -13571,7 +13597,7 @@ function assembleMotor(p,spec,outer){
         }
         // The compressor discharge leaves the volute tangentially. Its
         // separate inlet is the open axial nozzle at local +Z.
-        pipe(unit,alloy,.105,[[d*.25,.08,.02],[d*.33,.12,.05],[d*.40,.17,.12]]);
+        compressorDischarge(.105);
         // Electric wastegate motor, pivot and link on the outside of the case.
         box(unit,carbon,d*.32,-.13,-.12,.22,.24,.25,.046);
         cyl(unit,gun,d*.42,-.13,-.12,.088,.07,"x",20);
@@ -13602,25 +13628,20 @@ function assembleMotor(p,spec,outer){
         pipe(fixed,gun,.035,[[x,y-.35,z-.19],[x,y-.53,z-.15],drain]);
         pipe(unit,bronze,.024,[[d*.25,-.08,.05],[d*.42,-.02,.02],[d*.43,-.21,-.20]]);
       }else{
-      for(const t of [-1,1]){
-        const m=t>0?alloy:hotTurbine;
-        const spiral=Array.from({length:24},(_,k)=>{
-          const a=k*tau/23,r=.349-.094*k/23;
-          return [r*Math.cos(a),r*Math.sin(a),t*.195];
-        });
-        pipe(unit,m,.153,spiral);
-        cyl(unit,gun,0,0,t*.11,.24,.19,"z");
-      }
-      hoop(unit,edge,0,0,.339,.221,.03);
+      // Axial compressor inlet and turbine discharge have continuous rolled lips.
+      turboMouth(alloy,[[.29,.055],[.27,.14],[.231,.22],[.218,.30],[.219,.34],
+        [.215,.355],[.188,.355],[.181,.333],[.181,.25],[.15,.15]]);
+      turboMouth(hotTurbine,[[.29,-.18],[.26,-.27],[.225,-.34],[.224,-.38],
+        [.212,-.392],[.178,-.392],[.165,-.37],[.165,-.30],[.19,-.24]]);
+      hoop(unit,edge,0,0,.347,.205,.014);
+      hoop(unit,gun,0,0,-.38,.204,.018);
       cyl(wheel,edge,0,0,.06,.054,.18,"z");
       for(let j=0;j<11;j++){
         const blade=group(wheel);blade.rotation.z=j*tau/11;
         box(blade,alloy,.122,0,.045,.155,.022,.09).rotation.x=.54;
       }
       // The compressor outlet is tangential, separate from the axial inlet.
-      pipe(unit,alloy,.099,[[d*.24,.08,-.03],[d*.33,.12,.05],[d*.40,.17,.12]]);
-      const outletLip=hoop(unit,edge,d*.40,.17,.12,.099,.013);
-      outletLip.quaternion.setFromUnitVectors(V(0,0,1),V(d*.07,.05,.07).normalize());
+      compressorDischarge(.099);
       pipe(unit,bronze,.026,[[.33*d,.14,-.22],[.4*d,-.07,-.32],[.21*d,-.15,-.34]]);
       if(family==="S55"){
         // Live-animated Electronic Wastegate (EWG) stepper pod + moving crank arm & stainless pushrod (turbo_side.jpg!)
@@ -13641,11 +13662,12 @@ function assembleMotor(p,spec,outer){
       const drain=[x+d*.12,y-.68,z-.10];
       cyl(fixed,bronze,...drain,.055,.10,"y",6);
       pipe(fixed,gun,.035,[[x,y-.32,z-.19],[x,y-.52,z-.15],drain]);
-      cyl(unit,hotTurbine,0,0,-.19,.315,.32,"z");
-      hoop(unit,gun,0,0,.19,.351,.021);
-      for(let k=0;k<8;k++){
-        const a=k*PI/4;
-        fastener(unit,.322*Math.cos(a),.322*Math.sin(a),.319,"z",.024);
+      // Bearing housing joins both castings behind the compressor mouth.
+      cyl(unit,gun,0,0,-.065,.174,.19,"z",32);
+      hoop(unit,edge,0,0,.015,.177,.018);
+      for(let k=0;k<6;k++){
+        const a=k*tau/6;
+        fastener(unit,.272*Math.cos(a),.272*Math.sin(a),.155,"z",.018);
       }
       }
       batch(wheel,family==="S63",family==="S63");
@@ -13715,7 +13737,7 @@ function assembleMotor(p,spec,outer){
         chargeTube(fixed,carbon,.178,[start,[x+.38+i*.30,y+.55,z+.32],[x+.42+i*.30,head+.12,fwd],[.35,topY+.02,fwd],[end[0],end[1],fwd],end],true);
       }else{
         const face=front+.61+(rearBoxer?0:i*.43);
-        const points=[start,[x+d*.25,y+.7,z],[x+d*.18,y+.81,face]];
+        const points=[start,[x+d*.58,y+.39,z+.34],[x+d*.72,y+.68,face]];
         if(cooler==="external" && family!=="S55"){
           if(!outer)flow(charge,.18,[[x,y+.81,face-.17],[x,y+1.18,face]]);
           else if(family==="S63" && /F90/i.test(p.name+" "+p.id)){
@@ -13742,16 +13764,34 @@ function assembleMotor(p,spec,outer){
         }else{
           // S58 & B58 route charge pipes cleanly in front of the timing cover & clear of the front belt pulleys.
           const fwdZ=front+.52+i*.18, fwdY=deck*.56+i*.18;
-          chargeTube(fixed,carbon,.145,[start,[x+d*.20,y+.42,z+.24],[x+d*.22,fwdY,fwdZ],[0,fwdY,fwdZ+.06],[end[0],fwdY,fwdZ],end],true);
+          chargeTube(fixed,carbon,.145,[start,[x+d*.59,y+.31,z+.30],
+            [x+d*.68,Math.max(y+.50,fwdY-.22),z*.40+fwdZ*.60],
+            [x+d*.66,fwdY,fwdZ],[0,fwdY,fwdZ+.06],[end[0],fwdY,fwdZ],end],true);
         }
       }
       const intakeX=rearBoxer?x+d*.73:hot?d*(head*.71+1.64):x+d*1.05;
       const inlet=[intakeX,y+.89,z+.76];
-      const duct=hot?[[x,y,z+.33],[x,y+.17,z+.84],[x,y+1.85,z+1.04],[intakeX*.71,y+1.91,z+1.04],[intakeX,y+1.57,z+.76],[intakeX,y+1.31,z+.76]]:
-        [[x,y,z+.33],[x,y,z+.63],[intakeX,y+.16,z+.85],inlet];
+      const duct=hot?[[x,y,z+.40],[x,y+.17,z+.84],[x,y+1.85,z+1.04],[intakeX*.71,y+1.91,z+1.04],[intakeX,y+1.57,z+.76],[intakeX,y+1.31,z+.76]]:
+        [[x,y,z+.40],[x,y,z+.70],[intakeX,y+.16,z+.85],inlet];
       if(family==="S55"){
-        // S55 cold-air turbo inlets are sculpted directly on the engine assembly (no floating generic airboxes!)
-        if(!outer)flow(cold,.17,[[x,y+.4,z+.75],[x,y,z+.33]]);
+        // S55 cold-air turbo inlets are sculpted directly on the engine assembly.
+        if(!outer)flow(cold,.17,[[x,y,z+.74],[x,y,z+.40]]);
+      }else if(!hot && !rearBoxer){
+        // Place the airbox ahead of the turbo. Keep its inlet duct outboard
+        // of the charge outlet and connect it axially to the compressor mouth.
+        const airX=x+d*1.02,airY=y-.10,airZ=front+1.12;
+        const intakePts=[[x,y,z+.40],[x,y,z+.72],[x+d*.62,y-.10,z+1.05],
+          [airX,airY,airZ-.72],[airX,airY,airZ-.49]];
+        if(outer){
+          pipe(fixed,rubber,.176,intakePts,true,"duct");
+          const air=group(fixed,airX,airY,airZ);
+          air.name="渦輪進氣濾盒 "+(i+1);air.rotation.y=PI;
+          housing(air,carbon,[[-.44,.24,-.19,.13],[-.32,.42,-.23,.22],
+            [.22,.43,-.23,.23],[.42,.30,-.18,.13]]);
+          cyl(air,gun,0,0,.43,.194,.18,"z",28);
+          hoop(air,edge,0,0,.51,.187,.018);
+          for(let k=-2;k<=2;k++)box(air,gun,k*.12,.223,0,.035,.03,.61,.01);
+        }else flow(cold,.176,intakePts.slice().reverse());
       }else if(!outer)flow(cold,.179,duct.slice().reverse());
       else{
       pipe(fixed,rubber,.179,duct,true,"duct");
