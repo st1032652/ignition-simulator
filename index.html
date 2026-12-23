@@ -1574,6 +1574,45 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 #gasKey{position:absolute;bottom:42px;left:50%;transform:translateX(-50%);background:#080c13dd;padding:4px 10px;border-radius:10px;white-space:nowrap;font-size:clamp(10px,1vw,13px);pointer-events:none}
 #partBench #gasKey{bottom:8px;left:auto;right:5px;transform:none}
 @media(max-width:620px){#partBench #installationFields{grid-template-columns:repeat(2,minmax(0,1fr))}#partBench #emLayoutBadge{display:none}}
+
+/* Place the gearbox and launch controls between ignition and shifting. */
+.top-inner{justify-content:flex-end}
+@media(min-width:751px){
+ .instrument > #driverControls > #driveSelectors{
+   grid-area:2/1/3/3!important;position:static;display:flex;justify-content:center;
+   align-items:center;gap:8px;margin:0;padding:0;background:none
+ }
+ .instrument > #driverControls > .driving-controls{grid-area:3/1/4/3}
+ .instrument > #driverControls > .pedal-levels{grid-area:4/1/5/3}
+}
+@media(max-width:750px){
+ .instrument > #driverControls:not(.model-docked-controls){
+   grid-template-rows:auto auto auto auto!important
+ }
+ .instrument > #driverControls:not(.model-docked-controls) > #driveSelectors{
+   grid-area:3/2/4/3!important;position:static;display:flex;flex-wrap:wrap;
+   justify-content:center;align-items:center;gap:5px;margin:0;padding:0;background:none
+ }
+ .instrument > #driverControls:not(.model-docked-controls) > .driving-controls{grid-area:4/2/5/3}
+ .instrument > #driverControls:not(.model-docked-controls) .pedal-level{grid-row:2/5}
+ #driverControls #driveSelectors :is(select,button){
+   min-height:36px;min-width:0;max-width:100%;margin:0;font-size:12px
+ }
+ .instrument > #driverControls:not(.model-docked-controls) #driveSelectors :is(select,button){
+   flex:1 1 75px;width:auto
+ }
+ #driverControls.model-docked-controls > #driveSelectors,
+ #driverControls.model-expanded-controls > #driveSelectors{
+   grid-area:2/2/3/3!important;display:flex!important;flex-wrap:wrap;
+   justify-content:center;align-items:center;gap:4px;position:static!important
+ }
+ #driverControls.model-docked-controls > .driving-controls,
+ #driverControls.model-expanded-controls > .driving-controls{grid-area:3/2/4/3!important}
+ #driverControls.model-docked-controls .pedal-level,
+ #driverControls.model-expanded-controls .pedal-level{grid-row:1/4!important;height:100%!important}
+ #driverControls.model-docked-controls,
+ #driverControls.model-expanded-controls{grid-template-rows:auto auto auto!important}
+}
 </style></head>
 <body>
 <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
@@ -1588,7 +1627,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <div class="scope top-monitor"><button class="monitor-switch" id="monitorSwitch" type="button" aria-label="切換路面、聲浪波形和頻譜"><span class="scope-dot"></span><span id="monitorLabel">路面</span><span class="monitor-arrow" aria-hidden="true">↔</span></button><canvas id="scope" aria-hidden="true"></canvas><output class="sprint-banner" id="sprintReadout" aria-live="off">0–100 等待起步</output><span class="scope-unit" id="monitorReadout">0 km/h</span></div>
 <header class="top">
   <div class="top-inner">
-    <a class="brand" href="#" aria-label="燃點 IGNITION 首頁"><span class="mark" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none"><path d="M4 16h4l3-7 4 13 4-16 3 10h3" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>IGNITION<span class="brand-zh">燃點</span></span></a>
     <nav class="primary-pages" aria-label="介面切換">
       <button type="button" data-main-page="drivingPage" aria-controls="drivingPage" aria-pressed="true">駕駛</button>
       <button type="button" data-main-page="tuningPage" aria-controls="tuningPage" aria-pressed="false">調校</button>
@@ -1638,12 +1676,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <div class="telemetry">
           <div class="metric"><span>時速</span><div><strong id="speed">0</strong> <small>km/h</small></div><small class="motion-note" id="drivingState">靜止</small></div>
-          <div class="metric"><button type="button" id="editGearbox" class="gear-editor" aria-label="調整變速箱"><span class="gear-editor-heading"><span>檔位</span><small id="gearboxBadge">手排</small></span><span class="gear-editor-value"><strong id="gear">N</strong> <small id="gearMax">/ 8</small></span></button><div class="drive-selectors" id="driveSelectors"><select id="shiftMode" class="shift-mode" aria-label="變速箱檔位模式"><option value="N">N 空檔</option><option value="1">D 自排</option><option value="2">S 運動自排</option><option value="0">S/M 撥片</option></select><button type="button" class="shift-mode" id="launchMode" aria-pressed="false">彈射起步</button></div></div>
+          <div class="metric"><button type="button" id="editGearbox" class="gear-editor" aria-label="調整變速箱"><span class="gear-editor-heading"><span>檔位</span><small id="gearboxBadge">手排</small></span><span class="gear-editor-value"><strong id="gear">N</strong> <small id="gearMax">/ 8</small></span></button></div>
         </div>
       </div>
     <div class="driver" id="driverControls" data-pedal-layout="vertical">
       <div class="driver-heading"><h2>駕駛操作</h2><span id="pedalHint" class="pedal-hint">按住拖曳，放開歸零</span></div>
       <div class="ignition-controls"><button type="button" class="start" id="start" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2v9m5-6a8 8 0 1 1-10 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>啟動引擎</span></button><div class="ignition-status"><span class="audio-state" id="audioState"><i></i><span>音訊待命</span></span><button id="exhaustValve" class="shift-mode" type="button" aria-pressed="false" hidden>閥門 · 關</button></div></div>
+      <div class="drive-selectors" id="driveSelectors"><select id="shiftMode" class="shift-mode" aria-label="變速箱檔位模式"><option value="N">N 空檔</option><option value="1">D 自排</option><option value="2">S 運動自排</option><option value="0">S/M 撥片</option></select><button type="button" class="shift-mode" id="launchMode" aria-pressed="false">彈射起步</button></div>
       <div class="driving-controls">
         <button type="button" class="pedal gas" id="gas"><span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 13 7-7 7 7m-14 5 7-7 7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>油門</span><kbd>W</kbd></button>
         <button type="button" class="pedal brake" id="brake"><span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 5 3 9v6l4 4m10-14 4 4v6l-4 4m-2-11H9l-2 4 2 4h6l2-4-2-4Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>煞車</span><kbd>S</kbd></button>
@@ -7132,7 +7171,6 @@ function clearControls() {
 }
 
 const cockpitLayout = matchMedia("(max-width: 750px)");
-const driveSelectorsHome = $("driveSelectors").parentElement;
 const mainPageButtons = [...document.querySelectorAll("[data-main-page]")];
 for (const button of mainPageButtons) {
   button.addEventListener("click", () => {
@@ -7147,15 +7185,9 @@ for (const button of mainPageButtons) {
 
 function updateCockpitLayout() {
   clearControls();
-  if (cockpitLayout.matches) {
-    $("clutchPedal").after($("driveSelectors"));
-  } else {
-    driveSelectorsHome.append($("driveSelectors"));
-  }
 }
 if (cockpitLayout.addEventListener) cockpitLayout.addEventListener("change", updateCockpitLayout);
 else cockpitLayout.addListener(updateCockpitLayout);
-updateCockpitLayout();
 
 function readPedalLevel(id) {
   const level = $(id).valueAsNumber;
@@ -7319,21 +7351,10 @@ telemetryNode.before(telemetryHome);
 const mobileReadout=document.createElement("div");
 mobileReadout.id="mobileReadout";
 document.getElementById("instrumentTitle").after(mobileReadout);
-const mobileSelectors=document.createElement("div");
-mobileSelectors.id="mobileSelectors";
-document.getElementById("driverControls").after(mobileSelectors);
-const selectorHome=document.createComment("selector home");
-const selectors=document.getElementById("driveSelectors");
-selectors.before(selectorHome);
 const mobileReadoutMedia=matchMedia("(max-width:750px)");
 function placeReadout(){
-  if(mobileReadoutMedia.matches){
-    mobileReadout.append(telemetryNode);
-    const nav=document.querySelector(".top-inner > .primary-pages");
-    nav.before(selectors);
-  }else{
-    telemetryHome.after(telemetryNode);selectorHome.after(selectors);
-  }
+  if(mobileReadoutMedia.matches) mobileReadout.append(telemetryNode);
+  else telemetryHome.after(telemetryNode);
 }
 placeReadout();mobileReadoutMedia.addEventListener("change",placeReadout);
 

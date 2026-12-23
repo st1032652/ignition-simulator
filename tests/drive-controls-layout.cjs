@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const html=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+const driver=html.indexOf('<div class="driver" id="driverControls"');
+const ignition=html.indexOf('<div class="ignition-controls">',driver);
+const selectors=html.indexOf('<div class="drive-selectors" id="driveSelectors">');
+const shifts=html.indexOf('<div class="driving-controls">',driver);
+assert.ok(driver>=0 && ignition< selectors && selectors<shifts);
+assert.equal((html.match(/id="driveSelectors"/g)||[]).length,1);
+assert.ok(!html.includes('aria-label="燃點 IGNITION 首頁"'));
+assert.ok(!html.includes('nav.before(selectors)'));
+console.log('Drive controls layout OK');
