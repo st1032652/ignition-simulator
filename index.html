@@ -2989,8 +2989,8 @@ class MotorSynth {
           const subBody = subCav * (3.6 * lowGate * lowGate + .38);
           const chestBody = chest * (3.7 + .8 * load - 1.6 * sharpness) * (config.bodyMix ?? 1);
           bank.fundamental = (pressureFront + subBody + chestBody) * balance;
-          bank.formant = (ring * (1.45 + .80 * sharpness) + edge * (1.05 - .20 * sharpness) +
-            shell * config.edge * (1.55 + 1.10 * sharpness + .85 * tip)) * (config.raspMix ?? 1) * balance;
+          bank.formant = (ring * (1.30 + .32 * sharpness) + edge * (1.12 - .32 * sharpness) +
+            shell * config.edge * (1.55 + .72 * sharpness + .65 * tip)) * (config.raspMix ?? 1) * balance;
           continue;
         }
         const pressureFront = transmitted * (1.68 + .36 * charge);
@@ -4501,7 +4501,7 @@ const stockEngines = [
       headers:[548,508,452,494,442,530,468,502],weights:[1.14,.88,1.07,.91,.86,1.12,.93,1.05],
       pipes:[.0057,.0063],crossPipe:2,vEngine:1,bankResonance:1,
       modelFrontDiameter:55,modelMidDiameter:60,modelRearDiameter:60,modelTipDiameter:75,
-      body:98,bodyMix:1.45,rasp:490,raspMix:.74,edge:.26,decay:118,pulseLength:.68,
+      body:98,bodyMix:1.45,rasp:490,raspMix:.68,edge:.26,decay:118,pulseLength:.68,
       titaniumWall:0,exhaustFlow:.78,cycleVariation:.24,idleJitter:.13,
       pipeDamping:.34,pipeReflection:.44,pipeReturn:.28,
       valveType:2,valveDefault:1,valveClosed:.52,valveOpen:1.14,
