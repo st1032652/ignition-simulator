@@ -8947,21 +8947,6 @@ function drawE92Gauge() {
       circle(...xy,3.5,active?(i<5?"#ffae27":"#ff3024"):"#3b3c3e");
     }
   }
-  // Parking brake and seat belt indicators are shown while stationary.
-  if(motion.speed<.5){
-    c.save();c.translate(540,36);c.strokeStyle="#ff3429";c.fillStyle="#ff3429";
-    c.shadowColor="#ff241a";c.shadowBlur=7;c.lineWidth=3;
-    c.beginPath();c.arc(0,0,11,0,tau);c.stroke();
-    c.beginPath();c.arc(0,0,17,2.3,4.0);c.stroke();
-    c.beginPath();c.arc(0,0,17,-.86,.86);c.stroke();
-    text("!",0,0,21,"#ff3429",700);c.restore();
-    c.save();c.translate(658,84);c.fillStyle="#ff3429";c.strokeStyle="#ff3429";
-    c.shadowColor="#ff241a";c.shadowBlur=7;
-    circle(0,-10,4,"#ff3429");
-    c.fill(new Path2D("M-4 -5H4L7 2L5 7H-5L-7 2ZM-6 9H6V14H-6Z"));
-    c.lineWidth=2;c.stroke(new Path2D("M-8 4L5 -5M-10 7H10"));
-    c.restore();
-  }
   const panel=(points)=>{
     c.beginPath();c.moveTo(...points[0]);points.slice(1).forEach(q=>c.lineTo(...q));c.closePath();
     const g=c.createLinearGradient(0,250,0,490);
