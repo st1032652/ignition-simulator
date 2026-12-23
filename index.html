@@ -8867,8 +8867,11 @@ function drawE92Gauge() {
     tick(265,cy,211,197,a,5);
     text(e92SpeedMarks[i],...point(265,cy,174,a),28);
     if(i<e92SpeedMarks.length-1){
-      const mid=(a+e92SpeedAngles[i+1])/2;
-      dot(265,cy,205,mid,3.2);
+      const divisions=e92SpeedMarks[i]>=120?3:2;
+      for(let j=1;j<divisions;j++){
+        const angle=a+(e92SpeedAngles[i+1]-a)*j/divisions;
+        dot(265,cy,205,angle,3.2);
+      }
     }
   }
   text("km/h",265,185,19);
