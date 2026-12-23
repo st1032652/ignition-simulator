@@ -8625,8 +8625,8 @@ function drawE92Gauge() {
   c.setTransform(tach.width/1200,0,0,tach.height/530,0,0);
   c.fillStyle="#0a0c0e";c.fillRect(0,0,1200,530);
   c.translate(600,265);c.scale(1.29,1.29);c.translate(-600,-232);
-  const text=(s,x,y,size,color="#f0efe9",align="center",weight="600")=>{
-    c.save();c.translate(x,y);c.scale(.86,1);
+  const text=(s,x,y,size,color="#f0efe9",align="center",weight="400")=>{
+    c.save();c.translate(x,y);c.scale(.80,1);
     c.fillStyle=color;c.font=weight+" "+size+'px "Helvetica Neue", Arial, sans-serif';
     c.textAlign=align;c.textBaseline="middle";c.fillText(String(s),0,0);c.restore();
   };
@@ -8690,8 +8690,8 @@ function drawE92Gauge() {
   text("km/h",352,172,13.5,"#d0d0ca","center","500");
 
   // Tachometer variable warm-up band along outer perimeter (8.0-8.35 amber, 8.35-9.0 red)
-  arc(848,230,156.5,rpmAngle(yellowStart),rpmAngle(redStart),"#f2a524",10.5);
-  arc(848,230,156.5,rpmAngle(redStart),rpmAngle(9),red,10.5);
+  arc(848,230,156.5,rpmAngle(yellowStart),rpmAngle(redStart),"#b27b48",6);
+  arc(848,230,156.5,rpmAngle(redStart),rpmAngle(9),"#ae4b42",6);
   // Tachometer ticks & exact 0.5 dots (0-9)
   for(let i=0;i<=18;i++){
     const n=i/2,a=rpmAngle(n),major=i%2===0;
@@ -8771,11 +8771,11 @@ function drawE92Gauge() {
   c.beginPath();c.moveTo(548,224);c.lineTo(652,224);c.lineTo(676,404);c.lineTo(524,404);c.closePath();c.fill();
   c.strokeStyle="#26282c";c.lineWidth=1.5;c.stroke();
   const upG=c.createLinearGradient(0,228,0,288);
-  upG.addColorStop(0,"#2a1207");upG.addColorStop(1,"#1c0b04");
+  upG.addColorStop(0,"#151619");upG.addColorStop(1,"#101114");
   c.fillStyle=upG;c.beginPath();
   c.moveTo(553,229);c.lineTo(647,229);c.lineTo(656,287);c.lineTo(544,287);c.closePath();c.fill();
   const loG=c.createLinearGradient(0,293,0,398);
-  loG.addColorStop(0,"#2b1206");loG.addColorStop(1,"#1a0a04");
+  loG.addColorStop(0,"#181517");loG.addColorStop(1,"#100e0d");
   c.fillStyle=loG;c.beginPath();
   c.moveTo(542,293);c.lineTo(658,293);c.lineTo(671,398);c.lineTo(529,398);c.closePath();c.fill();
   c.restore();
