@@ -3600,16 +3600,11 @@ class LiveMotor extends AudioWorkletProcessor {
 registerProcessor("live-motor", LiveMotor);
 `;
 
-const exhaustBursts=[{time:-Infinity,strength:0},{time:-Infinity,strength:0}];
-function recordExhaustBurst(strength,side=0) {
-  const time=performance.now(), bank=side===1?1:0;
-  const previous=exhaustBursts[bank];
-  // Preserve the rising edge while a cluster of closely spaced pulses arrives.
-  // Resetting the clock on every pulse prevents the flash from reaching its peak.
-  const elapsed=time-previous.time;
-  exhaustBursts[bank]=elapsed<38
-    ? {time:previous.time,strength:Math.max(previous.strength,Math.min(2,strength))}
-    : {time,strength:Math.max(Math.min(2,strength),elapsed<70?previous.strength*.72:0)};
+let lastExhaustBurst={time:-Infinity,strength:0};
+function recordExhaustBurst(strength) {
+  const time=performance.now();
+  const previous=lastExhaustBurst;
+  lastExhaustBurst={time,strength:Math.max(Math.min(2,strength),time-previous.time<55?previous.strength*.72:0)};
 }
 
 class EngineAudio {
@@ -14903,7 +14898,8 @@ function assembleMotor(p,spec,outer){
     flowAttributes={position,size,alpha,heat};
     flowParticles=Array.from({length:count},(_,i)=>({life:0,port:Math.floor(i/perPort),spark:0}));
     for(const port of flowEmitters){port.credit=0;port.vaporCredit=0;}
-    // Bound each brief combustion flash with an invisible volume.
+    // A short, turbulent volume appears only when a recorded exhaust event
+    // reaches the outlet. The box bounds the ray march and is never rendered.
     const flameMat=()=>new T.ShaderMaterial({
       transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.FrontSide,
       uniforms:{uAge:{value:0},uPower:{value:0},uSeed:{value:0}},
@@ -14932,8 +14928,8 @@ function assembleMotor(p,spec,outer){
           float span=max(0.,min(exitT.x,min(exitT.y,exitT.z)));
           vec3 rgb=vec3(0.);
           float opacity=0.;
-          for(int j=0;j<12;j++){
-            vec3 q=localPos+d*span*(float(j)+.5)/12.;
+          for(int j=0;j<18;j++){
+            vec3 q=localPos+d*span*(float(j)+.5)/18.;
             float z=clamp((1.-q.z)*.5,0.,1.);
             vec3 adv=q*vec3(1.3,1.3,1.8)+vec3(uSeed,0.,uAge*17.);
             float n=turbulence(adv);
@@ -14942,14 +14938,12 @@ function assembleMotor(p,spec,outer){
             float distanceToAxis=length(q.xy-center);
             float density=1.-smoothstep(radius*.48,radius*1.22,distanceToAxis+n*.18);
             density*=smoothstep(0.,.035,z)*(1.-smoothstep(.74,1.,z));
-            // Break the edge into hot pockets as gas mixes with air.
-            float pocket=smoothstep(-.48,.35,n+(.40-z)*.36);
-            density*=mix(.42,1.,pocket);
-            float a=clamp(density*uPower*span*.19,0.,.82);
-            vec3 blue=vec3(.18,.39,.86);
-            vec3 orange=mix(vec3(1.,.48,.065),vec3(.78,.075,.008),z);
-            vec3 c=mix(blue,orange,smoothstep(.025,.20,z));
-            c=mix(c,vec3(1.,.91,.62),clamp(density*density*(1.-z)*.62,0.,1.));
+            float mach=pow(max(0.,cos(z*24.-uAge*36.-uSeed)),3.5)*(1.-smoothstep(.05,.52,z))*smoothstep(0.,.03,z);
+            float a=clamp((density+mach*.45)*uPower*span*.16,0.,.88);
+            vec3 blue=vec3(.22,.52,1.)+vec3(.65,.85,1.)*mach;
+            vec3 orange=mix(vec3(1.,.54,.10),vec3(.92,.12,.015),z);
+            vec3 c=mix(blue,orange,smoothstep(.08,.36,z));
+            c=mix(c,vec3(1.,.94,.72),clamp(density*density*(1.-z)*.72+mach*.55,0.,1.));
             rgb+=(1.-opacity)*a*c;
             opacity+=(1.-opacity)*a;
           }
@@ -14976,47 +14970,35 @@ function assembleMotor(p,spec,outer){
   function updateExhaustFlow(dt,rpm,load,active,height){
     if(!flowCloud)return;
     const nowMs=performance.now();
+    const age=(nowMs-lastExhaustBurst.time)/1000;
+    const life=.09+Math.min(1.4,lastExhaustBurst.strength)*.13;
+    const burstHit=active && age>=0 && age<life && lastExhaustBurst.strength>.18;
     const egt=motion.egt??motion.exhaustTemp??320;
     const thermalFactor=clamp((egt-240)/420,.38,1.35);
-    // Each outlet follows the burn in its own bank.
-    const flashes=exhaustBursts.map(burst=>{
-      const age=(nowMs-burst.time)/1000;
-      const life=.075+Math.min(1.4,burst.strength)*.085;
-      const hit=active && age>=0 && age<life && burst.strength>.12;
-      const power=hit ? Math.min(1.8,Math.max(0,(burst.strength-.12)/.60)) *
-        Math.sin(Math.PI*Math.min(1,age/life))**.48 * thermalFactor : 0;
-      return {age,power};
-    });
-    // Some engines use fuel cut without a separate audio burst. Preserve
-    // short visual flashes for enabled limiter and high-rpm shift burns.
-    const burn=engine.burble||{};
-    const hot=clamp((egt-430)/300,0,1);
-    const limitFlash=active && motion.limiter && burn.limiter
-      ? hot*(.55+.45*Math.sin(nowMs*.055)**2) : 0;
-    const shiftFlash=active && burn.shift && rpm>(engine.redline||7000)*.58
-      ? hot*clamp((motion.shiftCut||0)*1.4,0,1.25) : 0;
-    const fallback=Math.max(limitFlash,shiftFlash);
-    // Adjacent tips on one side can share a collector, as can a central
-    // outlet. In these layouts either bank can feed the visible outlet.
-    const sharedOutlet=engine.audio?.crossPipe===3 ||
-      !(flowEmitters.some(p=>p.x<-.25) && flowEmitters.some(p=>p.x>.25));
-    const baseFlame=Math.max(flashes[0].power,flashes[1].power);
-    const flameActive=baseFlame>.10;
+    const burstPower=burstHit?Math.min(1.8,Math.max(0,(lastExhaustBurst.strength-.18)/.65))*(Math.sin(Math.PI*Math.min(1,age/life))**.38):0;
+    const limiterPulse=active && motion.limiter?(.55+.45*Math.sin(nowMs*.14)**2)*(.75+.35*thermalFactor):0;
+    const shiftFlash=active && (motion.shiftCut||0)>.15 && rpm>(engine.redline||7000)*.58?Math.min(1.25,(motion.shiftCut||0)*1.4):0;
+    const baseFlame=Math.max(burstPower,limiterPulse,shiftFlash)*thermalFactor;
+    const flameActive=active && baseFlame>.10;
+    const flameAge=burstHit?age:(nowMs*.001)%10;
     for(let i=0;i<flameGroups.length;i++){
       const flame=flameGroups[i];
-      const bank=flowEmitters[i].x<0?0:1;
-      let flash=sharedOutlet ? (flashes[0].power>=flashes[1].power?flashes[0]:flashes[1]) : flashes[bank];
-      if(fallback>flash.power) flash={power:fallback,age:(nowMs*.001)%1};
-      flame.visible=flash.power>.10;
-      if(flame.visible){
-        const flicker=.88+.12*Math.sin(nowMs*.073+i*2.1);
-        const power=Math.min(1.9,flash.power)*flicker;
+      flame.visible=flameActive;
+      if(flameActive){
+        const flicker=.82+.28*Math.sin(nowMs*.09+i*2.1);
+        // Separate banks receive different pulses. Paired tips on one bank
+        // share the pulse; a merged pipe distributes it more evenly.
+        const bank=flowEmitters[i].x<0?-1:1;
+        const pulseBank=Math.sin((burstHit?lastExhaustBurst.time:nowMs)*.019)>0?1:-1;
+        const merged=engine.audio?.crossPipe===3||motion.limiter;
+        const share=merged?.88:bank===pulseBank?1:.34;
+        const power=Math.min(1.9,baseFlame)*flicker*share;
         const jet=flame.children[0],light=flame.children[1];
         const radius=flowEmitters[i].r*(1.02+power*.28);
-        const length=radius*(2.0+power*(4.8+load*1.7));
+        const length=radius*(3.4+power*(5.6+load*2.6));
         jet.scale.set(radius,radius,length*.5);
         jet.position.z=-length*.5;
-        jet.material.uniforms.uAge.value=flash.age;
+        jet.material.uniforms.uAge.value=flameAge;
         jet.material.uniforms.uPower.value=power*1.45;
         jet.material.uniforms.uSeed.value=flame.userData.seed;
         light.intensity=power*3.2;
