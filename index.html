@@ -1607,7 +1607,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <div>油溫 <output id="oilTemp">24 °C</output></div>
           <div class="egt-readout" title="引擎出口排氣氣體的估計溫度"><span>排溫（氣體）</span> <output id="egtTemp">24 °C</output></div>
         </div>
-        <div id="raceBar" hidden><button type="button" id="deploy" class="shift-mode"></button><output id="soc"></output><button type="button" id="wing" class="shift-mode"></button></div><button type="button" id="toggleEngineModel" class="shift-mode engine-model-btn" aria-pressed="false">引擎模型</button><label>儀表 <select id="gaugeTheme"><option value="auto">依車型</option><option value="f80">F80 指針</option><option value="g80">G80 數位</option><option value="f10">F10 M5</option><option value="f90">F90 M5</option><option value="e60">E60 M5</option><option value="gt2rs">991.2 GT2 RS</option><option value="gt3rs">992 GT3 RS</option><option value="gt3rs-track">992 GT3 RS 賽道畫面</option><option value="w204">W204 C63 AMG</option><option value="e92">E92 M3</option><option value="f1">F1 賽車</option></select></label>
+        <div id="raceBar" hidden><button type="button" id="deploy" class="shift-mode"></button><output id="soc"></output><button type="button" id="wing" class="shift-mode"></button></div><button type="button" id="toggleEngineModel" class="shift-mode engine-model-btn" aria-pressed="false">引擎模型</button><label>儀表 <select id="gaugeTheme"><option value="auto">依車型</option><option value="f80">F80 指針</option><option value="g80">G80 數位</option><option value="f10">F10 M5</option><option value="f90">F90 M5</option><option value="e60">E60 M5</option><option value="gt2rs">991.2 GT2 RS</option><option value="gt3rs">992 GT3 RS</option><option value="w204">W204 C63 AMG</option><option value="e92">E92 M3</option><option value="f1">F1 賽車</option></select></label>
       </div>
       <div class="instrument-body">
         <div class="gauge-side">
@@ -7968,7 +7968,12 @@ function drawF90Gauge(maximum){
 }
 const gaugeSelector = $("gaugeTheme");
 try {
-  const saved = localStorage.getItem("ignition:gauge-theme");
+  let saved = localStorage.getItem("ignition:gauge-theme");
+  if (saved === "gt3rs-track") {
+    saved = "gt3rs";
+    gaugeSelector.value = saved;
+    localStorage.setItem("ignition:gauge-theme", saved);
+  }
   if (Array.from(gaugeSelector.options).some(option=>option.value===saved)) gaugeSelector.value = saved;
 } catch {}
 gaugeSelector.addEventListener("change", () => {
@@ -8514,7 +8519,7 @@ function drawGT2RSGauge() {
   p.done();
 }
 
-function drawGT3RSGauge(track=false) {
+function drawGT3RSGauge() {
   const p=clusterPainter(),{c,arc,line,text,point,pointer,disc,lcd}=p;
   const rpm=clamp((motion.dialRpm??motion.rpm)/1000,0,10),v=Math.round(motion.speed*3.6);
   const yellow="#f5cf2b",white="#f1f2f4",muted="#a5adb8";
@@ -8535,17 +8540,13 @@ function drawGT3RSGauge(track=false) {
   const label=(s,x,y)=>text(s,x,y,15,muted,"left");
   const value=(s,x,y,size=24)=>text(s,x,y,size,white,"left","monospace");
   // Digital panels are rectangular TFTs behind the raised analogue tachometer.
-  if(!track){
-    c.save();c.translate(170,193);c.strokeStyle=white;c.lineWidth=2;
-    c.beginPath();c.moveTo(-70,10);c.lineTo(-57,-3);c.lineTo(-26,-9);c.lineTo(-5,-23);
-    c.lineTo(23,-22);c.lineTo(44,-7);c.lineTo(65,-4);c.lineTo(73,7);c.lineTo(62,14);
-    c.lineTo(-70,14);c.stroke();
-    for(const x of [-43,46]){c.beginPath();c.arc(x,14,9,0,tau);c.stroke()}c.restore();
-    label("Trip",63,259);value((motion.distance/1000).toFixed(1)+" km",63,284);
-    label("Total",63,326);value(Math.floor(totalMetres()/1000)+" km",63,350,20);
-  }else{
-    label("SPEED",63,145);value(v+" km/h",63,182,34);
-  }
+  c.save();c.translate(170,193);c.strokeStyle=white;c.lineWidth=2;
+  c.beginPath();c.moveTo(-70,10);c.lineTo(-57,-3);c.lineTo(-26,-9);c.lineTo(-5,-23);
+  c.lineTo(23,-22);c.lineTo(44,-7);c.lineTo(65,-4);c.lineTo(73,7);c.lineTo(62,14);
+  c.lineTo(-70,14);c.stroke();
+  for(const x of [-43,46]){c.beginPath();c.arc(x,14,9,0,tau);c.stroke()}c.restore();
+  label("Trip",63,259);value((motion.distance/1000).toFixed(1)+" km",63,284);
+  label("Total",63,326);value(Math.floor(totalMetres()/1000)+" km",63,350,20);
   label("OIL",875,139);value(Math.round(motion.oilTemp)+" °C",875,163,22);
   label("WATER",875,211);value(Math.round(motion.coolantTemp)+" °C",875,235,22);
   label("FUEL",875,285);value(Math.round(clamp(1-motion.fuelUsed/64,0,1)*100)+" %",875,309,22);
@@ -8567,10 +8568,6 @@ function drawGT3RSGauge(track=false) {
   lcd(548,308,104,54);
   text(v,588,326,33,white,"center","monospace");text("km/h",588,349,12,white);
   text(gear?String(gear):"N",635,331,20,yellow);
-  if(track && running)for(const side of [-1,1])for(let j=0;j<12;j++){
-    c.fillStyle=j/12<rpm/9?yellow:"#343943";
-    c.fillRect(600+side*207-4,319-j*14,8,10);
-  }
   p.done();
 }
 
@@ -8749,9 +8746,9 @@ function drawGauge() {
   if (!canvasSize(tach)) return;
   const maximum = gaugeMaximum();
   const theme = gaugeSelector.value === "auto" ? (["f80","g80","f1","e60","f90","f10","gt2rs","gt3rs","w204","e92"][engine.vehicle.gaugeStyle] ?? "f80") : gaugeSelector.value;
-  tach.closest(".gauge").dataset.theme = theme==="gt3rs-track"?"gt3rs":theme;
+  tach.closest(".gauge").dataset.theme = theme;
   if (theme === "gt2rs") return drawGT2RSGauge();
-  if (theme === "gt3rs" || theme === "gt3rs-track") return drawGT3RSGauge(theme==="gt3rs-track");
+  if (theme === "gt3rs") return drawGT3RSGauge();
   if (theme === "w204") return drawW204Gauge();
   if (theme === "e92") return drawE92Gauge();
   if (theme === "f10") return drawF10Gauge();
