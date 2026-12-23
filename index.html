@@ -2219,6 +2219,7 @@ class MotorSynth {
       bank.turbineLow = bank.turbineMid = bank.turbinePrevious = bank.scrollPrev = 0;
       bank.collectorLoad = bank.scavenge = 0;
       bank.radiation = 0;
+      bank.s54Silencer = 0;
       bank.canMode = this.acousticMode(Math.max(84, Math.min(190, config.body * bodyScale * .88)), 112);
       bank.canPressure = bank.canOpf = bank.openBody = bank.canDamping = bank.canLining = 0;
       // Optional downstream acoustic stages keep independent histories per bank.
@@ -3451,6 +3452,11 @@ class MotorSynth {
           exhaust *= 1 - config.highRpmSoftening * t * t * (3 - 2 * t);
         }
         const coldExhaust = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
+        if (config.s54Stock) {
+          // The stock rear silencer attenuates the sharp collector harmonics.
+          bank.s54Silencer += (exhaust - bank.s54Silencer) * this.outAlpha;
+          exhaust = .16 * exhaust + .84 * bank.s54Silencer;
+        }
         bank.outlet+=(exhaust-bank.outlet)*this.outAlpha;
         const raw = (bank.outlet+bank.bypass) * (config.exhaustLevel ?? 1) * this.exhaustGain * coldExhaust * level +
           downpipeWhistle * (config.exhaustLevel ?? 1) * this.exhaustGain +
@@ -4635,16 +4641,16 @@ const stockEngines = [
     audio:{order:[1,5,3,6,2,4],banks:[0,1,0,1,0,1],
       headers:[440,445,435,440,445,435],weights:[1,1,1,1,1,1],
       pipes:[.0049,.0049],crossPipe:0,bankResonance:0,
-      body:105,bodyMix:.80,rasp:1380,raspMix:2.5,edge:1.05,decay:125,
+      body:105,bodyMix:1.15,rasp:1050,raspMix:.38,edge:.38,decay:105,
       pulseLength:.74,cycleVariation:.20,idleJitter:.12,
       modelFrontDiameter:48,modelMidDiameter:54,modelRearDiameter:54,modelTipDiameter:70,
       pipeDamping:.30,pipeReflection:.46,pipeReturn:.28,
-      mufflerHz:2100,openOutletHz:2100,closedMufflerHz:0,valveType:0,
+      mufflerHz:1350,openOutletHz:1350,closedMufflerHz:0,valveType:0,
       turbo:0,blowoff:0,intake:1.05,itb:1,intakeHz:390,runnerLength:300,
       filterHz:4200,inductionRush:.48,mechanical:.15,gearWhine:.06,shiftSound:.20,
       exhaustFlow:.66,exhaustLevel:1.08,stereo:.40,
       cabinFilter:1050,cabinExhaustGain:.92,cabinIntakeGain:1.2,
-      highPass:28,eqLowSplit:150,eqHighSplit:1100,eqBass:-1,eqMid:2,eqTreble:4}
+      highPass:28,eqLowSplit:150,eqHighSplit:1100,eqBass:1,eqMid:0,eqTreble:-3}
   }),
   // BMW 2009 E92 technical data and the S65 training manual anchor the
   // vehicle and engine. The intake/exhaust transfer parameters are estimates.
@@ -4805,6 +4811,7 @@ function getAudioConfig(engine) {
     vEngine: engine.layout === "v" ? 1 : 0,
     v6Character: engine.layout === "v" && engine.cylinders === 6 ? 1 : 0,
     stockS55: engine.id === "f80-m3-competition",
+    s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
     s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
     f90HotV: (engine.id === "f90-m5-s63" || engine.id === "f10-m5-s63tu") && engine.layout === "v" && engine.cylinders === 8 &&
       engine.aspiration === "turbo" && !!engine.audio.twinTurbineModel,
