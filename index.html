@@ -8975,8 +8975,8 @@ function drawE92Gauge() {
   text("km/h",265,185,19);
   const warm=clamp((motion.oilTemp-40)/45,0,1);
   const amberStart=5.5+2.5*warm,redStart=6+2.35*warm;
-  arc(935,cy,212,rpmAngle(amberStart),rpmAngle(redStart),"#e99428",10);
-  arc(935,cy,212,rpmAngle(redStart),rpmAngle(9),"#e42520",10);
+  arc(935,cy,221,rpmAngle(amberStart),rpmAngle(redStart),"#e99428",18);
+  arc(935,cy,221,rpmAngle(redStart),rpmAngle(9.06),"#e42520",18);
   for(let i=0;i<=18;i++){
     const n=i/2,a=rpmAngle(n);
     if(i%2===0){
@@ -8984,6 +8984,7 @@ function drawE92Gauge() {
       text(n,...point(935,cy,174,a),30);
     }else dot(935,cy,205,a,3.2);
   }
+  circle(905,221,4.5,"#0d0e11");circle(905,221,2.5,"#262930");
   text("1/min x 1000",935,151,18);
   drawMEmblem(c,935,191,20,false);
 
