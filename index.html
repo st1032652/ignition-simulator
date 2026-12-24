@@ -15549,7 +15549,7 @@ function rotaryAssembly(p,spec,outer){
     for(const surface of exhaustThermalSurfaces)surface.update(egt,thermal);
     const rpm = trial?22:Math.max(0, motion.rpm || 0);
     const isRunning = running || rpm > 40;
-    const visualRpm = trial?rpm:inspectSlow ? Math.min(rpm/40,30) : rpm;
+    const visualRpm = trial?rpm:inspectSlow ? rpm/45 : rpm;
     crankAngle += (visualRpm / 60) * Math.PI * 2 * elapsed;
 
     const throttle = trial?$("trialFlow").valueAsNumber/100:motion.throttleBody || 0;
