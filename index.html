@@ -15650,13 +15650,10 @@ function rotaryAssembly(p,spec,outer){
       updateAssembly?.(crankAngle,firingIntensity,throttle,
         trial ? Number(throttle>0) : Number(running && rpm>40));
       if(!isExterior){
-        const rawRate=(visualRpm/60)*Math.PI*2*.45;
-        if(visualRpm>0)gasTravel+=dt*Math.min(7.5,rawRate);
-        const flowTravel=visualRpm<=150 ? crankAngle*.45 : gasTravel;
         const density=trial ? throttle : !running || rpm<=100 ? 0 :
           Math.min(1,.08+.30*rpm/Math.max(1,p.redline||7000)+.65*throttle);
         const pulsesPerRev=p.cylinders/(p.cycle===4?2:1);
-        for(const animate of gasPaths)animate(crankAngle,density,pulsesPerRev,flowTravel,firingIntensity);
+        for(const animate of gasPaths)animate(crankAngle,density,pulsesPerRev,crankAngle*.45,firingIntensity);
       }
       for (const ru of rotaryUnits) {
         const ex = ru.e * Math.cos(crankAngle + ru.phase);
