@@ -11568,7 +11568,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
   const T=THREE,length=curve.getLength();
   if(length<.04)return;
   // Pre-sample each duct. Dots use a single GPU point draw per segment.
-  const n=Math.max(1,Math.floor(length/2.3)),capacity=Math.ceil(length*420)+8;
+  const n=Math.max(1,Math.floor(length/2.3)),capacity=Math.ceil(length*600)+12;
   const markers=new T.InstancedMesh(new T.ConeGeometry(Math.min(.048,r*.30),Math.min(length*.42,.15,r*.92),8),
     new T.MeshBasicMaterial({color}),n);
   markers.frustumCulled=false;markers.userData.gas=true;
@@ -11624,9 +11624,12 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     nrm[o]=curN.x;nrm[o+1]=curN.y;nrm[o+2]=curN.z;
     bin[o]=curB.x;bin[o+1]=curB.y;bin[o+2]=curB.z;
   }
-  const radC=new Float32Array(capacity), radS=new Float32Array(capacity);
+  const prog0=new Float32Array(capacity), radC=new Float32Array(capacity), radS=new Float32Array(capacity);
+  const hash=(x)=>{const s=Math.sin(x)*43758.5453123;return s-Math.floor(s)};
   for(let j=0;j<capacity;j++){
-    const radius=r*(.06+.74*Math.sqrt((j*.41421356)%1)), theta=j*2.39996323;
+    prog0[j]=hash(j*1.13+length*.37+.5);
+    const radius=r*(.06+.74*Math.sqrt(hash(j*3.71+1.7)));
+    const theta=hash(j*7.93+2.9)*Math.PI*2;
     radC[j]=radius*Math.cos(theta);
     radS[j]=radius*Math.sin(theta);
   }
@@ -11654,7 +11657,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
       const phase=((upstream-strokeStart)%cycle+cycle)%cycle;
       return phase<Math.PI ? Math.sin(phase)**.65 : 0;
     }
-    const count=Math.min(capacity,Math.ceil(length*(18+390*density**1.2)));
+    const count=Math.min(capacity,Math.ceil(length*(24+570*density**1.15)));
     markers.visible=length>.53&&!balance;
     dots.visible=true;
     if(markers.visible)for(let j=0;j<n;j++){
@@ -11669,7 +11672,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     if(markers.visible)markers.instanceMatrix.needsUpdate=true;
     const travelShift=parcelTravel*invLen;
     for(let j=0;j<count;j++){
-      const position=j*.61803399+travelShift;
+      const position=prog0[j]+travelShift;
       const progress=position-Math.floor(position);
       const t=progress*steps,k=Math.min(steps-1,t|0),f=t-k,o=k*3;
       const rc=radC[j],rs=radS[j];
@@ -15651,7 +15654,7 @@ function rotaryAssembly(p,spec,outer){
         if(visualRpm>0)gasTravel+=dt*Math.min(7.5,rawRate);
         const flowTravel=visualRpm<=150 ? crankAngle*.45 : gasTravel;
         const density=trial ? throttle : !running || rpm<=100 ? 0 :
-          Math.min(1,.42*rpm/Math.max(1,p.redline||7000)+.58*throttle+.18);
+          Math.min(1,.08+.30*rpm/Math.max(1,p.redline||7000)+.65*throttle);
         const pulsesPerRev=p.cylinders/(p.cycle===4?2:1);
         for(const animate of gasPaths)animate(crankAngle,density,pulsesPerRev,flowTravel,firingIntensity);
       }
