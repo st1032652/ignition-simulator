@@ -12530,12 +12530,18 @@ function assembleMotor(p,spec,outer){
             float alpha=(hot*.92*expansion+edge*1.15+spark*1.15)*clamp(.45+.55*power,0.,1.);
             if(four>.5){
               float flow=stream/9.*abs(sin(phase));
+              float intake=smoothstep(1.92*PI,2.16*PI,phase)*(1.-smoothstep(2.90*PI,3.15*PI,phase));
+              float compress=smoothstep(2.90*PI,3.20*PI,phase)*(1.-smoothstep(3.92*PI,4.0*PI,phase));
               float exhaust=smoothstep(.80*PI,1.20*PI,phase)*(1.-fresh);
-              float combustion=max(lit,exhaust*power);
-              vec3 base=mix(vec3(.12,.42,.72),vec3(.52,.46,.37),exhaust);
-              base=mix(base,vec3(.82,.22,.025),combustion*.35)+vec3(.12)*flow;
-              float opacity=(.10+.12*flow)*smoothstep(0.,.34,span)*flowActive;
-              col=mix(base,col,smoothstep(.015,.30,alpha));
+              float compRatio=clamp((phase-3.*PI)/PI,0.,1.);
+              vec3 intakeCol=mix(vec3(.22,.76,1.),vec3(.55,.90,1.),compress*(.35+.55*compRatio));
+              vec3 exhaustCol=mix(vec3(.78,.32,.08),vec3(.52,.38,.28),clamp((phase-PI)/PI,0.,1.));
+              vec3 base=mix(intakeCol,exhaustCol,exhaust);
+              base+=vec3(.18,.26,.32)*flow*(intake+compress*.5);
+              float intakeVis=(.24+.34*flow)*intake + (.20+.26*compRatio)*compress;
+              float exhaustVis=(.16+.14*flow)*exhaust;
+              float opacity=max(intakeVis,exhaustVis)*smoothstep(0.,.30,span)*flowActive;
+              col=mix(base,col,smoothstep(.02,.32,alpha));
               alpha=max(alpha,opacity);
             }else{
               // Two-stroke exhaust and transfer ports overlap near BDC.
