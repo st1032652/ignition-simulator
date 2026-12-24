@@ -11603,13 +11603,26 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
   }));
   dots.frustumCulled=false;dots.renderOrder=3;dots.userData.gasGate={event,stroke};
   const v=new T.Vector3(0,1,0),mat=new T.Matrix4(),q=new T.Quaternion(),pos=new T.Vector3(),markerScale=new T.Vector3();
-  const steps=Math.max(16,Math.ceil(length*18)),samples=curve.getSpacedPoints(steps),basis=curve.computeFrenetFrames(steps,false);
+  const steps=Math.max(16,Math.ceil(length*18)),samples=curve.getSpacedPoints(steps);
+  const tangents=[];
+  for(let k=0;k<=steps;k++)tangents.push(curve.getTangentAt(k/steps).normalize());
+  // Parallel-transport (Bishop) frames eliminate Frenet torsion twist around 3D bends.
+  const n0=new T.Vector3(0,1,0);
+  if(Math.abs(n0.dot(tangents[0]))>.9)n0.set(1,0,0);
+  n0.crossVectors(tangents[0],n0).normalize();
+  const b0=new T.Vector3().crossVectors(tangents[0],n0).normalize();
   const smp=new Float32Array((steps+1)*3), nrm=new Float32Array((steps+1)*3), bin=new Float32Array((steps+1)*3);
+  const curN=n0.clone(), curB=b0.clone(), rotQ=new T.Quaternion();
   for(let k=0;k<=steps;k++){
+    if(k>0){
+      rotQ.setFromUnitVectors(tangents[k-1],tangents[k]);
+      curN.applyQuaternion(rotQ).normalize();
+      curB.crossVectors(tangents[k],curN).normalize();
+    }
     const o=k*3;
     smp[o]=samples[k].x;smp[o+1]=samples[k].y;smp[o+2]=samples[k].z;
-    nrm[o]=basis.normals[k].x;nrm[o+1]=basis.normals[k].y;nrm[o+2]=basis.normals[k].z;
-    bin[o]=basis.binormals[k].x;bin[o+1]=basis.binormals[k].y;bin[o+2]=basis.binormals[k].z;
+    nrm[o]=curN.x;nrm[o+1]=curN.y;nrm[o+2]=curN.z;
+    bin[o]=curB.x;bin[o+1]=curB.y;bin[o+2]=curB.z;
   }
   const radC=new Float32Array(capacity), radS=new Float32Array(capacity);
   for(let j=0;j<capacity;j++){
@@ -11620,18 +11633,18 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
   const invLen=1/length, coordArr=coords.array, visArr=visibility.array, thermArr=thermal.array;
   const waveK=0.45;
   parent.add(markers,dots);
-  gasPaths.push((travel,density,pulsesPerRev=3)=>{
+  gasPaths.push((travel,density,pulsesPerRev=3,flowTravel=travel*waveK,loadHeat=0)=>{
     if(density<=0){
       markers.visible=false;dots.visible=false;
       geo.setDrawRange(0,0);
       return;
     }
-    if(hotFlow)dots.material.uniforms.heat.value=clamp(((motion.egt??24)-70)/700,0,1);
+    if(hotFlow)dots.material.uniforms.heat.value=clamp(((motion.egt??24)-70)/700+loadHeat*.48,0,1.15);
     const cycle=4*Math.PI;
     const strokeStart=event*Math.PI/180+stroke*Math.PI;
-    // Lock parcel travel and valve-opening phase to crankAngle so every exhaust
-    // and intake pulse matches the piston stroke 1-to-1 and travels intact.
-    const parcelTravel=balance ? Math.sin(travel*.7)*Math.min(.18,length*.14) : travel*waveK;
+    // Lock parcel travel and valve-opening phase to crankAngle in slow-motion,
+    // and smoothly cap advection speed at high RPM to prevent temporal strobing.
+    const parcelTravel=balance ? Math.sin(travel*.7)*Math.min(.18,length*.14) : flowTravel;
     function opening(progress) {
       const upstream=travel-progress*length/waveK;
       if(event<0){
@@ -11649,7 +11662,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
       const size=opening(progress)*Math.min(1,progress*12,(1-progress)*12);
       const t=progress*steps,k=Math.min(steps-1,t|0),f=t-k,o=k*3;
       pos.set(smp[o]+(smp[o+3]-smp[o])*f,smp[o+1]+(smp[o+4]-smp[o+1])*f,smp[o+2]+(smp[o+5]-smp[o+2])*f);
-      mat.makeRotationFromQuaternion(q.setFromUnitVectors(v,basis.tangents[k])).setPosition(pos);
+      mat.makeRotationFromQuaternion(q.setFromUnitVectors(v,tangents[k])).setPosition(pos);
       mat.scale(markerScale.setScalar(size));
       markers.setMatrixAt(j,mat);
     }
@@ -15634,10 +15647,13 @@ function rotaryAssembly(p,spec,outer){
       updateAssembly?.(crankAngle,firingIntensity,throttle,
         trial ? Number(throttle>0) : Number(running && rpm>40));
       if(!isExterior){
+        const rawRate=(visualRpm/60)*Math.PI*2*.45;
+        if(visualRpm>0)gasTravel+=dt*Math.min(7.5,rawRate);
+        const flowTravel=visualRpm<=150 ? crankAngle*.45 : gasTravel;
         const density=trial ? throttle : !running || rpm<=100 ? 0 :
           Math.min(1,.42*rpm/Math.max(1,p.redline||7000)+.58*throttle+.18);
         const pulsesPerRev=p.cylinders/(p.cycle===4?2:1);
-        for(const animate of gasPaths)animate(crankAngle,density,pulsesPerRev);
+        for(const animate of gasPaths)animate(crankAngle,density,pulsesPerRev,flowTravel,firingIntensity);
       }
       for (const ru of rotaryUnits) {
         const ex = ru.e * Math.cos(crankAngle + ru.phase);
