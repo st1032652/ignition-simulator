@@ -11382,16 +11382,21 @@ $("applyShiftReference").addEventListener("click", () => {
       passScene.add(new T.Mesh(new T.PlaneGeometry(2,2),material));
       heatPass={material,scene:passScene,camera:passCamera};
     }
-    const bw=Math.max(64,Math.round(canvas.width*.75)),bh=Math.max(64,Math.round(canvas.height*.75));
+    const bw=canvas.width,bh=canvas.height;
     if(!heatTarget || heatTarget.width!==bw || heatTarget.height!==bh){
       heatTarget?.depthTexture?.dispose();
       heatTarget?.dispose();
       const options={minFilter:T.LinearFilter,magFilter:T.LinearFilter};
+      const gl=renderer.getContext();
       const hdr=renderer.capabilities.isWebGL2 && renderer.extensions.has("EXT_color_buffer_float");
       if(hdr)options.type=T.HalfFloatType;
       heatTarget=new T.WebGLRenderTarget(bw,bh,options);
       heatTarget.depthTexture=new T.DepthTexture(bw,bh,T.UnsignedIntType);
-      heatTarget.samples=0;
+      if(renderer.capabilities.isWebGL2){
+        const format=hdr?gl.RGBA16F:gl.RGBA8;
+        const samples=gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES);
+        heatTarget.samples=bw*bh<=5000000 ? (Array.from(samples||[]).filter(n=>n<=4).sort((a,b)=>b-a)[0]||0) : 0;
+      }
       heatTarget.texture.encoding=T.LinearEncoding;
     }
     camera.updateMatrixWorld();
@@ -15551,7 +15556,7 @@ function rotaryAssembly(p,spec,outer){
       if (w !== lastW || h !== lastH) {
         lastW = w;
         lastH = h;
-        renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
+        renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
         renderer.setSize(w, h, false);
         camera.aspect = w / h; fitModel();
         camera.updateProjectionMatrix();
