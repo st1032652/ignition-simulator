@@ -11766,10 +11766,12 @@ function assembleMotor(p,spec,outer){
   const [coverColor,coverMetal,coverRough]=coverFinishes[family] ??
     (flat?[0x878a8d,.70,.42]:[0x34373a,.23,.55]);
   const coverFinish=new T.MeshStandardMaterial({color:coverColor,metalness:coverMetal,roughness:coverRough});
-  const headerSteel=family==="S63"?0x777b7e:0x818588;
-  const hotExhaust=new T.MeshStandardMaterial({color:new T.Color(headerSteel).convertSRGBToLinear(),metalness:.76,roughness:.52});
+  const isTiExhaust=kit.exhaustKit==="gtr" || ["titanium","heatTitanium"].includes(kit.exhaustMaterial);
+  const headerSteel=isTiExhaust?0xa9a49a:(family==="S63"?0x777b7e:0x818588);
+  const headerRough=isTiExhaust?.32:.52;
+  const hotExhaust=new T.MeshStandardMaterial({color:new T.Color(headerSteel).convertSRGBToLinear(),metalness:.76,roughness:headerRough});
   const hotTurbine=metal(0x645e59,.78,.44);
-  const hotDownpipe=new T.MeshStandardMaterial({color:new T.Color(headerSteel).convertSRGBToLinear(),metalness:.76,roughness:.52});
+  const hotDownpipe=new T.MeshStandardMaterial({color:new T.Color(headerSteel).convertSRGBToLinear(),metalness:.76,roughness:headerRough});
   const sleeve=metal(0x56606a,.63,.32);
   sleeve.side=T.DoubleSide;
   const cold=0x56cdff,boosted=0x6af59f,spent=0xff873d;
@@ -11780,8 +11782,7 @@ function assembleMotor(p,spec,outer){
     const m=new T.MeshBasicMaterial({color:0x9ba7ad,transparent:true,opacity:.14,depthWrite:false});
     mesh(fixed,new T.TubeGeometry(curve,points.length*8,r,12,false),m,0,0,0);
   }
-  const sectionPipe=outer?hotExhaust:hotExhaust.clone();
-  if(!outer){sectionPipe.transparent=true;sectionPipe.opacity=.32;sectionPipe.depthWrite=false}
+  const sectionPipe=outer?hotExhaust:new T.MeshBasicMaterial({color:0x9ba7ad,transparent:true,opacity:.16,depthWrite:false});
   hotExhaust.emissive.set(0xb52b04);
   hotExhaust.emissiveIntensity=0;
   hotTurbine.emissive.set(0xb52b04);
@@ -11816,7 +11817,7 @@ function assembleMotor(p,spec,outer){
     hotTurbine.emissive.setRGB(rCol,gCol*.88,bCol*.7);
     hotDownpipe.color.copy(exhaustMetalColor(headerSteel,tPipe,heatPipeScratch));
     hotDownpipe.emissiveIntensity=0;
-    if(!outer)sectionPipe.emissiveIntensity=hotExhaust.emissiveIntensity;
+    if(!outer && sectionPipe.emissive)sectionPipe.emissiveIntensity=hotExhaust.emissiveIntensity;
 
   };
   const mesh=(g,geo,mat,x,y,z)=>{const o=new T.Mesh(geo,mat);o.position.set(x,y,z);g.add(o);return o};
@@ -13524,6 +13525,7 @@ function assembleMotor(p,spec,outer){
     return {members,normal,collector};
   }):[];
   const destinations=[];
+  const downPaths=[];
   const outlets=turbos||Math.min(2,rows.length);
   for(let i=0;i<outlets;i++){
     const d=i?-1:1;
@@ -14114,7 +14116,8 @@ function assembleMotor(p,spec,outer){
             ring.quaternion.setFromUnitVectors(V(0,0,1),fAxis);
           }
         }
-      }else flow(spent,bore,[[x,turbos?y:y+.24,turbos?z-.28:z-.14],...down]);
+      }
+      downPaths.push({exit:V(endX,outletY,endZ),pts:[[x,turbos?y:y+.24,turbos?z-.28:z-.14],...down]});
     }
   }
   if(outer && family==="S85"){
@@ -14329,7 +14332,13 @@ function assembleMotor(p,spec,outer){
   // separate meshes with their own materials and transforms.
   if(family==="S63"){batch(fixed,true,true);batch(drive,true,true)}
   else {batch(fixed);batch(drive)}
-  if(showExhaust) addFullExhaust(p,destinations.map((v,i)=>exhaustExit(i,v)),front,hotDownpipe);
+  if(showExhaust){
+    const sortedDownPaths=downPaths
+      .map(d=>({exit:d.exit.clone().applyMatrix4(installation.matrix),pts:d.pts.map(pt=>V(...pt).applyMatrix4(installation.matrix).toArray())}))
+      .sort((a,b)=>a.exit.x-b.exit.x||a.exit.z-b.exit.z)
+      .map(d=>d.pts);
+    addFullExhaust(p,destinations.map((v,i)=>exhaustExit(i,v)),front,hotDownpipe,sortedDownPaths);
+  }
   updateAssembly=(a,f,t,flowActive=0)=>{for(const fn of updates)fn(a,f,t,flowActive)};
   updateAssembly(crankAngle,0,0);
 }
@@ -14338,7 +14347,7 @@ function assembleMotor(p,spec,outer){
   // bank outlets, turbo positions and vehicle layout determine the routing.
   // One scene unit represents approximately 100 mm. Vehicle wheelbase sets
   // the underbody length; routing and silencer dimensions are estimates.
-  function addFullExhaust(p, outlets, front, downpipeMat = null) {
+  function addFullExhaust(p, outlets, front, downpipeMat = null, downPaths = []) {
     const T=THREE, root=mountFrame, V=(a)=>new T.Vector3(...a);
     // Acoustic wall parameters do not identify the visible metal finish.
     // Stock systems use neutral metal; titanium is reserved for the selected kit.
@@ -14617,13 +14626,14 @@ function assembleMotor(p,spec,outer){
         const lane=d*(turbo?5.36:4.86);
         const uRad=Math.abs(lane-x)*.5, uCx=(x+lane)*.5, uCz=start+.28;
         const uArc=[0,.25,.5,.75,1].map(f=>[uCx-d*uRad*Math.cos(f*Math.PI),src.y,uCz+Math.min(.78,uRad*.82)*Math.sin(f*Math.PI)]);
+        const preDown=!isExterior&&downPaths[i]?.length?downPaths[i].slice(0,-1):[];
         const route=turbo?[
-          src.toArray(),...uArc,
+          ...preDown,src.toArray(),...uArc,
           [lane,src.y,1.45],[lane,src.y,.66],[lane,src.y,-.74],
           [lane,(src.y+height)*.5,-1.65],[lane,height,center+.82],
           [lane-d*.56,height,center+.12],[d*(span/2-.28),height,center]
         ]:[
-          src.toArray(),...uArc,
+          ...preDown,src.toArray(),...uArc,
           [lane,src.y,1.45],[lane,src.y,.66],[lane,src.y,-.74],
           [lane,(src.y+height)*.5,-1.28],[lane,height,center+1.82],
           [lane,height,center+.77],[lane,height,center+.20],
@@ -14658,12 +14668,18 @@ function assembleMotor(p,spec,outer){
       // Smooth continuous mandrel S-bend from engine exit all the way to the underbody join (never reverses in Z).
       if(s55Stock){
         // 1:1 F80 M3: coaxial zero-kink twin parallel 60mm pipes straight off the downpipe flanges!
-        tube([[source.x,y,source.z+.06],[x,y,source.z-.65],[x,y,z0],[x,y,join]],frontRadius,frontPipeMat,r);
+        const s55Pts=!isExterior&&downPaths[i]?.length
+          ?[...downPaths[i],[x,y,source.z-.65],[x,y,z0],[x,y,join]]
+          :[[source.x,y,source.z+.06],[x,y,source.z-.65],[x,y,z0],[x,y,join]];
+        tube(s55Pts,frontRadius,frontPipeMat,r);
       }else{
         const zPre=Math.min(lead.z-.45,z0+1.15);
         const bendA=[source.x+(x-source.x)*.25,source.y+(y-source.y)*.38,lead.z+(zPre-lead.z)*.34];
         const bendB=[source.x+(x-source.x)*.75,source.y+(y-source.y)*.86,lead.z+(zPre-lead.z)*.72];
-        tube([overlap.toArray(),source.toArray(),lead.toArray(),bendA,bendB,[x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]],frontRadius,frontPipeMat,r,true,false);
+        const frontPts=!isExterior&&downPaths[i]?.length
+          ?[...downPaths[i],lead.toArray(),bendA,bendB,[x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]]
+          :[overlap.toArray(),source.toArray(),lead.toArray(),bendA,bendB,[x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]];
+        tube(frontPts,frontRadius,frontPipeMat,r,true,false);
       }
       if(isExterior){
         // Sleek V-band flange sleeve + clamp collar aligned with the engine exit tangent.
