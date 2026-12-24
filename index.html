@@ -11568,7 +11568,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
   const T=THREE,length=curve.getLength();
   if(length<.04)return;
   // Pre-sample each duct. Dots use a single GPU point draw per segment.
-  const n=Math.max(1,Math.floor(length/2.3)),capacity=Math.ceil(length*600)+12;
+  const n=Math.max(1,Math.floor(length/2.3)),capacity=Math.ceil(length*1400)+16;
   const markers=new T.InstancedMesh(new T.ConeGeometry(Math.min(.048,r*.30),Math.min(length*.42,.15,r*.92),8),
     new T.MeshBasicMaterial({color}),n);
   markers.frustumCulled=false;markers.userData.gas=true;
@@ -11585,7 +11585,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     vertexShader:`uniform float pixel;attribute float thermal;attribute float visibility;varying float warmth, parcel;void main(){
       vec4 p=modelViewMatrix*vec4(position,1.);
       gl_Position=projectionMatrix*p;
-      gl_PointSize=pixel*clamp(16./max(1.,-p.z),1.4,2.8);
+      gl_PointSize=pixel*clamp(20./max(1.,-p.z),1.8,3.3);
       warmth=thermal; parcel=visibility;
     }`,
     fragmentShader:`uniform vec3 tint;uniform float heat,hotFlow;varying float warmth,parcel;void main(){
@@ -11597,7 +11597,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
       vec3 hot=vec3(1.,.50,.10);
       vec3 blaze=vec3(1.,.86,.42);
       vec3 color=t<.33 ? mix(cool,warm,t/.33) : t<.72 ? mix(warm,hot,(t-.33)/.39) : mix(hot,blaze,(t-.72)/.28);
-      gl_FragColor=vec4(mix(tint,color,hotFlow),.90*parcel*(1.-smoothstep(.20,.5,d)));
+      gl_FragColor=vec4(mix(tint,color,hotFlow),.92*parcel*(1.-smoothstep(.20,.5,d)));
       #include <encodings_fragment>
     }`,transparent:true,depthWrite:false
   }));
@@ -11645,19 +11645,20 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     if(hotFlow)dots.material.uniforms.heat.value=clamp(((motion.egt??24)-70)/700+loadHeat*.48,0,1.15);
     const cycle=4*Math.PI;
     const strokeStart=event*Math.PI/180+stroke*Math.PI;
-    // Lock parcel travel and valve-opening phase to crankAngle in slow-motion,
-    // and smoothly cap advection speed at high RPM to prevent temporal strobing.
+    // Lock parcel travel and valve-opening phase to crankAngle so every exhaust
+    // and intake pulse matches the piston stroke 1-to-1 and travels intact.
     const parcelTravel=balance ? Math.sin(travel*.7)*Math.min(.18,length*.14) : flowTravel;
+    const mergedBase=.22+.38*density;
     function opening(progress) {
       const upstream=travel-progress*length/waveK;
       if(event<0){
         if(balance)return .45;
-        return .28+.72*Math.pow(Math.max(0,Math.sin(upstream*pulsesPerRev*.5)),1.4);
+        return mergedBase+(1-mergedBase)*Math.pow(Math.max(0,Math.sin(upstream*pulsesPerRev*.5)),1.4);
       }
       const phase=((upstream-strokeStart)%cycle+cycle)%cycle;
       return phase<Math.PI ? Math.sin(phase)**.65 : 0;
     }
-    const count=Math.min(capacity,Math.ceil(length*(24+570*density**1.15)));
+    const count=Math.min(capacity,Math.ceil(length*(35+1365*density**1.35)));
     markers.visible=length>.53&&!balance;
     dots.visible=true;
     if(markers.visible)for(let j=0;j<n;j++){
@@ -15651,7 +15652,7 @@ function rotaryAssembly(p,spec,outer){
         trial ? Number(throttle>0) : Number(running && rpm>40));
       if(!isExterior){
         const density=trial ? throttle : !running || rpm<=100 ? 0 :
-          Math.min(1,.08+.30*rpm/Math.max(1,p.redline||7000)+.65*throttle);
+          Math.min(1,.04+.22*rpm/Math.max(1,p.redline||7000)+.78*throttle);
         const pulsesPerRev=p.cylinders/(p.cycle===4?2:1);
         for(const animate of gasPaths)animate(crankAngle,density,pulsesPerRev,crankAngle*.45,firingIntensity);
       }
