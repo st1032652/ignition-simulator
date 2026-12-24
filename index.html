@@ -8977,6 +8977,17 @@ function drawE92Gauge() {
   const amberStart=5.5+2.5*warm,redStart=6+2.35*warm;
   arc(935,cy,221,rpmAngle(amberStart),rpmAngle(redStart),"#e99428",18);
   arc(935,cy,221,rpmAngle(redStart),rpmAngle(9.06),"#e42520",18);
+  // 8 segmented shift-light cells in the top outer ring (236°–304°).
+  const dct=engine.vehicle.gearboxType===Gearbox.MDCT;
+  const shiftOn=dct && running && motion.rpm>engine.redline*.75;
+  const flash=!motion.limiter || Math.floor(performance.now()/110)%2===0;
+  for(let i=0;i<8;i++){
+    const a0=236+i*8.6, a1=a0+7.2;
+    const active=shiftOn && flash && motion.rpm>=engine.redline*(.76+i*.029);
+    const col=active ? (i<6?"#ffaa1d":"#ff2b1f") : "#1b1d23";
+    arc(935,cy,221,a0,a1,"#0c0d10",17);
+    arc(935,cy,221,a0+.3,a1-.3,col,13);
+  }
   for(let i=0;i<=18;i++){
     const n=i/2,a=rpmAngle(n);
     if(i%2===0){
@@ -9013,17 +9024,6 @@ function drawE92Gauge() {
   }
   needle(265,cy,207,e92SpeedAngle(speed),30);
   needle(935,cy,207,rpmAngle(rpm),30);
-
-  // Shift LEDs illuminate as the engine approaches its limit.
-  const dct=engine.vehicle.gearboxType===Gearbox.MDCT;
-  if(dct && running && motion.rpm>engine.redline*.75){
-    const flash= !motion.limiter || Math.floor(performance.now()/110)%2===0;
-    for(let i=0;i<9;i++){
-      const a=235+i*8.75,xy=point(935,cy,243,a);
-      const active=flash && motion.rpm>=engine.redline*(.76+i*.027);
-      circle(...xy,3.5,active?(i<5?"#ffae27":"#ff3024"):"#3b3c3e");
-    }
-  }
   const panel=(points)=>{
     c.beginPath();c.moveTo(...points[0]);points.slice(1).forEach(q=>c.lineTo(...q));c.closePath();
     const g=c.createLinearGradient(0,250,0,490);
@@ -12560,9 +12560,10 @@ function assembleMotor(p,spec,outer){
         const peak=intake?PI*2.5:PI*1.5;
         lobe.rotation.z=(peak-c.phase)*.5;
         // Base circle meets the bucket, nose radius includes full valve lift. Beveled CNC cam lobe.
-        mesh(lobe,sharedCamGeo,chrome,0,0,0);
+        mesh(lobe,sharedCamGeo.clone(),chrome,0,0,0);
         mechanisms.push({stem,spring,intake});
       }
+      sharedCamGeo?.dispose();
       if(family==="S63"){batch(piston,true,true);batch(rod,true,true)}
       else {batch(piston);batch(rod)}
       updates.push((a,fire,throttle,flowActive)=>{
@@ -15235,8 +15236,8 @@ function assembleMotor(p,spec,outer){
     const right=new T.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
     const up=new T.Vector3().crossVectors(dir,right).normalize(),v=new T.Vector3();
     const tan=Math.tan(camera.fov*Math.PI/360);
-    const margin=Math.min(.84,Math.max(.42,1-(width<650?108:94)/Math.max(120,height)));
-    const xMargin=aspect*(width<650?.86:.90);
+    const margin=Math.min(.88,Math.max(.46,1-(width<650?84:74)/Math.max(120,height)));
+    const xMargin=aspect*(width<650?.88:.92);
     let fit=1;
     const consider=(x,y,z)=>{
       v.set(x,y,z).sub(modelCenter);
@@ -15251,7 +15252,7 @@ function assembleMotor(p,spec,outer){
       }
     }
     if(!focusEngine)for(const port of flowEmitters)consider(port.x,port.y,port.z-1.8);
-    currentDefaultDist=targetDist=dist=fit*1.08;
+    currentDefaultDist=targetDist=dist=fit*1.035;
     camera.far=Math.max(100,fit*8);camera.updateProjectionMatrix();
   };
   $("emFocus").addEventListener("click",()=>{
