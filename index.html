@@ -11564,7 +11564,7 @@ let updateAssembly=null, updateModelHeat=null, inspectSlow=false, showExhaust=fa
 let exhaustThermalSurfaces=[], heatSources=[];
 const gasPaths=[];
 let gasTravel=0;
-function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
+function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart=true,fadeEnd=true,startDist=0){
   const T=THREE,length=curve.getLength();
   if(length<.04)return;
   // Pre-sample each duct. Dots use a single GPU point draw per segment.
@@ -11650,7 +11650,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     const parcelTravel=balance ? Math.sin(travel*.7)*Math.min(.18,length*.14) : flowTravel;
     const mergedBase=.22+.38*density;
     function opening(progress) {
-      const upstream=travel-progress*length/waveK;
+      const upstream=travel-(startDist+progress*length)/waveK;
       if(event<0){
         if(balance)return .45;
         return mergedBase+(1-mergedBase)*Math.pow(Math.max(0,Math.sin(upstream*pulsesPerRev*.5)),1.4);
@@ -11663,7 +11663,8 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     dots.visible=true;
     if(markers.visible)for(let j=0;j<n;j++){
       const progress=((j+.53)/n+parcelTravel*invLen)%1;
-      const size=opening(progress)*Math.min(1,progress*12,(1-progress)*12);
+      const mFade=Math.min(fadeStart?Math.min(1,progress*length*6):1,fadeEnd?Math.min(1,(1-progress)*length*6):1);
+      const size=opening(progress)*mFade;
       const t=progress*steps,k=Math.min(steps-1,t|0),f=t-k,o=k*3;
       pos.set(smp[o]+(smp[o+3]-smp[o])*f,smp[o+1]+(smp[o+4]-smp[o+1])*f,smp[o+2]+(smp[o+5]-smp[o+2])*f);
       mat.makeRotationFromQuaternion(q.setFromUnitVectors(v,tangents[k])).setPosition(pos);
@@ -11681,8 +11682,9 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
       const py=smp[o+1]+(smp[o+4]-smp[o+1])*f+nrm[o+1]*rc+bin[o+1]*rs;
       const pz=smp[o+2]+(smp[o+5]-smp[o+2])*f+nrm[o+2]*rc+bin[o+2]*rs;
       coordArr[j*3]=px;coordArr[j*3+1]=py;coordArr[j*3+2]=pz;
-      const edgeFade=Math.min(1,progress*16,(1-progress)*16);
-      visArr[j]=opening(progress)*edgeFade;
+      const fStart=fadeStart?Math.min(1,progress*length*8):1;
+      const fEnd=fadeEnd?Math.min(1,(1-progress)*length*8):1;
+      visArr[j]=opening(progress)*Math.min(fStart,fEnd);
       if(hotFlow)thermArr[j]=Math.exp(-Math.max(0,-pz-1)/11);
     }
     geo.setDrawRange(0,count);
@@ -11778,7 +11780,7 @@ function assembleMotor(p,spec,outer){
   const charge=turbos||p.aspiration==="super"?boosted:cold;
   function flow(color,r,points,port=null,stroke=0){
     const curve=new T.CatmullRomCurve3(points.map(a=>V(...a)));
-    traceGas(root,curve,r,color,port&&p.cycle===4?p.audio.angles[port.event]:-1,stroke);
+    traceGas(root,curve,r,color,port&&p.cycle===4?p.audio.angles[port.event]:-1,stroke,false,true,color!==spent);
     const m=new T.MeshBasicMaterial({color:0x9ba7ad,transparent:true,opacity:.14,depthWrite:false});
     mesh(fixed,new T.TubeGeometry(curve,points.length*8,r,12,false),m,0,0,0);
   }
@@ -14368,11 +14370,11 @@ function assembleMotor(p,spec,outer){
     const brassHanger=new T.MeshStandardMaterial({color:0xd8a852,metalness:.85,roughness:.28});
     if(!isExterior)for(const m of [steel,brushedTi,seam,weldGold]){m.transparent=true;m.opacity=.36;m.depthWrite=false}
     const add=(g,m,x,y,z)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);o.userData.exhaust=true;root.add(o);return o};
-    const tube=(points,r,mat=steel,endRadius=r,sealEnd=true,sealStart=true)=>{
+    const tube=(points,r,mat=steel,endRadius=r,sealEnd=true,sealStart=true,fadeStart=false,fadeEnd=false,startDist=0)=>{
       const curve=new T.CatmullRomCurve3(points.map(V),false,"centripetal");
       if(!isExterior){
         const bridge=points.length===2&&points[0][0]*points[1][0]<0;
-        traceGas(root,curve,r,0xff873d,-1,0,bridge);
+        traceGas(root,curve,r,0xff873d,-1,0,bridge,fadeStart,fadeEnd,startDist);
         mat=new T.MeshBasicMaterial({color:0x9ba7ad,transparent:true,opacity:.14,depthWrite:false});
       }
       const geometry=new T.TubeGeometry(curve,Math.max(36,points.length*16),r,20,false);
@@ -14639,26 +14641,26 @@ function assembleMotor(p,spec,outer){
           [lane,height,center+.77],[lane,height,center+.20],
           [lane-d*.58,height,center-.04],[d*(span/2-.28),height,center]
         ];
-        tube(route,r,frontPipeMat);
+        const tx=d*(turbo?3.12:.58),end=start-total-.91;
+        if(!isExterior){
+          tube([...route,[tx,height,center-.44],[tx,height,center-.28],[tx,height,end+.91]],r,frontPipeMat,r,true,true,false,true,0);
+        }else{
+          tube(route,r,frontPipeMat);
+          const inCollar=add(new T.TorusGeometry(r*1.12,r*.15,10,22),heatTint?burntGold:seam,d*(span/2-.06),height,center);
+          inCollar.rotation.y=Math.PI/2;
+          const outCollar=add(new T.TorusGeometry(tubeRadius*1.12,tubeRadius*.15,10,22),heatTint?burntGold:seam,tx,height,center-.78);
+          outCollar.rotation.y=0;
+          tube([[tx,height,center-.28],[tx,height,end+.91]],tubeRadius);
+        }
         can(lane,src.y,-.05,r*2.9,r*2.9,1.26,false);
         vBandClamp(x,src.y,start,r);
         for(const z of [-.72,.62])vBandClamp(lane,src.y,z,r);
         if(!turbo)can(lane,height,center+.77,1.55,1.17,1.96,false);
-        if(isExterior){
-          const inCollar=add(new T.TorusGeometry(r*1.12,r*.15,10,22),heatTint?burntGold:seam,d*(span/2-.06),height,center);
-          inCollar.rotation.y=Math.PI/2;
-        }
-        const tx=d*(turbo?3.12:.58),end=start-total-.91;
-        if(!isExterior)tube([route.at(-1),[tx,height,center-.44]],tubeRadius);
-        if(isExterior){
-          const outCollar=add(new T.TorusGeometry(tubeRadius*1.12,tubeRadius*.15,10,22),heatTint?burntGold:seam,tx,height,center-.78);
-          outCollar.rotation.y=0;
-        }
-        tube([[tx,height,center-.28],[tx,height,end+.91]],tubeRadius);
         exhaustTip(tx,height,end,turbo?.57:.49,.73,tubeRadius,!!p.audio.valveType);
       }
       return;
     }
+    const frontLens=new Map();
     for(const [i,source] of sources.entries()){
       const d=sides[i],x=d*gap;
       const tangent=new T.Vector3(0,0,-1).transformDirection(installation.matrix);
@@ -14666,20 +14668,21 @@ function assembleMotor(p,spec,outer){
       const lead=source.clone().addScaledVector(tangent,.85);
       const z0=start-(compact?2.10:2.85);
       // Smooth continuous mandrel S-bend from engine exit all the way to the underbody join (never reverses in Z).
+      let frontPts;
       if(s55Stock){
         // 1:1 F80 M3: coaxial zero-kink twin parallel 60mm pipes straight off the downpipe flanges!
-        const s55Pts=!isExterior&&downPaths[i]?.length
+        frontPts=!isExterior&&downPaths[i]?.length
           ?[...downPaths[i],[x,y,source.z-.65],[x,y,z0],[x,y,join]]
           :[[source.x,y,source.z+.06],[x,y,source.z-.65],[x,y,z0],[x,y,join]];
-        tube(s55Pts,frontRadius,frontPipeMat,r);
+        if(isExterior)tube(frontPts,frontRadius,frontPipeMat,r);
       }else{
         const zPre=Math.min(lead.z-.45,z0+1.15);
         const bendA=[source.x+(x-source.x)*.25,source.y+(y-source.y)*.38,lead.z+(zPre-lead.z)*.34];
         const bendB=[source.x+(x-source.x)*.75,source.y+(y-source.y)*.86,lead.z+(zPre-lead.z)*.72];
-        const frontPts=!isExterior&&downPaths[i]?.length
+        frontPts=!isExterior&&downPaths[i]?.length
           ?[...downPaths[i],lead.toArray(),bendA,bendB,[x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]]
           :[overlap.toArray(),source.toArray(),lead.toArray(),bendA,bendB,[x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]];
-        tube(frontPts,frontRadius,frontPipeMat,r,true,false);
+        if(isExterior)tube(frontPts,frontRadius,frontPipeMat,r,true,false);
       }
       if(isExterior){
         // Sleek V-band flange sleeve + clamp collar aligned with the engine exit tangent.
@@ -14713,12 +14716,16 @@ function assembleMotor(p,spec,outer){
       if(!compact)sensor(x,z+length*.5+.125);
       }
       if(!s55Stock)flexBellows(V([x,y,join+(z0-join)*.18]),axis,r,compact?.43:.72);
-      if(cross===3){
-        tube([[x,y,join],[x*.76,y,mid+.76],[x*.24,y,mid+.46],[0,y,mid+.39]],r);
-      }else if(cross===1||cross===5){
-        const lift=cross===5?(d>0?.22:-.22):0;
-        tube([[x,y,join],[x*.84,y+lift*.5,mid+.76],[d*.10,y+lift,mid],[-x*.84,y+lift*.5,mid-.76],[-x,y,split]],r);
-      }else tube([[x,y,join],[x,y,split]],r);
+      const crossTail=cross===3?[[x*.76,y,mid+.76],[x*.24,y,mid+.46],[0,y,mid+.39]]
+        :(cross===1||cross===5)?(()=>{const lift=cross===5?(d>0?.22:-.22):0;return [[x*.84,y+lift*.5,mid+.76],[d*.10,y+lift,mid],[-x*.84,y+lift*.5,mid-.76],[-x,y,split]]})()
+        :[[x,y,split]];
+      const exitSign=cross===3?0:(cross===1||cross===5?-d:d);
+      if(!isExterior){
+        const cCurve=tube([...frontPts,...crossTail],frontRadius,frontPipeMat,r,true,false,false,false,0);
+        frontLens.set(exitSign,Math.max(frontLens.get(exitSign)||0,cCurve.getLength()));
+      }else{
+        tube([[x,y,join],...crossTail],r);
+      }
     }
     if(isExterior){
       if(cross===1){
@@ -14762,14 +14769,15 @@ function assembleMotor(p,spec,outer){
     const factor=available/routeStart;
     const oval=(x,z,w,h,len)=>can(x,y,tail+fitZ(z),w,h,len*factor);
     const feeds=[];
-    const path=(d,points,rad=r,endRad=rad)=>{
-      const curve=tube(points.map(([x,z,h=0])=>[d*x,y+h,tail+fitZ(z)]),rad,steel,endRad);
-      if(!isExterior)feeds.push(curve.points.at(-1));
+    const path=(d,points,rad=r,endRad=rad,startDist=0)=>{
+      const curve=tube(points.map(([x,z,h=0])=>[d*x,y+h,tail+fitZ(z)]),rad,steel,endRad,true,true,false,false,startDist);
+      if(!isExterior)feeds.push({pt:curve.points.at(-1),dist:startDist+curve.getLength()});
     };
     const feed=(d,points)=>{
       const sx=lanes.length===1?0:gap;
+      const startDist=frontLens.get(lanes.length===1?0:d)||0;
       if(isExterior)vBandClamp(d*sx,y,tail+fitZ(routeStart),r);
-      path(d,[[sx,routeStart],...points],r,rearRadius);
+      path(d,[[sx,routeStart],...points],r,rearRadius,startDist);
     };
     function pressed(x,z,h,outline,shellMat=brushedTi){
       const s=new T.Shape();
@@ -14805,20 +14813,21 @@ function assembleMotor(p,spec,outer){
     }
     function exitPipe(d,x,z,tx,tz,rad,valve,hasCollar=true,hideTipValve=false){
       const inletZ=tail+fitZ(z), reducerZ=tail+tz+.97;
-      if(!isExterior){
-        const inlet=feeds.filter(v=>v.z>tail+.5).sort((a,b)=>Math.abs(a.x-d*x)-Math.abs(b.x-d*x))[0];
-        if(inlet&&z>0)tube([inlet.toArray(),[d*x,y,inletZ]],tubeRadius);
-      } else if(hasCollar) {
-        // Flanged TIG weld collar where the exit pipe emerges from the rear muffler housing
-        const collar=add(new T.TorusGeometry(tubeRadius*1.12,tubeRadius*.16,10,22),heatTint?burntGold:seam,d*x,y,inletZ);
-        collar.rotation.y=0;
-      }
       // Overlap slightly inside the muffler wall and tip reducer so angled views never expose hairline gaps.
       const startZ=inletZ+(hasCollar?.18:0), endZ=reducerZ-.06;
       const dz=startZ-endZ;
-      tube([[d*x,y,startZ],[d*x,y,startZ-.22*dz],
-        [d*tx,y,endZ+.26*dz],[d*tx,y,endZ]],rearRadius,steel,tubeRadius,false,false);
-      if(isExterior){
+      if(!isExterior){
+        const inlet=feeds.filter(f=>f.pt.z>tail+.5).sort((a,b)=>Math.abs(a.pt.x-d*x)-Math.abs(b.pt.x-d*x))[0];
+        const pts=inlet&&z>0?[inlet.pt.toArray(),[d*x,y,inletZ]]:[[d*x,y,inletZ]];
+        tube([...pts,[d*x,y,startZ-.22*dz],[d*tx,y,endZ+.26*dz],[d*tx,y,endZ]],rearRadius,steel,tubeRadius,false,false,false,true,inlet?inlet.dist:0);
+      }else{
+        if(hasCollar){
+          // Flanged TIG weld collar where the exit pipe emerges from the rear muffler housing
+          const collar=add(new T.TorusGeometry(tubeRadius*1.12,tubeRadius*.16,10,22),heatTint?burntGold:seam,d*x,y,inletZ);
+          collar.rotation.y=0;
+        }
+        tube([[d*x,y,startZ],[d*x,y,startZ-.22*dz],
+          [d*tx,y,endZ+.26*dz],[d*tx,y,endZ]],rearRadius,steel,tubeRadius,false,false);
         const weld=add(new T.TorusGeometry(tubeRadius*1.04,tubeRadius*.08,8,22),heatTint?weldGold:seam,d*tx,y,reducerZ);
         weld.rotation.y=0;
       }
