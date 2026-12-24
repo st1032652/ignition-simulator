@@ -11591,7 +11591,12 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     fragmentShader:`uniform vec3 tint;uniform float heat,hotFlow;varying float warmth,parcel;void main(){
       float d=length(gl_PointCoord-.5);
       if(d>.5 || parcel<.02)discard;
-      vec3 color=mix(vec3(.62,.34,.18),tint,clamp(.45+.55*heat*warmth,0.,1.));
+      float t=clamp(heat*warmth,0.,1.);
+      vec3 cool=vec3(.50,.56,.63);
+      vec3 warm=vec3(.82,.38,.14);
+      vec3 hot=vec3(1.,.50,.10);
+      vec3 blaze=vec3(1.,.86,.42);
+      vec3 color=t<.33 ? mix(cool,warm,t/.33) : t<.72 ? mix(warm,hot,(t-.33)/.39) : mix(hot,blaze,(t-.72)/.28);
       gl_FragColor=vec4(mix(tint,color,hotFlow),.90*parcel*(1.-smoothstep(.20,.5,d)));
       #include <encodings_fragment>
     }`,transparent:true,depthWrite:false
@@ -11621,7 +11626,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
       geo.setDrawRange(0,0);
       return;
     }
-    if(hotFlow)dots.material.uniforms.heat.value=clamp(((motion.egt??24)-80)/650,0,1);
+    if(hotFlow)dots.material.uniforms.heat.value=clamp(((motion.egt??24)-70)/700,0,1);
     const cycle=4*Math.PI;
     const strokeStart=event*Math.PI/180+stroke*Math.PI;
     // Lock parcel travel and valve-opening phase to crankAngle so every exhaust
@@ -11661,7 +11666,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
       coordArr[j*3]=px;coordArr[j*3+1]=py;coordArr[j*3+2]=pz;
       const edgeFade=Math.min(1,progress*16,(1-progress)*16);
       visArr[j]=opening(progress)*edgeFade;
-      if(hotFlow)thermArr[j]=Math.exp(-Math.max(0,-pz-2)/19);
+      if(hotFlow)thermArr[j]=Math.exp(-Math.max(0,-pz-1)/11);
     }
     geo.setDrawRange(0,count);
     coords.needsUpdate=visibility.needsUpdate=true;
