@@ -11585,14 +11585,14 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     vertexShader:`uniform float pixel;attribute float thermal;attribute float visibility;varying float warmth, parcel;void main(){
       vec4 p=modelViewMatrix*vec4(position,1.);
       gl_Position=projectionMatrix*p;
-      gl_PointSize=pixel*clamp(32./max(1.,-p.z),2.35,4.2);
+      gl_PointSize=pixel*clamp(40./max(1.,-p.z),3.0,5.8);
       warmth=thermal; parcel=visibility;
     }`,
     fragmentShader:`uniform vec3 tint;uniform float heat,hotFlow;varying float warmth,parcel;void main(){
       float d=length(gl_PointCoord-.5);
       if(d>.5 || parcel<.02)discard;
-      vec3 color=mix(vec3(.32,.37,.42),tint,clamp(heat*warmth,0.,1.));
-      gl_FragColor=vec4(mix(tint,color,hotFlow),.85*parcel*(1.-smoothstep(.24,.5,d)));
+      vec3 color=mix(vec3(.62,.34,.18),tint,clamp(.45+.55*heat*warmth,0.,1.));
+      gl_FragColor=vec4(mix(tint,color,hotFlow),.92*parcel*(1.-smoothstep(.22,.5,d)));
       #include <encodings_fragment>
     }`,transparent:true,depthWrite:false
   }));
@@ -11607,8 +11607,9 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     bin[o]=basis.binormals[k].x;bin[o+1]=basis.binormals[k].y;bin[o+2]=basis.binormals[k].z;
   }
   const invLen=1/length, coordArr=coords.array, visArr=visibility.array, thermArr=thermal.array;
+  const waveK=0.45;
   parent.add(markers,dots);
-  gasPaths.push((travel,density)=>{
+  gasPaths.push((travel,density,pulsesPerRev=3)=>{
     if(density<=0){
       markers.visible=false;dots.visible=false;
       geo.setDrawRange(0,0);
@@ -11617,13 +11618,15 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false){
     if(hotFlow)dots.material.uniforms.heat.value=clamp(((motion.egt??24)-80)/650,0,1);
     const cycle=4*Math.PI;
     const strokeStart=event*Math.PI/180+stroke*Math.PI;
-    // Readable time scale for the cutaway. Distance already traveled is
-    // removed from the clock so each pulse travels intact with its parcels.
-    const parcelTravel=balance ? Math.sin(travel*.7)*Math.min(.18,length*.14) : travel;
-    const distancePhase=2.8;
+    // Lock parcel travel and valve-opening phase to crankAngle so every exhaust
+    // and intake pulse matches the piston stroke 1-to-1 and travels intact.
+    const parcelTravel=balance ? Math.sin(travel*.7)*Math.min(.18,length*.14) : travel*waveK;
     function opening(progress) {
-      if(event<0)return balance?.45:.78+.22*Math.sin((travel-progress*length)*distancePhase);
-      const upstream=(travel-progress*length)*distancePhase;
+      const upstream=travel-progress*length/waveK;
+      if(event<0){
+        if(balance)return .45;
+        return .28+.72*Math.pow(Math.max(0,Math.sin(upstream*pulsesPerRev*.5)),1.4);
+      }
       const phase=((upstream-strokeStart)%cycle+cycle)%cycle;
       return phase<Math.PI ? Math.sin(phase)**.65 : 0;
     }
@@ -12493,10 +12496,11 @@ function assembleMotor(p,spec,outer){
             float edge=clamp(reaction/9.,0.,1.)*lit;
             float spark=clamp(kernel/9.,0.,1.)*lit;
             float heat=clamp(temperature/9.,0.,1.);
-            vec3 product=mix(vec3(.38,.018,.002),vec3(1.,.24,.012),clamp(heat*1.35,0.,1.));
-            product=mix(product,vec3(.38,.025,.003),(1.-expansion)*.72);
-            vec3 col=mix(product,vec3(1.,.72,.22),clamp(edge*2.5+spark*2.5,0.,1.));
-            float alpha=(hot*.88*expansion+edge*1.05+spark*.95)*power;
+            vec3 product=mix(vec3(.55,.045,.006),vec3(1.,.38,.035),clamp(heat*1.45,0.,1.));
+            product=mix(product,vec3(.52,.04,.005),(1.-expansion)*.65);
+            vec3 col=mix(product,vec3(1.,.82,.28),clamp(edge*2.8,0.,1.));
+            col=mix(col,vec3(.78,.92,1.),clamp(spark*2.2,0.,1.));
+            float alpha=(hot*.92*expansion+edge*1.15+spark*1.15)*clamp(.45+.55*power,0.,1.);
             if(four>.5){
               float flow=stream/9.*abs(sin(phase));
               float exhaust=smoothstep(.80*PI,1.20*PI,phase)*(1.-fresh);
@@ -15620,10 +15624,10 @@ function rotaryAssembly(p,spec,outer){
       updateAssembly?.(crankAngle,firingIntensity,throttle,
         trial ? Number(throttle>0) : Number(running && rpm>40));
       if(!isExterior){
-        if(rpm>0)gasTravel+=dt*(.55+Math.min(3.2,rpm/1850)+throttle**2)*(inspectSlow&&!trial ? .45 : 1);
         const density=trial ? throttle : !running || rpm<=100 ? 0 :
-          Math.min(1,.38*rpm/Math.max(1,p.redline||7000)+.62*throttle);
-        for(const animate of gasPaths)animate(gasTravel,density);
+          Math.min(1,.42*rpm/Math.max(1,p.redline||7000)+.58*throttle+.18);
+        const pulsesPerRev=p.cylinders/(p.cycle===4?2:1);
+        for(const animate of gasPaths)animate(crankAngle,density,pulsesPerRev);
       }
       for (const ru of rotaryUnits) {
         const ex = ru.e * Math.cos(crankAngle + ru.phase);
