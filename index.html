@@ -1260,11 +1260,9 @@ kbd{
   pointer-events:auto;
   padding:4px 10px;
   border-radius:9999px;
-  background:rgba(16,18,22,.62);
-  backdrop-filter:blur(16px) saturate(180%);
-  -webkit-backdrop-filter:blur(16px) saturate(180%);
+  background:rgba(16,18,24,.82);
   border:1px solid rgba(255,255,255,.22);
-  box-shadow:0 0 0 1px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.28);
+  box-shadow:0 0 0 1px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.24);
   font:650 10.5px/1.2 var(--mono);
   color:#eceee8;
 }
@@ -1272,7 +1270,7 @@ kbd{
 .engine-model-hint{
   padding:4px 10px;
   border-radius:9999px;
-  background:rgba(16,18,22,.52);
+  background:rgba(16,18,22,.68);
   border:1px solid rgba(255,255,255,.14);
   font:600 10px/1.2 var(--mono);
   color:rgba(236,238,232,.75);
@@ -1296,11 +1294,9 @@ kbd{
 .engine-model-hud > span{
   padding:4px 10px;
   border-radius:9999px;
-  background:rgba(16,18,22,.62);
-  backdrop-filter:blur(16px) saturate(180%);
-  -webkit-backdrop-filter:blur(16px) saturate(180%);
+  background:rgba(16,18,24,.82);
   border:1px solid rgba(255,255,255,.18);
-  box-shadow:0 0 0 1px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.28);
+  box-shadow:0 0 0 1px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.24);
   font:700 11px/1.2 var(--mono);
   color:#eceee8;
   letter-spacing:.05em;
@@ -9474,7 +9470,7 @@ function step(time, dt, renderFrame = true) {
   }
   // Complex analog clusters are costly in embedded browsers. Keep the
   // instrument responsive while avoiding redundant paints at rest.
-  if (time - lastCanvasPaint >= (moving ? 33 : 1000)) {
+  if (moving || time - lastCanvasPaint >= 1000) {
     lastCanvasPaint = time;
     if (!tach.closest(".gauge").classList.contains("is-model-hidden")) drawGauge();
     drawScope(time);
@@ -11333,7 +11329,7 @@ $("applyShiftReference").addEventListener("click", () => {
   let heatTarget=null,heatPass=null;
   function renderWithHeatHaze(time,thermal,w,h){
     const T=THREE, sources=heatSources.slice(0,8);
-    if(!isExterior || !sources.length || !renderer.capabilities.isWebGL2)return false;
+    if(!isExterior || !sources.length || !renderer.capabilities.isWebGL2 || avgRenderMs>11)return false;
     const hot=source=>source.kind==="turbo"?thermal.turbo:
       source.kind==="downpipe"?thermal.downpipe:motion.exhaustTemp;
     if(!sources.some(s=>(hot(s)??24)>190))return false;
@@ -11388,14 +11384,11 @@ $("applyShiftReference").addEventListener("click", () => {
       heatTarget?.dispose();
       const options={minFilter:T.LinearFilter,magFilter:T.LinearFilter};
       const gl=renderer.getContext();
-      const hdr=renderer.capabilities.isWebGL2 && renderer.extensions.has("EXT_color_buffer_float");
-      if(hdr)options.type=T.HalfFloatType;
       heatTarget=new T.WebGLRenderTarget(bw,bh,options);
       heatTarget.depthTexture=new T.DepthTexture(bw,bh,T.UnsignedIntType);
       if(renderer.capabilities.isWebGL2){
-        const format=hdr?gl.RGBA16F:gl.RGBA8;
-        const samples=gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES);
-        heatTarget.samples=bw*bh<=5000000 ? (Array.from(samples||[]).filter(n=>n<=4).sort((a,b)=>b-a)[0]||0) : 0;
+        const samples=gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA8,gl.SAMPLES);
+        heatTarget.samples=bw*bh<=3500000 ? (Array.from(samples||[]).filter(n=>n<=2).sort((a,b)=>b-a)[0]||0) : 0;
       }
       heatTarget.texture.encoding=T.LinearEncoding;
     }
@@ -12457,8 +12450,8 @@ function assembleMotor(p,spec,outer){
             float reaction=0.,burned=0.,stream=0.,kernel=0.,temperature=0.;
             float fresh=smoothstep(1.92*PI,2.19*PI,phase);
             float port=mix(1.,-1.,fresh)*sideSign;
-            for(int j=0;j<9;j++){
-              vec3 q=localPos+dir*span*(float(j)+.5)/9.;
+            for(int j=0;j<6;j++){
+              vec3 q=localPos+dir*span*(float(j)+.5)/6.;
               float depth=max(0.,.5-q.y);
               float axis=q.x-port*(.57-.55*depth);
               float jet=sin(depth*13.-phase*8.+seed+q.z*3.);
@@ -12475,16 +12468,16 @@ function assembleMotor(p,spec,outer){
               reaction+=rim*wallLoss*(1.-smoothstep(.82,1.,t));
               kernel+=exp(-dot(v,v)/.006)*(1.-smoothstep(.02,.22,t));
             }
-            float hot=clamp(burned/9.,0.,1.)*lit;
-            float edge=clamp(reaction/9.,0.,1.)*lit;
-            float spark=clamp(kernel/9.,0.,1.)*lit;
-            float heat=clamp(temperature/9.,0.,1.);
+            float hot=clamp(burned/6.,0.,1.)*lit;
+            float edge=clamp(reaction/6.,0.,1.)*lit;
+            float spark=clamp(kernel/6.,0.,1.)*lit;
+            float heat=clamp(temperature/6.,0.,1.);
             vec3 product=mix(vec3(.38,.018,.002),vec3(1.,.24,.012),clamp(heat*1.35,0.,1.));
             product=mix(product,vec3(.38,.025,.003),(1.-expansion)*.72);
             vec3 col=mix(product,vec3(1.,.72,.22),clamp(edge*2.5+spark*2.5,0.,1.));
             float alpha=(hot*.88*expansion+edge*1.05+spark*.95)*power;
             if(four>.5){
-              float flow=stream/9.*abs(sin(phase));
+              float flow=stream/6.*abs(sin(phase));
               float exhaust=smoothstep(.80*PI,1.20*PI,phase)*(1.-fresh);
               float combustion=max(lit,exhaust*power);
               vec3 base=mix(vec3(.12,.42,.72),vec3(.52,.46,.37),exhaust);
@@ -15451,7 +15444,17 @@ function rotaryAssembly(p,spec,outer){
   };
   toggleBtn.addEventListener("click", () => setMode(!active));
 
-  let avgRenderMs = 8;
+  let avgRenderMs = 6;
+  let canvasW = 0, canvasH = 0;
+  const syncCanvasRect = () => {
+    const rect = canvas.getBoundingClientRect();
+    canvasW = Math.max(120, Math.min(4096, Math.round(rect.width)));
+    canvasH = Math.max(100, Math.min(4096, Math.round(rect.height)));
+  };
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(syncCanvasRect).observe(canvas);
+  }
+  window.addEventListener("resize", syncCanvasRect, { passive: true });
   const lastHud = { heat:"", badge:"", rpm:"", boost:"", phys:"" };
   const setText = (el, key, val) => { if (lastHud[key] !== val) { lastHud[key] = val; el.textContent = val; } };
 
@@ -15464,12 +15467,8 @@ function rotaryAssembly(p,spec,outer){
       rafId = requestAnimationFrame(loop);
       return;
     }
-    // Adaptive frame pacing: smooth animation on fast GPUs while throttling down under heavy load or at idle.
-    const runningInterval = avgRenderMs > 20 ? 45 : avgRenderMs > 12 ? 33 : 22;
-    if (now - lastT < (running || trial ? runningInterval : 66)) {
-      rafId = requestAnimationFrame(loop);
-      return;
-    }
+    // Run at native display refresh rate (60-120 Hz) whenever running or camera is orbiting;
+    // idle static frames skip renderer.render() via sceneKey below.
     const elapsed = Math.max(0, (now - lastT) / 1000);
     const dt = Math.min(0.12, elapsed);
     lastT = now;
@@ -15550,13 +15549,13 @@ function rotaryAssembly(p,spec,outer){
     }
 
     if (renderer) {
-      const rect = canvas.getBoundingClientRect();
-      const w = Math.max(120, Math.min(4096, Math.round(rect.width)));
-      const h = Math.max(100, Math.min(4096, Math.round(rect.height)));
+      if (!canvasW || !canvasH) syncCanvasRect();
+      const w = canvasW, h = canvasH;
       if (w !== lastW || h !== lastH) {
         lastW = w;
         lastH = h;
-        renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+        const dpr = window.devicePixelRatio || 1;
+        renderer.setPixelRatio(Math.min(dpr > 2 ? 1.75 : 2, dpr));
         renderer.setSize(w, h, false);
         camera.aspect = w / h; fitModel();
         camera.updateProjectionMatrix();
