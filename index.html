@@ -11645,6 +11645,7 @@ $("applyShiftReference").addEventListener("click", () => {
       grp.remove(ch);
       if (ch.geometry) ch.geometry.dispose();
       ch.material?.map?.dispose(); ch.material?.bumpMap?.dispose();
+      ch.material?.uniforms?.uCurve?.value?.dispose?.();
       if (ch.material) {
         if (Array.isArray(ch.material)) ch.material.forEach((m) => m.dispose());
         else ch.material.dispose();
@@ -11710,35 +11711,6 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
   const markers=new T.InstancedMesh(new T.ConeGeometry(Math.min(.048,r*.30),Math.min(length*.42,.15,r*.92),8),
     new T.MeshBasicMaterial({color}),n);
   markers.frustumCulled=false;markers.userData.gas=true;
-  const geo=new T.BufferGeometry(),coords=new T.BufferAttribute(new Float32Array(capacity*3),3);
-  geo.setAttribute("position",coords);
-  const visibility=new T.BufferAttribute(new Float32Array(capacity),1);
-  geo.setAttribute("visibility",visibility);
-  const hotFlow=color===0xff873d;
-  const dots=new T.Points(geo,new T.ShaderMaterial({
-    uniforms:{tint:{value:new T.Color(color)},pixel:{value:Math.min(2.5,window.devicePixelRatio||1)},
-      heat:{value:0},hotFlow:{value:hotFlow?1:0}},
-    vertexShader:`uniform float pixel;attribute float visibility;varying float warmth, parcel;void main(){
-      vec4 p=modelViewMatrix*vec4(position,1.);
-      gl_Position=projectionMatrix*p;
-      gl_PointSize=pixel*clamp(20./max(1.,-p.z),1.8,3.3);
-      warmth=exp(-max(0.,-position.z-1.)/11.); parcel=visibility;
-    }`,
-    fragmentShader:`uniform vec3 tint;uniform float heat,hotFlow;varying float warmth,parcel;void main(){
-      float d=length(gl_PointCoord-.5);
-      if(d>.5 || parcel<.02)discard;
-      float t=clamp(heat*warmth,0.,1.);
-      vec3 cool=vec3(.50,.56,.63);
-      vec3 warm=vec3(.82,.38,.14);
-      vec3 hot=vec3(1.,.50,.10);
-      vec3 blaze=vec3(1.,.86,.42);
-      vec3 color=t<.33 ? mix(cool,warm,t/.33) : t<.72 ? mix(warm,hot,(t-.33)/.39) : mix(hot,blaze,(t-.72)/.28);
-      gl_FragColor=vec4(mix(tint,color,hotFlow),.92*parcel*(1.-smoothstep(.20,.5,d)));
-      #include <encodings_fragment>
-    }`,transparent:true,depthWrite:false
-  }));
-  dots.frustumCulled=false;dots.renderOrder=3;dots.userData.gasGate={event,stroke};
-  const v=new T.Vector3(0,1,0),mat=new T.Matrix4(),q=new T.Quaternion(),pos=new T.Vector3(),markerScale=new T.Vector3();
   const steps=Math.max(16,Math.ceil(length*18)),samples=curve.getSpacedPoints(steps);
   const tangents=[];
   for(let k=0;k<=steps;k++)tangents.push(curve.getTangentAt(k/steps).normalize());
@@ -11769,8 +11741,105 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
     radC[j]=radius*Math.cos(theta);
     radS[j]=radius*Math.sin(theta);
   }
-  const invLen=1/length, coordArr=coords.array, visArr=visibility.array;
-  const lutN=128, openLUT=new Float32Array(lutN+1);
+  const hotFlow=color===0xff873d;
+  const useGpu=Boolean(renderer?.capabilities?.isWebGL2);
+  const geo=new T.BufferGeometry();
+  const strokeStart=event*Math.PI/180+stroke*Math.PI;
+  let coords=null, visibility=null, dots=null, gpuUniforms=null;
+  const fragShader=`uniform vec3 tint;uniform float heat,hotFlow;varying float warmth,parcel;void main(){
+    float d=length(gl_PointCoord-.5);
+    if(d>.5 || parcel<.02)discard;
+    float t=clamp(heat*warmth,0.,1.);
+    vec3 cool=vec3(.50,.56,.63);
+    vec3 warm=vec3(.82,.38,.14);
+    vec3 hot=vec3(1.,.50,.10);
+    vec3 blaze=vec3(1.,.86,.42);
+    vec3 color=t<.33 ? mix(cool,warm,t/.33) : t<.72 ? mix(warm,hot,(t-.33)/.39) : mix(hot,blaze,(t-.72)/.28);
+    gl_FragColor=vec4(mix(tint,color,hotFlow),.92*parcel*(1.-smoothstep(.20,.5,d)));
+    #include <encodings_fragment>
+  }`;
+  if(useGpu){
+    // Zero-CPU-loop GPU advection: pack curve samples/normals/binormals into a tiny (steps+1)x3 float DataTexture
+    // and store static (prog0, radC, radS) once in position — zero per-frame JS loops or WebGL buffer uploads.
+    const w=steps+1, texData=new Float32Array(w*3*4);
+    for(let k=0;k<w;k++){
+      const o=k*3, i0=k*4, i1=(w+k)*4, i2=(w*2+k)*4;
+      texData[i0]=smp[o];texData[i0+1]=smp[o+1];texData[i0+2]=smp[o+2];texData[i0+3]=1;
+      texData[i1]=nrm[o];texData[i1+1]=nrm[o+1];texData[i1+2]=nrm[o+2];texData[i1+3]=0;
+      texData[i2]=bin[o];texData[i2+1]=bin[o+1];texData[i2+2]=bin[o+2];texData[i2+3]=0;
+    }
+    const curveTex=new T.DataTexture(texData,w,3,T.RGBAFormat,T.FloatType);
+    curveTex.minFilter=curveTex.magFilter=T.NearestFilter;
+    curveTex.wrapS=curveTex.wrapT=T.ClampToEdgeWrapping;
+    curveTex.needsUpdate=true;
+    const seeds=new Float32Array(capacity*3);
+    for(let j=0;j<capacity;j++){const j3=j*3;seeds[j3]=prog0[j];seeds[j3+1]=radC[j];seeds[j3+2]=radS[j];}
+    geo.setAttribute("position",new T.BufferAttribute(seeds,3));
+    gpuUniforms={
+      tint:{value:new T.Color(color)},pixel:{value:Math.min(2.5,window.devicePixelRatio||1)},
+      heat:{value:0},hotFlow:{value:hotFlow?1:0},
+      uCurve:{value:curveTex},uSteps:{value:steps},uLen:{value:length},
+      uStartDist:{value:startDist},uEvent:{value:event},uStrokeStart:{value:strokeStart},
+      uBalance:{value:balance?1:0},uFadeStart:{value:fadeStart?1:0},uFadeEnd:{value:fadeEnd?1:0},
+      uTravel:{value:0},uTravelShift:{value:0},uMergedBase:{value:.3},uPulses:{value:3}
+    };
+    dots=new T.Points(geo,new T.ShaderMaterial({
+      uniforms:gpuUniforms,
+      vertexShader:`uniform float pixel,uSteps,uLen,uStartDist,uEvent,uStrokeStart,uBalance,uFadeStart,uFadeEnd,uTravel,uTravelShift,uMergedBase,uPulses;
+        uniform sampler2D uCurve;
+        varying float warmth,parcel;
+        void main(){
+          float progress=fract(position.x+uTravelShift);
+          float u=progress*uSteps;
+          float k0=min(uSteps-1.,floor(u));
+          float f=u-k0;
+          float invW=1./(uSteps+1.);
+          float u0=(k0+.5)*invW;
+          float u1=(k0+1.5)*invW;
+          vec3 s0=texture2D(uCurve,vec2(u0,1./6.)).xyz;
+          vec3 s1=texture2D(uCurve,vec2(u1,1./6.)).xyz;
+          vec3 n0=texture2D(uCurve,vec2(u0,.5)).xyz;
+          vec3 b0=texture2D(uCurve,vec2(u0,5./6.)).xyz;
+          vec3 wp=mix(s0,s1,f)+n0*position.y+b0*position.z;
+          float upstream=uTravel-(uStartDist+progress*uLen)/.45;
+          float op;
+          if(uEvent<0.){
+            op=uBalance>.5 ? .45 : uMergedBase+(1.-uMergedBase)*pow(max(0.,sin(upstream*uPulses*.5)),1.4);
+          }else{
+            float phase=mod(upstream-uStrokeStart,12.5663706);
+            op=phase<3.14159265 ? pow(max(0.,sin(phase)),.65) : 0.;
+          }
+          float fS=uFadeStart>.5 ? min(1.,progress*uLen*8.) : 1.;
+          float fE=uFadeEnd>.5 ? min(1.,(1.-progress)*uLen*8.) : 1.;
+          parcel=op*min(fS,fE);
+          warmth=exp(-max(0.,-wp.z-1.)/11.);
+          vec4 p=modelViewMatrix*vec4(wp,1.);
+          gl_Position=projectionMatrix*p;
+          gl_PointSize=pixel*clamp(20./max(1.,-p.z),1.8,3.3);
+        }`,
+      fragmentShader:fragShader,transparent:true,depthWrite:false
+    }));
+  }else{
+    coords=new T.BufferAttribute(new Float32Array(capacity*3),3);
+    geo.setAttribute("position",coords);
+    visibility=new T.BufferAttribute(new Float32Array(capacity),1);
+    geo.setAttribute("visibility",visibility);
+    dots=new T.Points(geo,new T.ShaderMaterial({
+      uniforms:{tint:{value:new T.Color(color)},pixel:{value:Math.min(2.5,window.devicePixelRatio||1)},
+        heat:{value:0},hotFlow:{value:hotFlow?1:0}},
+      vertexShader:`uniform float pixel;attribute float visibility;varying float warmth, parcel;void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*p;
+        gl_PointSize=pixel*clamp(20./max(1.,-p.z),1.8,3.3);
+        warmth=exp(-max(0.,-position.z-1.)/11.); parcel=visibility;
+      }`,
+      fragmentShader:fragShader,transparent:true,depthWrite:false
+    }));
+  }
+  dots.frustumCulled=false;dots.renderOrder=3;dots.userData.gasGate={event,stroke};
+  const v=new T.Vector3(0,1,0),mat=new T.Matrix4(),q=new T.Quaternion(),pos=new T.Vector3(),markerScale=new T.Vector3();
+  const invLen=1/length, coordArr=coords?.array, visArr=visibility?.array;
+  const lutN=128, openLUT=useGpu?null:new Float32Array(lutN+1);
   const waveK=0.45;
   parent.add(markers,dots);
   gasPaths.push((travel,density,pulsesPerRev=3,flowTravel=travel*waveK,loadHeat=0)=>{
@@ -11781,7 +11850,6 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
     }
     if(hotFlow)dots.material.uniforms.heat.value=clamp(((motion.egt??24)-70)/700+loadHeat*.48,0,1.15);
     const cycle=4*Math.PI;
-    const strokeStart=event*Math.PI/180+stroke*Math.PI;
     // Lock parcel travel and valve-opening phase to crankAngle so every exhaust
     // and intake pulse matches the piston stroke 1-to-1 and travels intact.
     const parcelTravel=balance ? Math.sin(travel*.7)*Math.min(.18,length*.14) : flowTravel;
@@ -11809,26 +11877,34 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
       markers.setMatrixAt(j,mat);
     }
     if(markers.visible)markers.instanceMatrix.needsUpdate=true;
-    for(let i=0;i<=lutN;i++){
-      const pr=i/lutN;
-      const fS=fadeStart?Math.min(1,pr*length*8):1;
-      const fE=fadeEnd?Math.min(1,(1-pr)*length*8):1;
-      openLUT[i]=opening(pr)*Math.min(fS,fE);
-    }
     const travelShift=parcelTravel*invLen;
-    for(let j=0;j<count;j++){
-      const position=prog0[j]+travelShift;
-      const progress=position-Math.floor(position);
-      const t=progress*steps,k=Math.min(steps-1,t|0),f=t-k,o=k*3;
-      const rc=radC[j],rs=radS[j];
-      const j3=j*3;
-      coordArr[j3]=smp[o]+(smp[o+3]-smp[o])*f+nrm[o]*rc+bin[o]*rs;
-      coordArr[j3+1]=smp[o+1]+(smp[o+4]-smp[o+1])*f+nrm[o+1]*rc+bin[o+1]*rs;
-      coordArr[j3+2]=smp[o+2]+(smp[o+5]-smp[o+2])*f+nrm[o+2]*rc+bin[o+2]*rs;
-      visArr[j]=openLUT[(progress*lutN)|0];
+    if(useGpu){
+      gpuUniforms.uTravel.value=travel;
+      gpuUniforms.uTravelShift.value=travelShift;
+      gpuUniforms.uMergedBase.value=mergedBase;
+      gpuUniforms.uPulses.value=pulsesPerRev;
+      geo.setDrawRange(0,count);
+    }else{
+      for(let i=0;i<=lutN;i++){
+        const pr=i/lutN;
+        const fS=fadeStart?Math.min(1,pr*length*8):1;
+        const fE=fadeEnd?Math.min(1,(1-pr)*length*8):1;
+        openLUT[i]=opening(pr)*Math.min(fS,fE);
+      }
+      for(let j=0;j<count;j++){
+        const position=prog0[j]+travelShift;
+        const progress=position-Math.floor(position);
+        const t=progress*steps,k=Math.min(steps-1,t|0),f=t-k,o=k*3;
+        const rc=radC[j],rs=radS[j];
+        const j3=j*3;
+        coordArr[j3]=smp[o]+(smp[o+3]-smp[o])*f+nrm[o]*rc+bin[o]*rs;
+        coordArr[j3+1]=smp[o+1]+(smp[o+4]-smp[o+1])*f+nrm[o+1]*rc+bin[o+1]*rs;
+        coordArr[j3+2]=smp[o+2]+(smp[o+5]-smp[o+2])*f+nrm[o+2]*rc+bin[o+2]*rs;
+        visArr[j]=openLUT[(progress*lutN)|0];
+      }
+      geo.setDrawRange(0,count);
+      coords.needsUpdate=visibility.needsUpdate=true;
     }
-    geo.setDrawRange(0,count);
-    coords.needsUpdate=visibility.needsUpdate=true;
   });
 }
 // Illustrative spark and burn timing in crankshaft radians.
