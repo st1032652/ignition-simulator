@@ -3445,8 +3445,8 @@ class MotorSynth {
       const outsideFront = bite*.65+intake * (.24 * frontDetail) +
         mechanical * mechanicalLeak + gearbox * .16;
       const insideFront = bite + this.intakeCabin * cabinIntakeGain *
-        (.52 + .38 * Math.min(1, charge) + .25 * this.raceWet) +
-        this.cabinMechanical * cabinMechanicalGain * (.62 + .38 * this.raceWet);
+        (.95 + .55 * Math.min(1, charge) + .25 * this.raceWet) +
+        this.cabinMechanical * cabinMechanicalGain * (1.05 + .45 * this.raceWet);
       this.blockPressure *= this.blockRelease;
       const blockVibration = this.excite(this.blockMode, this.blockPressure);
       let blockRadiation = 0;
@@ -3572,19 +3572,19 @@ class MotorSynth {
         const inGain=side?inRight:inLeft;
         const outGain=side?outRight:outLeft;
         const rear=tone.ceiling*outGain;
-        // Street cabin: warm floorpan/trunk bass resonance + natural rear transmission instead of over-muffled -15 dB cut.
-        const roadLeak = config.valveType === 2 ? .44 + .18 * this.exhaustValve : .46;
-        const rearLeak = roadLeak + this.raceWet * (.72 - roadLeak);
+        // Street cabin: engine/intake/firewall leads clearly, with rear exhaust tucked back as a subtle warm rumble.
+        const roadLeak = config.valveType === 2 ? .15 + .10 * this.exhaustValve : .16;
+        const rearLeak = roadLeak + this.raceWet * (.52 - roadLeak);
         const bm = this.cabinBoom[side];
-        const boomOut = bm.a * bm.y1 + bm.b * bm.y2 + bm.g * (cabinPath.lining + cabinPath.structure * .45);
+        const boomOut = bm.a * bm.y1 + bm.b * bm.y2 + bm.g * (cabinPath.structure * .85 + cabinPath.lining * .30);
         bm.y2 = bm.y1; bm.y1 = boomOut;
         const rs = this.raceShell[side];
-        const shellOut = rs.a * rs.y1 + rs.b * rs.y2 + rs.g * (cabinPath.wall * .55 + blockRadiation + gearbox * 1.4);
+        const shellOut = rs.a * rs.y1 + rs.b * rs.y2 + rs.g * (cabinPath.wall * .45 + blockRadiation * 1.2 + gearbox * 1.6);
         rs.y2 = rs.y1; rs.y1 = shellOut;
         const insideRear = (cabinPath.lining * cabinExhaustGain * rearLeak +
-          boomOut * .045 * (1 - .45 * this.raceWet) + shellOut * .016 * this.raceWet) * outGain;
-        const insideEngine = (blockRadiation * cabinMechanicalGain * (1 + .35 * this.raceWet) +
-          cabinPath.structure * cabinMechanicalGain * (.34 + .42 * Math.min(1,charge) + .35 * this.raceWet) +
+          boomOut * .028 * (1 - .40 * this.raceWet) + shellOut * .014 * this.raceWet) * outGain;
+        const insideEngine = (blockRadiation * cabinMechanicalGain * (2.15 + .45 * this.raceWet) +
+          cabinPath.structure * cabinMechanicalGain * (.75 + .55 * Math.min(1,charge) + .35 * this.raceWet) +
           insideFront * inGain) * (1 - .24 * this.cabinCut);
         // Engine bay: strong intake/mechanical + block & near-field header pulse, while rear tailpipe arrives ~11.5 ms later & air-absorbed.
         this.bayHeaderLP[side] += (rear - this.bayHeaderLP[side]) * this.bayHeaderAlpha;

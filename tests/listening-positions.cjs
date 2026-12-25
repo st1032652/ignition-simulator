@@ -37,22 +37,27 @@ function measure(mode) {
     raceCabin: mode === "race"
   });
   const l = new Float32Array(24000), r = new Float32Array(24000);
-  synth.render(l, r);
-  synth.render(l, r);
+  const eng = new Float32Array(24000), exh = new Float32Array(24000);
+  synth.render(l, r, eng, exh);
+  synth.render(l, r, eng, exh);
   assert.ok(l.every(Number.isFinite) && r.every(Number.isFinite), `${mode}: non-finite sample`);
-  let sumSq = 0, hiSq = 0, diffSq = 0;
+  let sumSq = 0, hiSq = 0, diffSq = 0, engSq = 0, exhSq = 0;
   for (let i = 1; i < l.length; i++) {
     sumSq += l[i] * l[i];
     const d = l[i] - l[i - 1];
     hiSq += d * d;
     const s = l[i] - r[i];
     diffSq += s * s;
+    engSq += eng[i] * eng[i];
+    exhSq += exh[i] * exh[i];
   }
   const rms = Math.sqrt(sumSq / l.length);
   const brightness = Math.sqrt(hiSq / Math.max(1e-9, sumSq));
   const stereo = Math.sqrt(diffSq / Math.max(1e-9, sumSq));
+  const engRms = Math.sqrt(engSq / l.length);
+  const exhRms = Math.sqrt(exhSq / l.length);
   assert.ok(rms > .02 && rms < .85, `${mode}: RMS out of range (${rms})`);
-  return { rms, brightness, stereo };
+  return { rms, brightness, stereo, engRms, exhRms };
 }
 
 const stats = {};
@@ -61,12 +66,17 @@ for (const mode of ["exhaust", "cabin", "front", "race"]) {
   console.log(
     mode.padEnd(8),
     "RMS", stats[mode].rms.toFixed(4),
+    "eng", stats[mode].engRms.toFixed(4),
+    "exh", stats[mode].exhRms.toFixed(4),
     "bright", stats[mode].brightness.toFixed(4),
     "stereo", stats[mode].stereo.toFixed(4)
   );
 }
 
-// Cabin should be warmer (less harsh high-frequency energy) than exterior tailpipe, yet still rich and audible.
+// Cabin should be engine/intake-led (more engine than rear exhaust) and warmer than exterior exhaust.
+assert.ok(stats.cabin.engRms > stats.cabin.exhRms, "cabin should be led by engine sound over rear exhaust");
+assert.ok(stats.front.engRms > stats.front.exhRms * 1.5, "front bay should be strongly engine-led");
+assert.ok(stats.exhaust.exhRms > stats.exhaust.engRms * 2, "exterior exhaust should be strongly exhaust-led");
 assert.ok(stats.cabin.brightness < stats.exhaust.brightness, "cabin should be warmer than exterior exhaust");
 assert.ok(stats.cabin.rms > stats.exhaust.rms * .42, "cabin should remain full and audible");
 // Race cabin should be louder and brighter/rawer than street cabin.
