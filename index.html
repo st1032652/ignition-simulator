@@ -1185,9 +1185,27 @@ kbd{
     inset 0 -1.5px 2px rgba(255,255,255,.34),
     0 10px 26px rgba(0,0,0,.46);
 }
-@supports not (-webkit-touch-callout:none){
-  .lg-pill-thumb{backdrop-filter:blur(6px) saturate(200%) brightness(1.16) url(#liquid-glass-lens)}
-  .lg-sliding.is-dragging .lg-pill-thumb{backdrop-filter:blur(3px) saturate(220%) brightness(1.22) url(#liquid-glass-lens)}
+@media (hover:hover) and (pointer:fine){
+  @supports not (-webkit-touch-callout:none){
+    .lg-pill-thumb{backdrop-filter:blur(6px) saturate(200%) brightness(1.16) url(#liquid-glass-lens)}
+    .lg-sliding.is-dragging .lg-pill-thumb{backdrop-filter:blur(3px) saturate(220%) brightness(1.22) url(#liquid-glass-lens)}
+  }
+}
+/* Mobile compositor optimization: keep Liquid Glass highlights while removing nested
+   36px backdrop-filter tile-flush stalls over live WebGL/2D canvases. */
+@media (max-width:750px), (hover:none) and (pointer:coarse){
+  .top-monitor,.top,.panel,.builder,.garage-dialog,.f80-computer{
+    -webkit-backdrop-filter:blur(12px) saturate(165%);
+    backdrop-filter:blur(12px) saturate(165%);
+  }
+  .top-monitor,.panel,.gauge,.driver{contain:layout style}
+  .pedal,.demo,.engine-option,.builder-secondary,.builder-close,.pedal-reset,.shift-mode,.monitor-switch,
+  .segmented,.primary-pages button,.builder-summary,.engine-hero,.field-box,
+  .builder input:not([type="file"]),.builder select,.builder textarea,.lg-pill-thumb{
+    -webkit-backdrop-filter:none;
+    backdrop-filter:none;
+  }
+  .pedal,.demo,.shift-mode,.monitor-switch,.start,.engine-option{touch-action:manipulation}
 }
 
 .engine-model-btn{
@@ -9284,15 +9302,34 @@ function drawScope(time) {
   scopeCtx.stroke();
 }
 
+const _uiCache = new WeakMap();
+function _setProp(el, prop, val) {
+  let c = _uiCache.get(el);
+  if (!c) { c = Object.create(null); _uiCache.set(el, c); }
+  if (c[prop] !== val) { c[prop] = val; el[prop] = val; }
+}
+function _setAttr(el, attr, val) {
+  let c = _uiCache.get(el);
+  if (!c) { c = Object.create(null); _uiCache.set(el, c); }
+  const k = "a:" + attr;
+  if (c[k] !== val) { c[k] = val; el.setAttribute(attr, val); }
+}
+function _setClass(el, cls, on) {
+  let c = _uiCache.get(el);
+  if (!c) { c = Object.create(null); _uiCache.set(el, c); }
+  const k = "c:" + cls;
+  if (c[k] !== on) { c[k] = on; el.classList.toggle(cls, on); }
+}
+
 function paintMonitor() {
   const road = monitorMode() === "road";
   if (monitorMode() === "spectrum") {
-    $("monitorLabel").textContent = "頻譜";
-    $("monitorReadout").textContent = "50 Hz–12 kHz";
+    _setProp($("monitorLabel"), "textContent", "頻譜");
+    _setProp($("monitorReadout"), "textContent", "50 Hz–12 kHz");
     return;
   }
-  $("monitorLabel").textContent = road ? "路面" : "聲浪波形";
-  $("monitorReadout").textContent = road ? Math.round(motion.speed * 3.6) + " km/h" : "AUDIO OUT";
+  _setProp($("monitorLabel"), "textContent", road ? "路面" : "聲浪波形");
+  _setProp($("monitorReadout"), "textContent", road ? Math.round(motion.speed * 3.6) + " km/h" : "AUDIO OUT");
 }
 
 $("deploy").onclick=()=>{
@@ -9302,61 +9339,69 @@ $("deploy").onclick=()=>{
 $("wing").onclick=()=>{motion.wing=!motion.wing;paintUi();};
 function paintRace() {
   const v=engine.vehicle, bar=$("raceBar");
-  bar.hidden=!(v.hybrid||v.activeAero);
-  if (bar.hidden) return;
+  const hideBar=!(v.hybrid||v.activeAero);
+  _setProp(bar,"hidden",hideBar);
+  if (hideBar) return;
   const wing=$("wing"), deploy=$("deploy");
-  deploy.hidden=$("soc").hidden=!v.hybrid;
-  wing.hidden=!v.activeAero;
+  _setProp(deploy,"hidden",!v.hybrid);
+  _setProp($("soc"),"hidden",!v.hybrid);
+  _setProp(wing,"hidden",!v.activeAero);
   const power=motion.deployment??(v.hybrid===2?1:0);
-  deploy.textContent=(v.hybrid===1?"KERS ":"ERS ")+["回收","自動","釋放"][power];
-  deploy.setAttribute("aria-pressed",String(power===2));
-  $("soc").value=Math.round(100*(motion.energy??v.batteryStart*v.batteryKJ)/v.batteryKJ)+"%";
-  wing.disabled=!running||!gear||mode!=="drive"||brake>.01||motion.speed*3.6<v.aeroSpeed;
-  wing.textContent=(v.activeAero===1?"DRS":"SM")+(motion.wing?" 開":wing.disabled?" ≥"+v.aeroSpeed:" 關");
-  wing.setAttribute("aria-pressed",String(!!motion.wing));
+  _setProp(deploy,"textContent",(v.hybrid===1?"KERS ":"ERS ")+["回收","自動","釋放"][power]);
+  _setAttr(deploy,"aria-pressed",String(power===2));
+  _setProp($("soc"),"value",Math.round(100*(motion.energy??v.batteryStart*v.batteryKJ)/v.batteryKJ)+"%");
+  const wingDis=!running||!gear||mode!=="drive"||brake>.01||motion.speed*3.6<v.aeroSpeed;
+  _setProp(wing,"disabled",wingDis);
+  _setProp(wing,"textContent",(v.activeAero===1?"DRS":"SM")+(motion.wing?" 開":wingDis?" ≥"+v.aeroSpeed:" 關"));
+  _setAttr(wing,"aria-pressed",String(!!motion.wing));
 }
 function paintUi() {
   paintRace();
-  $("startCondition").disabled = running || starting || engine.vehicle.gearboxType === Gearbox.F1;
-  $("coolantTemp").value = Math.round(motion.coolantTemp) + " °C";
-  $("oilTemp").value = Math.round(motion.oilTemp) + " °C";
-  $("egtTemp").value = running || starting ? Math.round(motion.egt) + " °C" : "—";
+  _setProp($("startCondition"), "disabled", running || starting || engine.vehicle.gearboxType === Gearbox.F1);
+  _setProp($("coolantTemp"), "value", Math.round(motion.coolantTemp) + " °C");
+  _setProp($("oilTemp"), "value", Math.round(motion.oilTemp) + " °C");
+  _setProp($("egtTemp"), "value", running || starting ? Math.round(motion.egt) + " °C" : "—");
   const quickDrive = $("customQuickOptions").querySelector('[data-quick-tune="driveLayout"]');
-  if (quickDrive) quickDrive.disabled = motion.speed > .08 || pedal > .02;
+  if (quickDrive) _setProp(quickDrive, "disabled", motion.speed > .08 || pedal > .02);
   if (!$("mSetup").hidden && engine.vehicle.computerStyle === 2) {
-    $("mDrive").disabled = motion.speed > .08 || pedal > .02;
-    $("mDrive").options[2].disabled = $("mDsc").value !== "OFF" ||
-      (engine.vehicle.driveLayout !== 1 && !engine.vehicle.driveLayoutOptions.includes(1));
-    $("mDsc").disabled = !$("mDrive").closest("label").hidden && $("mDrive").value === "2WD";
+    const mDrive = $("mDrive");
+    _setProp(mDrive, "disabled", motion.speed > .08 || pedal > .02);
+    _setProp(mDrive.options[2], "disabled", $("mDsc").value !== "OFF" ||
+      (engine.vehicle.driveLayout !== 1 && !engine.vehicle.driveLayoutOptions.includes(1)));
+    _setProp($("mDsc"), "disabled", !mDrive.closest("label").hidden && mDrive.value === "2WD");
   }
   const valveType = engine.audio.valveType;
-  $("exhaustControl").hidden = valveType === 0;
-  $("exhaustValve").hidden = valveType !== 2;
-  $("factoryValve").hidden = valveType !== 1;
-  $("tryValve").disabled = motion.speed > .08 || starting;
-  $("factoryValve").textContent = `原廠閥門 AUTO · ${factoryValveOpen && running ? "開" : "關"}`;
-  if (startupPreview?.previewMode !== "valve") $("tryValve").textContent = valvePreviewLabel();
-  $("exhaustValve").textContent = `閥門 · ${aftermarketValveOpen ? "開" : "關"}`;
-  $("exhaustValve").setAttribute("aria-pressed", String(aftermarketValveOpen));
-  $("exhaustValve").setAttribute("aria-label", `手動排氣閥門，目前${aftermarketValveOpen ? "開啟" : "關閉"}`);
-  $("driveLayoutSelect").disabled = motion.speed > .08 || pedal > .02;
+  _setProp($("exhaustControl"), "hidden", valveType === 0);
+  const exValve = $("exhaustValve"), facValve = $("factoryValve"), tryV = $("tryValve");
+  _setProp(exValve, "hidden", valveType !== 2);
+  _setProp(facValve, "hidden", valveType !== 1);
+  _setProp(tryV, "disabled", motion.speed > .08 || starting);
+  _setProp(facValve, "textContent", `原廠閥門 AUTO · ${factoryValveOpen && running ? "開" : "關"}`);
+  if (startupPreview?.previewMode !== "valve") _setProp(tryV, "textContent", valvePreviewLabel());
+  _setProp(exValve, "textContent", `閥門 · ${aftermarketValveOpen ? "開" : "關"}`);
+  _setAttr(exValve, "aria-pressed", String(aftermarketValveOpen));
+  _setAttr(exValve, "aria-label", `手動排氣閥門，目前${aftermarketValveOpen ? "開啟" : "關閉"}`);
+  _setProp($("driveLayoutSelect"), "disabled", motion.speed > .08 || pedal > .02);
   const displayedRpm = commas.format(Math.round(motion.rpm / 10) * 10);
-  rpmText.textContent = displayedRpm;
-  rpmText.dataset.size = displayedRpm.length >= 6 ? "long" : displayedRpm.length >= 4 ? "normal" : "short";
-  $("limit").textContent = "紅線 " + commas.format(engine.redline);
-  $("speed").textContent = Math.round(motion.speed * 3.6);
+  _setProp(rpmText, "textContent", displayedRpm);
+  const rpmSize = displayedRpm.length >= 6 ? "long" : displayedRpm.length >= 4 ? "normal" : "short";
+  if (rpmText.dataset.size !== rpmSize) rpmText.dataset.size = rpmSize;
+  _setProp($("limit"), "textContent", "紅線 " + commas.format(engine.redline));
+  _setProp($("speed"), "textContent", String(Math.round(motion.speed * 3.6)));
   const sprintTime = motion.result100 ?? (motion.count100 ? motion.timeTo100 : null);
   const sprintProgress = Math.min(99, Math.floor(motion.speed * 3.6));
-  $("sprintReadout").textContent = motion.result100 !== null
+  _setProp($("sprintReadout"), "textContent", motion.result100 !== null
     ? `0–100 ${motion.result100.toFixed(2)} 秒`
     : motion.count100
       ? `0–100 ${sprintTime.toFixed(2)} 秒 · ${sprintProgress}%${shiftMode === 0 && motion.rpm > engine.redline * .95 && gear < engine.gears.length ? " · 請升檔" : ""}`
-      : "0–100 等待起步";
-  $("clutchPedal").hidden = !usesManualClutch();
+      : "0–100 等待起步");
+  const clutchEl = $("clutchPedal");
+  _setProp(clutchEl, "hidden", !usesManualClutch());
   const launchAllowed = drivingProfile.launchAssist !== 0;
-  $("launchMode").disabled = !launchAllowed;
-  $("launchMode").setAttribute("aria-pressed", String(launchEnabled && launchAllowed));
-  $("launchMode").textContent = !launchAllowed ? "彈射 · 此模式停用" : launchEnabled ? "彈射起步 · 開" : "彈射起步";
+  const launchEl = $("launchMode");
+  _setProp(launchEl, "disabled", !launchAllowed);
+  _setAttr(launchEl, "aria-pressed", String(launchEnabled && launchAllowed));
+  _setProp(launchEl, "textContent", !launchAllowed ? "彈射 · 此模式停用" : launchEnabled ? "彈射起步 · 開" : "彈射起步");
   const motionState = launchHold ? "維持油門，鬆煞車起步"
     : launchElapsed !== null ? (motion.traction ? "彈射 · 循跡介入" : "彈射中")
     : motion.abs && motion.speed > .45 ? "ABS 介入"
@@ -9366,12 +9411,12 @@ function paintUi() {
     : motion.speed < .07 ? "靜止"
     : mode === "park" || !gear || !running ? "空檔滑行"
     : `${motion.acceleration >= .049 ? "+" : ""}${(Math.abs(motion.acceleration) < .049 ? 0 : motion.acceleration).toFixed(2)} m/s²`;
-  $("drivingState").textContent = motionState;
+  _setProp($("drivingState"), "textContent", motionState);
   const family = gearboxFamily(engine.vehicle.gearboxType);
-  $("gear").textContent = gear ? (family === Gearbox.CVT ? "D" : gear) : "N";
-  $("gearMax").textContent = !gear ? "空檔"
-    : family === Gearbox.CVT && motion.ratio ? motion.ratio.toFixed(2) + "×" : "/ " + engine.gears.length;
-  $("gearboxBadge").textContent = gearboxTypes[engine.vehicle.gearboxType]?.short ?? "MT";
+  _setProp($("gear"), "textContent", gear ? (family === Gearbox.CVT ? "D" : String(gear)) : "N");
+  _setProp($("gearMax"), "textContent", !gear ? "空檔"
+    : family === Gearbox.CVT && motion.ratio ? motion.ratio.toFixed(2) + "×" : "/ " + engine.gears.length);
+  _setProp($("gearboxBadge"), "textContent", gearboxTypes[engine.vehicle.gearboxType]?.short ?? "MT");
   const shiftSwitch = $("shiftMode");
   if (family === Gearbox.AMT && engine.vehicle.gearboxType === Gearbox.SMG) {
     const locked = (drivingProfile.traction ?? engine.vehicle.tractionControl) > 0;
@@ -9381,21 +9426,21 @@ function paintUi() {
       sixth.text = locked ? "S6 需關閉循跡" : "S6 撥片";
     }
     if (locked && smgS === 6) smgS = 5;
-    shiftSwitch.value = gear ? (shiftMode ? "D" : "S") + smgProgram() : "N";
+    _setProp(shiftSwitch, "value", gear ? (shiftMode ? "D" : "S") + smgProgram() : "N");
   } else if (isBMWManualSportBox(engine.vehicle)) {
-    shiftSwitch.value=gear ? String(shiftMode) : "N";
+    _setProp(shiftSwitch, "value", gear ? String(shiftMode) : "N");
   } else if ([Gearbox.F1,Gearbox.MT].includes(engine.vehicle.gearboxType)) {
-    shiftSwitch.value=gear?"0":"N";
+    _setProp(shiftSwitch, "value", gear ? "0" : "N");
   } else {
-  shiftSwitch.options[2].disabled = family === Gearbox.FIXED;
-  shiftSwitch.options[3].disabled = family === Gearbox.CVT || family === Gearbox.FIXED;
-  shiftSwitch.value = gear ? String(shiftMode) : "N";
+    _setProp(shiftSwitch.options[2], "disabled", family === Gearbox.FIXED);
+    _setProp(shiftSwitch.options[3], "disabled", family === Gearbox.CVT || family === Gearbox.FIXED);
+    _setProp(shiftSwitch, "value", gear ? String(shiftMode) : "N");
   }
-  $("clutchPedal").classList.toggle("active", requestedClutch.size > 0);
-  $("down").disabled = mode === "park" || gear <= 0;
-  $("up").disabled = mode === "park" || gear >= engine.gears.length;
-  $("gas").classList.toggle("active", pedal > .11);
-  $("brake").classList.toggle("active", brake > .11);
+  _setClass(clutchEl, "active", requestedClutch.size > 0);
+  _setProp($("down"), "disabled", mode === "park" || gear <= 0);
+  _setProp($("up"), "disabled", mode === "park" || gear >= engine.gears.length);
+  _setClass($("gas"), "active", pedal > .11);
+  _setClass($("brake"), "active", brake > .11);
   paintMonitor();
 }
 
@@ -9568,10 +9613,12 @@ function step(time, dt, renderFrame = true) {
   }
   // Complex analog clusters are costly in embedded browsers. Keep the
   // instrument responsive while avoiding redundant paints at rest.
+  const tachGaugeEl = tach.closest(".gauge");
   if (moving || time - lastCanvasPaint >= 1000) {
     lastCanvasPaint = time;
-    if (!tach.closest(".gauge").classList.contains("is-model-hidden")) drawGauge();
-    drawScope(time);
+    if (!tachGaugeEl.classList.contains("is-model-hidden")) drawGauge();
+    const emView = $("engineModelView");
+    if (!emView || !emView.classList.contains("expanded")) drawScope(time);
   }
 }
 
@@ -11489,7 +11536,8 @@ $("applyShiftReference").addEventListener("click", () => {
       if(renderer.capabilities.isWebGL2){
         const format=hdr?gl.RGBA16F:gl.RGBA8;
         const samples=gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES);
-        heatTarget.samples=bw*bh<=5000000 ? (Array.from(samples||[]).filter(n=>n<=4).sort((a,b)=>b-a)[0]||0) : 0;
+        const maxMsaa=matchMedia("(hover:none) and (pointer:coarse)").matches?2:4;
+        heatTarget.samples=bw*bh<=5000000 ? (Array.from(samples||[]).filter(n=>n<=maxMsaa).sort((a,b)=>b-a)[0]||0) : 0;
       }
       heatTarget.texture.encoding=T.LinearEncoding;
     }
@@ -11663,20 +11711,18 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
     new T.MeshBasicMaterial({color}),n);
   markers.frustumCulled=false;markers.userData.gas=true;
   const geo=new T.BufferGeometry(),coords=new T.BufferAttribute(new Float32Array(capacity*3),3);
-  const thermal=new T.BufferAttribute(new Float32Array(capacity),1);
   geo.setAttribute("position",coords);
-  geo.setAttribute("thermal",thermal);
   const visibility=new T.BufferAttribute(new Float32Array(capacity),1);
   geo.setAttribute("visibility",visibility);
   const hotFlow=color===0xff873d;
   const dots=new T.Points(geo,new T.ShaderMaterial({
     uniforms:{tint:{value:new T.Color(color)},pixel:{value:Math.min(2.5,window.devicePixelRatio||1)},
       heat:{value:0},hotFlow:{value:hotFlow?1:0}},
-    vertexShader:`uniform float pixel;attribute float thermal;attribute float visibility;varying float warmth, parcel;void main(){
+    vertexShader:`uniform float pixel;attribute float visibility;varying float warmth, parcel;void main(){
       vec4 p=modelViewMatrix*vec4(position,1.);
       gl_Position=projectionMatrix*p;
       gl_PointSize=pixel*clamp(20./max(1.,-p.z),1.8,3.3);
-      warmth=thermal; parcel=visibility;
+      warmth=exp(-max(0.,-position.z-1.)/11.); parcel=visibility;
     }`,
     fragmentShader:`uniform vec3 tint;uniform float heat,hotFlow;varying float warmth,parcel;void main(){
       float d=length(gl_PointCoord-.5);
@@ -11723,7 +11769,8 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
     radC[j]=radius*Math.cos(theta);
     radS[j]=radius*Math.sin(theta);
   }
-  const invLen=1/length, coordArr=coords.array, visArr=visibility.array, thermArr=thermal.array;
+  const invLen=1/length, coordArr=coords.array, visArr=visibility.array;
+  const lutN=128, openLUT=new Float32Array(lutN+1);
   const waveK=0.45;
   parent.add(markers,dots);
   gasPaths.push((travel,density,pulsesPerRev=3,flowTravel=travel*waveK,loadHeat=0)=>{
@@ -11762,24 +11809,26 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
       markers.setMatrixAt(j,mat);
     }
     if(markers.visible)markers.instanceMatrix.needsUpdate=true;
+    for(let i=0;i<=lutN;i++){
+      const pr=i/lutN;
+      const fS=fadeStart?Math.min(1,pr*length*8):1;
+      const fE=fadeEnd?Math.min(1,(1-pr)*length*8):1;
+      openLUT[i]=opening(pr)*Math.min(fS,fE);
+    }
     const travelShift=parcelTravel*invLen;
     for(let j=0;j<count;j++){
       const position=prog0[j]+travelShift;
       const progress=position-Math.floor(position);
       const t=progress*steps,k=Math.min(steps-1,t|0),f=t-k,o=k*3;
       const rc=radC[j],rs=radS[j];
-      const px=smp[o]+(smp[o+3]-smp[o])*f+nrm[o]*rc+bin[o]*rs;
-      const py=smp[o+1]+(smp[o+4]-smp[o+1])*f+nrm[o+1]*rc+bin[o+1]*rs;
-      const pz=smp[o+2]+(smp[o+5]-smp[o+2])*f+nrm[o+2]*rc+bin[o+2]*rs;
-      coordArr[j*3]=px;coordArr[j*3+1]=py;coordArr[j*3+2]=pz;
-      const fStart=fadeStart?Math.min(1,progress*length*8):1;
-      const fEnd=fadeEnd?Math.min(1,(1-progress)*length*8):1;
-      visArr[j]=opening(progress)*Math.min(fStart,fEnd);
-      if(hotFlow)thermArr[j]=Math.exp(-Math.max(0,-pz-1)/11);
+      const j3=j*3;
+      coordArr[j3]=smp[o]+(smp[o+3]-smp[o])*f+nrm[o]*rc+bin[o]*rs;
+      coordArr[j3+1]=smp[o+1]+(smp[o+4]-smp[o+1])*f+nrm[o+1]*rc+bin[o+1]*rs;
+      coordArr[j3+2]=smp[o+2]+(smp[o+5]-smp[o+2])*f+nrm[o+2]*rc+bin[o+2]*rs;
+      visArr[j]=openLUT[(progress*lutN)|0];
     }
     geo.setDrawRange(0,count);
     coords.needsUpdate=visibility.needsUpdate=true;
-    if(hotFlow)thermal.needsUpdate=true;
   });
 }
 // Illustrative spark and burn timing in crankshaft radians.
@@ -15638,6 +15687,9 @@ function rotaryAssembly(p,spec,outer){
   window.addEventListener("resize", syncCanvasRect, { passive: true });
   const lastHud = { heat:"", badge:"", rpm:"", boost:"", phys:"" };
   const setText = (el, key, val) => { if (lastHud[key] !== val) { lastHud[key] = val; el.textContent = val; } };
+  const gasKeyEl = $("gasKey"), chargeKeyEl = $("chargeKey"), heatEl = $("emHeat"), physEl = $("emPhys");
+  let lastSigCheck = -Infinity, lastSigP = null, lastSigExt = null, cachedSig = "", cachedFamP = null, cachedFam = "";
+  let lastHudT = -Infinity, fallbackCenter = null;
 
   function loop(now) {
     if (!active) {
@@ -15657,21 +15709,26 @@ function rotaryAssembly(p,spec,outer){
     if (!renderer) initThree();
 
     const p = trial||engine;
-    $("gasKey").hidden=isExterior;
-    $("chargeKey").hidden=!["turbo","twinturbo","super"].includes(p.aspiration);
+    if (gasKeyEl.hidden !== isExterior) gasKeyEl.hidden = isExterior;
+    const hideCharge = p.aspiration !== "turbo" && p.aspiration !== "twinturbo" && p.aspiration !== "super";
+    if (chargeKeyEl.hidden !== hideCharge) chargeKeyEl.hidden = hideCharge;
     showExhaust=true;
-    const zEnabled=p.audio?.crossPipe===4;
-    const sig = [zEnabled,
-      p.id, p.layout, p.cylinders,p.rotorVolume, Math.round((p.bore || 86) * 10),
-      Math.round((p.stroke || 86) * 10), Math.round((p.compression || 10) * 10),
-      p.aspiration, Math.round((p.boostPressure || 0) * 100),
-      p.audio && p.audio.itb ? 1 : 0,
-      p.audio.pipeDiameter,p.audio.modelFrontDiameter,p.audio.modelMidDiameter,
-      p.audio.modelRearDiameter,p.audio.modelTipDiameter,p.audio.modelWallThickness,
-      p.audio && p.audio.twinTurbineModel ? 1 : 0,
-      p.audio?.airboxType ?? 0, p.audio?.twinScroll ?? 0,
-      p.name,p.cycle,p.vehicle?.wheelbase,p.audio.crossPipe,p.audio.valveType,JSON.stringify(p.model),p.audio.order.join(","),p.audio.banks.join(","),p.audio.angles.join(","),p.audio.headers.join(","),isExterior ? 1 : 0,showExhaust ? 1 : 0
-    ].join("|");
+    if (p !== lastSigP || isExterior !== lastSigExt || !cachedSig || now - lastSigCheck >= 120) {
+      lastSigCheck = now; lastSigP = p; lastSigExt = isExterior;
+      const zEnabled=p.audio?.crossPipe===4;
+      cachedSig = [zEnabled,
+        p.id, p.layout, p.cylinders,p.rotorVolume, Math.round((p.bore || 86) * 10),
+        Math.round((p.stroke || 86) * 10), Math.round((p.compression || 10) * 10),
+        p.aspiration, Math.round((p.boostPressure || 0) * 100),
+        p.audio && p.audio.itb ? 1 : 0,
+        p.audio.pipeDiameter,p.audio.modelFrontDiameter,p.audio.modelMidDiameter,
+        p.audio.modelRearDiameter,p.audio.modelTipDiameter,p.audio.modelWallThickness,
+        p.audio && p.audio.twinTurbineModel ? 1 : 0,
+        p.audio?.airboxType ?? 0, p.audio?.twinScroll ?? 0,
+        p.name,p.cycle,p.vehicle?.wheelbase,p.audio.crossPipe,p.audio.valveType,JSON.stringify(p.model),p.audio.order.join(","),p.audio.banks.join(","),p.audio.angles.join(","),p.audio.headers.join(","),isExterior ? 1 : 0,showExhaust ? 1 : 0
+      ].join("|");
+    }
+    const sig = cachedSig;
 
     if (renderer && sig !== currentSig) {
       const savedView = preserveViewOnRebuild ? {
@@ -15690,8 +15747,6 @@ function rotaryAssembly(p,spec,outer){
     }
 
     const egt=Math.max(0,Number.isFinite(motion.exhaustTemp)?motion.exhaustTemp:24);
-    const heatEl=$("emHeat");
-    setText(heatEl,"heat",`歧管外壁 ${Math.round(egt)} °C`);
     const thermal=motion.visualHeat??{};
     updateModelHeat?.(egt,thermal);
     for(const surface of exhaustThermalSurfaces)surface.update(egt,thermal);
@@ -15708,24 +15763,27 @@ function rotaryAssembly(p,spec,outer){
       ? clamp((.32+.68*Math.max(throttle,motion.load||0))*(1-(motion.overrun||0))*
         (1-(motion.shiftCut||0))*(1-.5*(motion.tractionCut||0))*(motion.limiter?.35:1),0,1) : 0;
 
-    setText(badgeEl,"badge",layoutLabel(p));
-    setText(rpmEl,"rpm",Math.round(rpm).toLocaleString("en-US"));
-    setText(boostEl,"boost",p.aspiration === "turbo"
-      ? `${curBoost >= 0 ? "+" : ""}${curBoost.toFixed(2)} bar`
-      : `${Math.round(throttle * 100)}% 油門`);
-    const physEl = $("emPhys");
-    if (physEl) {
-      const fam = engineArchitecture(p).family;
-      const showPhys = fam === "S55" || fam === "S58" || fam === "B58";
-      physEl.hidden = !showPhys;
-      if (showPhys) {
-        const oilP = (motion.oilPressureBar ?? 0).toFixed(1);
-        const railP = Math.round(motion.fuelRailBar ?? 0);
-        const iatC = Math.round(motion.iat ?? (p.vehicle?.ambientTemp ?? 24));
-        const vvtMm = (motion.valvetronicLift ?? 0.3).toFixed(1);
-        const ewgPct = Math.round((motion.wastegateOpen ?? 1) * 100);
-        const vStr = (motion.exhaustValve ?? 0) > .5 ? "開" : "關";
-        setText(physEl,"phys",`油壓 ${oilP}bar · 油軌 ${railP}bar · 進氣 ${iatC}°C · 揚程 ${vvtMm}mm · 洩壓閥 ${ewgPct}% · 閥門${vStr}`);
+    if (now - lastHudT >= 66 || p !== cachedFamP) {
+      lastHudT = now;
+      if (p !== cachedFamP) { cachedFamP = p; cachedFam = engineArchitecture(p).family; }
+      setText(heatEl,"heat",`歧管外壁 ${Math.round(egt)} °C`);
+      setText(badgeEl,"badge",layoutLabel(p));
+      setText(rpmEl,"rpm",Math.round(rpm).toLocaleString("en-US"));
+      setText(boostEl,"boost",p.aspiration === "turbo"
+        ? `${curBoost >= 0 ? "+" : ""}${curBoost.toFixed(2)} bar`
+        : `${Math.round(throttle * 100)}% 油門`);
+      if (physEl) {
+        const showPhys = cachedFam === "S55" || cachedFam === "S58" || cachedFam === "B58";
+        if (physEl.hidden !== !showPhys) physEl.hidden = !showPhys;
+        if (showPhys) {
+          const oilP = (motion.oilPressureBar ?? 0).toFixed(1);
+          const railP = Math.round(motion.fuelRailBar ?? 0);
+          const iatC = Math.round(motion.iat ?? (p.vehicle?.ambientTemp ?? 24));
+          const vvtMm = (motion.valvetronicLift ?? 0.3).toFixed(1);
+          const ewgPct = Math.round((motion.wastegateOpen ?? 1) * 100);
+          const vStr = (motion.exhaustValve ?? 0) > .5 ? "開" : "關";
+          setText(physEl,"phys",`油壓 ${oilP}bar · 油軌 ${railP}bar · 進氣 ${iatC}°C · 揚程 ${vvtMm}mm · 洩壓閥 ${ewgPct}% · 閥門${vStr}`);
+        }
       }
     }
 
@@ -15745,7 +15803,7 @@ function rotaryAssembly(p,spec,outer){
       yaw += (targetYaw - yaw) * damp;
       pitch += (targetPitch - pitch) * damp;
       dist += (targetDist - dist) * damp;
-      const center=modelCenter || new THREE.Vector3(0,.45,0);
+      const center=modelCenter || (fallbackCenter || (fallbackCenter = new THREE.Vector3(0,.45,0)));
       camera.position.set(
         center.x+dist*Math.cos(pitch)*Math.sin(yaw),
         center.y+dist*Math.sin(pitch),
