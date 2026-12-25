@@ -14441,7 +14441,8 @@ function assembleMotor(p,spec,outer){
       }
       return curve;
     };
-    const inner=new T.MeshStandardMaterial({color:0x08090a,metalness:.05,roughness:1,side:T.DoubleSide});
+    const inner=new T.MeshBasicMaterial({color:0x020203,side:T.DoubleSide});
+    const boreVoid=new T.MeshBasicMaterial({color:0x000000,side:T.DoubleSide});
     const lip=new T.MeshStandardMaterial({color:0xa7aaac,metalness:.80,roughness:.32,side:T.DoubleSide});
     if(!isExterior){lip.transparent=true;lip.opacity=.32;lip.depthWrite=false}
     const vBandClamp=(x,y,z,rad,rotY=0)=>{
@@ -14499,19 +14500,16 @@ function assembleMotor(p,spec,outer){
         burntGold,x,y,end+length*.31);
       goldBand.rotation.x=Math.PI/2;
       }
-      // Deep soot-lined hollow inner bore extending past the reducer
-      const bore=add(new T.CylinderGeometry(inside*.92,inside,length+redLen*.9,40,1,true),
-        inner,x,y,end+(length+redLen*.9)*.5);
+      // Deep soot-lined hollow inner bore with pitch-black depth throat and light-absorbing back cap
+      // (placed behind the butterfly valve at end+length*.72 so valves remain visible against pure black).
+      const bore=add(new T.CylinderGeometry(inside*.94,inside,length*.96,40,1,true),
+        inner,x,y,end+length*.48+.004);
       bore.rotation.x=Math.PI/2;
-      // Continue the sooted inner wall around a bend into the silencer.
-      // A curved passage keeps the opening deep and avoids a flat end cap.
-      const bend=new T.CatmullRomCurve3([
-        new T.Vector3(x,y,end+length+redLen*.75),
-        new T.Vector3(x,y,end+length+redLen+.20),
-        new T.Vector3(x+(x<0?-.24:.24),y-.05,end+length+redLen+.58),
-        new T.Vector3(x+(x<0?-.46:.46),y-.09,end+length+redLen+.88)
-      ]);
-      add(new T.TubeGeometry(bend,20,inside*.90,24,false),inner,0,0,0);
+      const deepBore=add(new T.CylinderGeometry(inside*.92,inside*.97,length*.72,36,1,true),
+        boreVoid,x,y,end+length*.60);
+      deepBore.rotation.x=Math.PI/2;
+      const voidCap=add(new T.CircleGeometry(inside*.94,36),boreVoid,x,y,end+length*.95);
+      voidCap.rotation.y=Math.PI;
       // Rolled burnt-titanium lip & front bevel
       const rim=add(new T.RingGeometry(inside,radius*1.01,40),heatTint?burntBlue:lip,x,y,end);
       rim.rotation.y=Math.PI;
