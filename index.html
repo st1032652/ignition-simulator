@@ -2067,6 +2067,36 @@ class MotorSynth {
     this.cabinWet = 0;
     this.cabinCut = 0;
     this.raceWet = 0;
+    // Spatial acoustics state for the 4 listening perspectives (exhaust, cabin, front bay, race cabin).
+    this.spaceLen = Math.ceil(rate * .045);
+    this.spaceBuf = [new Float32Array(this.spaceLen), new Float32Array(this.spaceLen)];
+    this.spacePos = 0;
+    this.spaceLP = [0, 0];
+    this.rearDistLen = Math.max(8, Math.ceil(rate * .0115));
+    this.rearDistBuf = [new Float32Array(this.rearDistLen), new Float32Array(this.rearDistLen)];
+    this.rearDistPos = 0;
+    this.rearDistLP = [0, 0];
+    this.bayHeaderLP = [0, 0];
+    this.rearDistAlpha = 1 - Math.exp(-2 * Math.PI * 1150 / this.rate);
+    this.bayHeaderAlpha = 1 - Math.exp(-2 * Math.PI * 1450 / this.rate);
+    this.extSpaceAlpha = 1 - Math.exp(-2 * Math.PI * 2600 / this.rate);
+    this.cabSpaceAlpha = 1 - Math.exp(-2 * Math.PI * 1850 / this.rate);
+    this.baySpaceAlpha = 1 - Math.exp(-2 * Math.PI * 3800 / this.rate);
+    this.raceSpaceAlpha = 1 - Math.exp(-2 * Math.PI * 4400 / this.rate);
+    const [cbA, cbB, cbG] = this.resonator(96, 36);
+    const [rsA, rsB, rsG] = this.resonator(385, 88);
+    this.cabinBoom = Array.from({length: 2}, () => ({a: cbA, b: cbB, g: cbG, y1: 0, y2: 0}));
+    this.raceShell = Array.from({length: 2}, () => ({a: rsA, b: rsB, g: rsG, y1: 0, y2: 0}));
+    this.spaceTaps = {
+      extL: [Math.round(rate * .0031), Math.round(rate * .0145)],
+      extR: [Math.round(rate * .0038), Math.round(rate * .0182)],
+      cabL: [Math.round(rate * .0028), Math.round(rate * .0051), Math.round(rate * .0089), Math.round(rate * .0137)],
+      cabR: [Math.round(rate * .0034), Math.round(rate * .0062), Math.round(rate * .0104), Math.round(rate * .0158)],
+      bayL: [Math.round(rate * .0015), Math.round(rate * .0031), Math.round(rate * .0054)],
+      bayR: [Math.round(rate * .0019), Math.round(rate * .0038), Math.round(rate * .0063)],
+      raceL: [Math.round(rate * .0031), Math.round(rate * .0064), Math.round(rate * .0118), Math.round(rate * .0192)],
+      raceR: [Math.round(rate * .0039), Math.round(rate * .0077), Math.round(rate * .0135), Math.round(rate * .0221)]
+    };
     this.outputTone = Array.from({length: 2}, () => ({low: 0, high: 0, ceiling: 0}));
     this.gearPhase = 0;
     this.gearSpeed = 0;
@@ -3542,22 +3572,82 @@ class MotorSynth {
         const inGain=side?inRight:inLeft;
         const outGain=side?outRight:outLeft;
         const rear=tone.ceiling*outGain;
-        const roadLeak = config.valveType === 2 ? .18 + .12*this.exhaustValve : .18;
-        const rearLeak = roadLeak + this.raceWet*(1.16-roadLeak);
-        const insideRear = cabinPath.lining * cabinExhaustGain * rearLeak * outGain;
-        const insideEngine = (blockRadiation * cabinMechanicalGain +
-          cabinPath.structure * cabinMechanicalGain * (.30 + .38 * Math.min(1,charge)) +
-          insideFront * inGain) * (1 - .28 * this.cabinCut);
-        const bayEngine = (1.85 * intake + .86 * mechanical + .25 * gearbox) * inGain;
+        // Street cabin: warm floorpan/trunk bass resonance + natural rear transmission instead of over-muffled -15 dB cut.
+        const roadLeak = config.valveType === 2 ? .44 + .18 * this.exhaustValve : .46;
+        const rearLeak = roadLeak + this.raceWet * (.72 - roadLeak);
+        const bm = this.cabinBoom[side];
+        const boomOut = bm.a * bm.y1 + bm.b * bm.y2 + bm.g * (cabinPath.lining + cabinPath.structure * .45);
+        bm.y2 = bm.y1; bm.y1 = boomOut;
+        const rs = this.raceShell[side];
+        const shellOut = rs.a * rs.y1 + rs.b * rs.y2 + rs.g * (cabinPath.wall * .55 + blockRadiation + gearbox * 1.4);
+        rs.y2 = rs.y1; rs.y1 = shellOut;
+        const insideRear = (cabinPath.lining * cabinExhaustGain * rearLeak +
+          boomOut * .045 * (1 - .45 * this.raceWet) + shellOut * .016 * this.raceWet) * outGain;
+        const insideEngine = (blockRadiation * cabinMechanicalGain * (1 + .35 * this.raceWet) +
+          cabinPath.structure * cabinMechanicalGain * (.34 + .42 * Math.min(1,charge) + .35 * this.raceWet) +
+          insideFront * inGain) * (1 - .24 * this.cabinCut);
+        // Engine bay: strong intake/mechanical + block & near-field header pulse, while rear tailpipe arrives ~11.5 ms later & air-absorbed.
+        this.bayHeaderLP[side] += (rear - this.bayHeaderLP[side]) * this.bayHeaderAlpha;
+        const bayEngine = (2.15 * intake + 1.15 * mechanical + .34 * gearbox +
+          1.45 * blockRadiation + .38 * cabinPath.structure + .26 * this.bayHeaderLP[side]) * inGain;
+        const rBuf = this.rearDistBuf[side];
+        const delayedRear = rBuf[this.rearDistPos];
+        rBuf[this.rearDistPos] = rear;
+        this.rearDistLP[side] += (delayedRear - this.rearDistLP[side]) * this.rearDistAlpha;
+        const bayRear = this.rearDistLP[side] * .28;
         const front = outsideFront * inGain;
+        const wExt = Math.max(0, 1 - this.cabinWet - this.frontWet);
         const heardEngine = soloOut ? 0 : soloIn ? intake * inGain * 1.85 :
-          front + (insideEngine - front) * this.cabinWet + (bayEngine - front) * this.frontWet;
+          front * wExt + insideEngine * this.cabinWet + bayEngine * this.frontWet;
         const heardRear = soloOut ? rear : soloIn ? 0 :
-          rear + (insideRear - rear) * this.cabinWet - rear * .82 * this.frontWet;
+          rear * wExt + insideRear * this.cabinWet + bayRear * this.frontWet;
         const levelOut = this.power * .83;
         this.frame[side] = (heardEngine + heardRear) * levelOut;
         engineSample += heardEngine * levelOut * .5;
         exhaustSample += heardRear * levelOut * .5;
+      }
+      if (++this.rearDistPos === this.rearDistLen) this.rearDistPos = 0;
+      // Stereo early-reflection space tailored per perspective (tarmac bounce, upholstered cabin, metallic engine bay, stripped race shell).
+      if (!soloOut && !soloIn) {
+        const wCab = Math.max(0, this.cabinWet - this.raceWet);
+        const wRace = this.raceWet;
+        const wBay = this.frontWet;
+        const wExt = Math.max(0, 1 - this.cabinWet - this.frontWet);
+        const sLen = this.spaceLen, sPos = this.spacePos;
+        const sL = this.spaceBuf[0], sR = this.spaceBuf[1];
+        const taps = this.spaceTaps;
+        const rd = (buf, d) => buf[(sPos - d + sLen) % sLen];
+        let refL = 0, refR = 0;
+        if (wExt > .001) {
+          const eL = rd(sL, taps.extL[0]) * .58 + rd(sR, taps.extR[0]) * .14 + rd(sL, taps.extL[1]) * .28;
+          const eR = rd(sR, taps.extR[0]) * .58 + rd(sL, taps.extL[0]) * .14 + rd(sR, taps.extR[1]) * .28;
+          refL += eL * .11 * wExt; refR += eR * .11 * wExt;
+        }
+        if (wCab > .001) {
+          const cL = rd(sL, taps.cabL[0]) * .34 + rd(sR, taps.cabR[1]) * .26 + rd(sL, taps.cabL[2]) * .22 + rd(sR, taps.cabR[3]) * .18;
+          const cR = rd(sR, taps.cabR[0]) * .34 + rd(sL, taps.cabL[1]) * .26 + rd(sR, taps.cabR[2]) * .22 + rd(sL, taps.cabL[3]) * .18;
+          refL += cL * .30 * wCab; refR += cR * .30 * wCab;
+        }
+        if (wBay > .001) {
+          const bL = rd(sL, taps.bayL[0]) * .45 + rd(sR, taps.bayR[1]) * .32 + rd(sL, taps.bayL[2]) * .23;
+          const bR = rd(sR, taps.bayR[0]) * .45 + rd(sL, taps.bayL[1]) * .32 + rd(sR, taps.bayR[2]) * .23;
+          refL += bL * .25 * wBay; refR += bR * .25 * wBay;
+        }
+        if (wRace > .001) {
+          const rL = rd(sL, taps.raceL[0]) * .32 + rd(sR, taps.raceR[1]) * .26 + rd(sL, taps.raceL[2]) * .22 + rd(sR, taps.raceR[3]) * .20;
+          const rR = rd(sR, taps.raceR[0]) * .32 + rd(sL, taps.raceL[1]) * .26 + rd(sR, taps.raceR[2]) * .22 + rd(sL, taps.raceL[3]) * .20;
+          refL += rL * .36 * wRace; refR += rR * .36 * wRace;
+        }
+        const spAlpha = this.extSpaceAlpha * wExt + this.cabSpaceAlpha * wCab +
+          this.baySpaceAlpha * wBay + this.raceSpaceAlpha * wRace;
+        this.spaceLP[0] += (refL - this.spaceLP[0]) * spAlpha;
+        this.spaceLP[1] += (refR - this.spaceLP[1]) * spAlpha;
+        const fb = .04 * wExt + .10 * wCab + .12 * wBay + .20 * wRace;
+        sL[sPos] = this.frame[0] + this.spaceLP[0] * fb;
+        sR[sPos] = this.frame[1] + this.spaceLP[1] * fb;
+        if (++this.spacePos === sLen) this.spacePos = 0;
+        this.frame[0] += this.spaceLP[0];
+        this.frame[1] += this.spaceLP[1];
       }
       for (const bank of banks) bank.burstRadiation[position] = 0;
       // Link both channels. Look ahead 2 ms, hold through the transient and
