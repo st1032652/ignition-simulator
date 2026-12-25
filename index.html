@@ -11474,7 +11474,7 @@ $("applyShiftReference").addEventListener("click", () => {
   let heatTarget=null,heatPass=null;
   function renderWithHeatHaze(time,thermal,w,h){
     const T=THREE, sources=heatSources.slice(0,8);
-    if(!isExterior || !sources.length || !renderer.capabilities.isWebGL2)return false;
+    if(isWebGPU || !isExterior || !sources.length || !renderer.capabilities?.isWebGL2)return false;
     const hot=source=>source.kind==="turbo"?thermal.turbo:
       source.kind==="downpipe"?thermal.downpipe:motion.exhaustTemp;
     if(!sources.some(s=>(hot(s)??24)>190))return false;
@@ -11576,68 +11576,289 @@ $("applyShiftReference").addEventListener("click", () => {
     renderer.render(heatPass.scene,heatPass.camera);
     return true;
   }
-  const initThree = () => {
-    if (renderer || typeof THREE === "undefined") return Boolean(renderer);
-    try {
-      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = .76; renderer.outputEncoding=THREE.sRGBEncoding;
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(29, 1.4, 0.1, 100);
+  let isWebGPU = false, TSL = null, webgpuBoot = null;
+  const setupSceneAndLights = (r) => {
+    const T = THREE;
+    r.toneMapping = T.ACESFilmicToneMapping;
+    r.toneMappingExposure = .76;
+    if ("outputColorSpace" in r && T.SRGBColorSpace) r.outputColorSpace = T.SRGBColorSpace;
+    else if ("outputEncoding" in r && T.sRGBEncoding) r.outputEncoding = T.sRGBEncoding;
+    scene = new T.Scene();
+    camera = new T.PerspectiveCamera(29, 1.4, 0.1, 100);
 
-      // Procedural Studio Softbox Environment Map for realistic metallic reflections
-      if (typeof THREE.PMREMGenerator !== "undefined") {
-        const envScene = new THREE.Scene();
-        envScene.background = new THREE.Color(0x0d1016);
-        const stripGeo = new THREE.PlaneGeometry(14, 4);
-        const stripTop = new THREE.Mesh(stripGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+    // Procedural Studio Softbox Environment Map for realistic metallic reflections
+    if (typeof T.PMREMGenerator !== "undefined") {
+      try {
+        const envScene = new T.Scene();
+        envScene.background = new T.Color(0x0d1016);
+        const stripGeo = new T.PlaneGeometry(14, 4);
+        const stripTop = new T.Mesh(stripGeo, new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide }));
         stripTop.position.set(0, 8, 2);
         stripTop.rotation.x = Math.PI * 0.5;
         envScene.add(stripTop);
-        const stripWarm = new THREE.Mesh(stripGeo, new THREE.MeshBasicMaterial({ color: 0xe4e7ef, side: THREE.DoubleSide }));
+        const stripWarm = new T.Mesh(stripGeo, new T.MeshBasicMaterial({ color: 0xe4e7ef, side: T.DoubleSide }));
         stripWarm.position.set(-8, 2, -4);
         stripWarm.rotation.y = Math.PI * 0.5;
         envScene.add(stripWarm);
-        const stripCool = new THREE.Mesh(stripGeo, new THREE.MeshBasicMaterial({ color: 0xc5dbff, side: THREE.DoubleSide }));
+        const stripCool = new T.Mesh(stripGeo, new T.MeshBasicMaterial({ color: 0xc5dbff, side: T.DoubleSide }));
         stripCool.position.set(8, 2, 4);
         stripCool.rotation.y = -Math.PI * 0.5;
         envScene.add(stripCool);
-        const pmrem = new THREE.PMREMGenerator(renderer);
+        const pmrem = new T.PMREMGenerator(r);
         scene.environment = pmrem.fromScene(envScene, 0.04).texture;
         pmrem.dispose();
         stripGeo.dispose();
-      }
+      } catch {}
+    }
 
-      scene.add(new THREE.AmbientLight(0xdbe4f0, 0.55));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 1.95);
-      keyLight.position.set(6, 9, 7);
-      scene.add(keyLight);
+    scene.add(new T.AmbientLight(0xdbe4f0, 0.55));
+    const keyLight = new T.DirectionalLight(0xffffff, 1.95);
+    keyLight.position.set(6, 9, 7);
+    scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight(0xffeacf, 1.4);
-      rimLight.position.set(-7, 4, -6);
-      scene.add(rimLight);
+    const rimLight = new T.DirectionalLight(0xffeacf, 1.4);
+    rimLight.position.set(-7, 4, -6);
+    scene.add(rimLight);
 
-      const coolFill = new THREE.DirectionalLight(0xc2d7ff, 0.95);
-      coolFill.position.set(5, -5, -4);
-      scene.add(coolFill);
+    const coolFill = new T.DirectionalLight(0xc2d7ff, 0.95);
+    coolFill.position.set(5, -5, -4);
+    scene.add(coolFill);
 
-      combLight = new THREE.PointLight(0xff7728, 0, 7);
-      combLight.position.set(0, 1.1, 0);
-      scene.add(combLight);
+    combLight = new T.PointLight(0xff7728, 0, 7);
+    combLight.position.set(0, 1.1, 0);
+    scene.add(combLight);
 
-      modelFrame = new THREE.Group();
-      scene.add(modelFrame);
-      engineRoot = new THREE.Group();
-      mountFrame = new THREE.Group();
-      installation=new THREE.Group();supportFrame=new THREE.Group();
-      installation.add(engineRoot,supportFrame);
-      modelFrame.add(installation,mountFrame);
+    modelFrame = new T.Group();
+    scene.add(modelFrame);
+    engineRoot = new T.Group();
+    mountFrame = new T.Group();
+    installation = new T.Group(); supportFrame = new T.Group();
+    installation.add(engineRoot, supportFrame);
+    modelFrame.add(installation, mountFrame);
+    lastW = 0; lastH = 0; currentSig = ""; lastSceneKey = "";
+  };
+
+  const initWebGLFallback = () => {
+    if (renderer || typeof THREE === "undefined") return Boolean(renderer);
+    try {
+      isWebGPU = false;
+      const r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+      renderer = r;
+      setupSceneAndLights(r);
       return true;
     } catch {
       renderer = null;
       return false;
     }
   };
+
+  const initThree = () => {
+    if (renderer) return true;
+    if (navigator.gpu) {
+      if (!webgpuBoot) {
+        webgpuBoot = (async () => {
+          try {
+            const W = await import("https://cdn.jsdelivr.net/npm/three@0.175.0/build/three.webgpu.js");
+            const r = new W.WebGPURenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+            await r.init();
+            window.THREE = W;
+            TSL = W.TSL;
+            isWebGPU = true;
+            renderer = r;
+            setupSceneAndLights(r);
+          } catch (err) {
+            console.warn("WebGPU init failed, falling back to WebGL2:", err);
+            initWebGLFallback();
+          }
+        })();
+      }
+      return false;
+    }
+    return initWebGLFallback();
+  };
+
+  // --- TSL NodeMaterial factories for native WebGPU rendering ---
+  function makeWebGPUGasMat(color, hotFlow, curveTex, steps, length, startDist, event, strokeStart, balance, fadeStart, fadeEnd) {
+    const T = THREE, N = TSL;
+    const uHeat = N.uniform(0), uTravel = N.uniform(0), uTravelShift = N.uniform(0);
+    const uMergedBase = N.uniform(.3), uPulses = N.uniform(3);
+    const tint = N.vec3(...new T.Color(color).toArray());
+    const invW = 1 / (steps + 1);
+    const progress = N.fract(N.positionLocal.x.add(uTravelShift));
+    const u = progress.mul(steps);
+    const k0 = N.min(N.float(steps - 1), N.floor(u));
+    const f = u.sub(k0);
+    const u0 = k0.add(.5).mul(invW);
+    const u1 = k0.add(1.5).mul(invW);
+    const s0 = N.texture(curveTex, N.vec2(u0, 1 / 6)).xyz;
+    const s1 = N.texture(curveTex, N.vec2(u1, 1 / 6)).xyz;
+    const n0 = N.texture(curveTex, N.vec2(u0, .5)).xyz;
+    const b0 = N.texture(curveTex, N.vec2(u0, 5 / 6)).xyz;
+    const wp = N.mix(s0, s1, f).add(n0.mul(N.positionLocal.y)).add(b0.mul(N.positionLocal.z));
+    const upstream = uTravel.sub(N.float(startDist).add(progress.mul(length)).div(.45));
+    let op;
+    if (event < 0) {
+      op = balance
+        ? N.float(.45)
+        : uMergedBase.add(N.float(1).sub(uMergedBase).mul(N.pow(N.max(0, N.sin(upstream.mul(uPulses).mul(.5))), 1.4)));
+    } else {
+      const phase = N.mod(upstream.sub(strokeStart), 12.5663706);
+      op = N.step(phase, 3.14159265).mul(N.pow(N.max(0, N.sin(phase)), .65));
+    }
+    const fS = fadeStart ? N.min(1, progress.mul(length * 8)) : N.float(1);
+    const fE = fadeEnd ? N.min(1, N.float(1).sub(progress).mul(length * 8)) : N.float(1);
+    const parcel = op.mul(N.min(fS, fE));
+    const warmth = N.exp(N.max(0, wp.z.negate().sub(1)).negate().div(11));
+    const t = N.clamp(uHeat.mul(warmth), 0, 1);
+    const cool = N.vec3(.50, .56, .63), warm = N.vec3(.82, .38, .14), hot = N.vec3(1, .50, .10), blaze = N.vec3(1, .86, .42);
+    const thermCol = N.mix(
+      N.mix(cool, warm, N.clamp(t.div(.33), 0, 1)),
+      N.mix(hot, blaze, N.clamp(t.sub(.72).div(.28), 0, 1)),
+      N.smoothstep(.30, .74, t)
+    );
+    const col = hotFlow ? thermCol : tint;
+    const disc = N.float(1).sub(N.smoothstep(.20, .50, N.length(N.pointUV.sub(.5))));
+    const mat = new T.PointsNodeMaterial({ transparent: true, depthWrite: false, sizeAttenuation: true });
+    mat.positionNode = wp;
+    mat.colorNode = col;
+    mat.opacityNode = parcel.mul(disc).mul(.92);
+    mat.sizeNode = N.float(.065);
+    mat.uniforms = { heat: uHeat, uTravel, uTravelShift, uMergedBase, uPulses, uCurve: { value: curveTex } };
+    return mat;
+  }
+
+  function makeWebGPUCylinderGasMat(isFour, sideSignVal, seedVal) {
+    const T = THREE, N = TSL;
+    const uPhase = N.uniform(0), uPower = N.uniform(0), uAspect = N.uniform(1);
+    const uFlow = N.uniform(0), uSparkLead = N.uniform(.2), uBurnTime = N.uniform(1);
+    const PI = 3.14159265;
+    const period = isFour ? 4 * PI : 2 * PI;
+    const lp = N.positionLocal;
+    const depth = N.max(0, N.float(.5).sub(lp.y));
+    const age = N.mix(uPhase.add(uSparkLead), uPhase.sub(N.float(period).sub(uSparkLead)), N.step(N.float(period).sub(uSparkLead), uPhase));
+    const burnWindow = N.min(1, N.step(N.float(period).sub(uSparkLead), uPhase).add(N.float(1).sub(N.step((isFour ? 1.12 : .68) * PI, uPhase))));
+    const lit = burnWindow.mul(N.step(.003, uPower));
+    const t = N.clamp(age.div(N.max(.01, uBurnTime)), 0, 1);
+    const massBurned = N.float(1).sub(N.exp(N.pow(t, 2.5).mul(-5)));
+    const front = N.mix(.02, N.sqrt(N.float(1).add(uAspect.mul(uAspect))).add(.10), N.pow(N.max(.0001, massBurned), 1 / 3));
+    const v = N.vec3(lp.x, depth.mul(uAspect), lp.z);
+    const wrinkle = N.sin(v.x.mul(13).add(seedVal)).mul(N.sin(v.z.mul(17).sub(seedVal))).mul(N.sin(v.y.mul(11).add(t.mul(2))));
+    const dist = N.length(v).add(N.float(.008).add(t.mul(.045)).mul(wrinkle));
+    const body = N.float(1).sub(N.smoothstep(front.sub(.06), front.add(.04), dist));
+    const rim = N.exp(N.pow(N.abs(dist.sub(front)).div(N.float(.035).add(t.mul(.04))), 2).negate()).mul(N.float(1).sub(N.smoothstep(.82, 1, t)));
+    const kernel = N.exp(N.dot(v, v).div(.008).negate()).mul(N.float(1).sub(N.smoothstep(.02, .22, t)));
+    const expansion = N.exp(N.max(0, age.sub(uBurnTime)).mul(-.58));
+    const wallLoss = N.float(1).sub(N.smoothstep(.84, 1, N.length(lp.xz)).mul(.35));
+    const hot = body.mul(wallLoss).mul(lit);
+    const edge = rim.mul(wallLoss).mul(lit);
+    const spark = kernel.mul(lit);
+    const fireCol = N.mix(
+      N.mix(N.vec3(.55, .045, .006), N.vec3(1, .38, .035), expansion),
+      N.vec3(1, .84, .30),
+      N.clamp(edge.mul(2.2), 0, 1)
+    ).mix(N.vec3(.78, .92, 1), N.clamp(spark.mul(1.8), 0, 1));
+    const fireAlpha = hot.mul(.88).mul(expansion).add(edge.mul(1.05)).add(spark.mul(1.1)).mul(N.clamp(N.float(.45).add(uPower.mul(.55)), 0, 1));
+    let finalCol = fireCol, finalAlpha = fireAlpha;
+    if (isFour) {
+      const fresh = N.smoothstep(1.92 * PI, 2.19 * PI, uPhase);
+      const port = N.mix(1, -1, fresh).mul(sideSignVal);
+      const axis = lp.x.sub(port.mul(N.float(.57).sub(depth.mul(.55))));
+      const jet = N.sin(depth.mul(13).sub(uPhase.mul(8)).add(seedVal).add(lp.z.mul(3)));
+      const flow = N.exp(axis.mul(axis).mul(-4.5).sub(lp.z.mul(lp.z).mul(2.5))).mul(N.float(.66).add(jet.mul(.34))).mul(N.abs(N.sin(uPhase)));
+      const intake = N.smoothstep(1.92 * PI, 2.16 * PI, uPhase).mul(N.float(1).sub(N.smoothstep(2.90 * PI, 3.15 * PI, uPhase)));
+      const compress = N.smoothstep(2.90 * PI, 3.20 * PI, uPhase).mul(N.float(1).sub(N.smoothstep(3.92 * PI, 4 * PI, uPhase)));
+      const exhaust = N.smoothstep(.80 * PI, 1.20 * PI, uPhase).mul(N.float(1).sub(fresh));
+      const compRatio = N.clamp(uPhase.sub(3 * PI).div(PI), 0, 1);
+      const intakeCol = N.mix(N.vec3(.22, .76, 1), N.vec3(.55, .90, 1), compress.mul(N.float(.35).add(compRatio.mul(.55))));
+      const exhaustCol = N.mix(N.vec3(.78, .32, .08), N.vec3(.52, .38, .28), N.clamp(uPhase.sub(PI).div(PI), 0, 1));
+      const base = N.mix(intakeCol, exhaustCol, exhaust).add(N.vec3(.18, .26, .32).mul(flow).mul(intake.add(compress.mul(.5))));
+      const intakeVis = N.float(.24).add(flow.mul(.34)).mul(intake).add(N.float(.20).add(compRatio.mul(.26)).mul(compress));
+      const exhaustVis = N.float(.16).add(flow.mul(.14)).mul(exhaust);
+      const gasAlpha = N.max(intakeVis, exhaustVis).mul(uFlow);
+      finalCol = N.mix(base, fireCol, N.smoothstep(.02, .32, fireAlpha));
+      finalAlpha = N.max(fireAlpha, gasAlpha);
+    }
+    const mat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide });
+    mat.colorNode = finalCol;
+    mat.opacityNode = N.min(.93, finalAlpha);
+    mat.uniforms = {
+      four: N.uniform(isFour ? 1 : 0), sideSign: N.uniform(sideSignVal), phase: uPhase,
+      power: uPower, aspect: uAspect, seed: N.uniform(seedVal), flowActive: uFlow,
+      sparkLead: uSparkLead, burnTime: uBurnTime
+    };
+    return mat;
+  }
+
+  function makeWebGPUFlowCloudMat() {
+    const T = THREE, N = TSL;
+    const pixelScale = N.uniform(700);
+    const pSize = N.attribute("particleSize", "float");
+    const pAlpha = N.attribute("particleAlpha", "float");
+    const pHeat = N.attribute("particleHeat", "float");
+    const d = N.length(N.pointUV.sub(.5).mul(2));
+    const wispy = N.float(1).sub(N.smoothstep(.05, 1, d));
+    const col = N.mix(N.vec3(.76, .80, .85), N.vec3(1, .88, .55), N.step(1.15, pHeat));
+    const mat = new T.PointsNodeMaterial({ transparent: true, depthWrite: false, sizeAttenuation: true });
+    mat.colorNode = col;
+    mat.opacityNode = wispy.mul(wispy).mul(pAlpha);
+    mat.sizeNode = pSize.mul(1.8);
+    mat.uniforms = { pixelScale };
+    return mat;
+  }
+
+  function makeWebGPUFlameMat() {
+    const T = THREE, N = TSL;
+    const uAge = N.uniform(0), uPower = N.uniform(0), uSeed = N.uniform(0);
+    const q = N.positionLocal;
+    const z = N.clamp(N.float(1).sub(q.z).mul(.5), 0, 1);
+    const n = N.sin(q.x.mul(10).add(q.z.mul(8)).add(uSeed)).mul(N.sin(q.y.mul(9).sub(uAge.mul(22)))).mul(.24);
+    const rad = N.float(.62).add(N.sin(N.min(1, z.mul(2)).mul(3.14159)).mul(.34)).mul(N.pow(N.max(.001, N.float(1).sub(z)), .65));
+    const dist = N.length(q.xy);
+    const density = N.float(1).sub(N.smoothstep(rad.mul(.42), rad.mul(1.18), dist.add(n))).mul(N.smoothstep(0, .04, z)).mul(N.float(1).sub(N.smoothstep(.74, 1, z)));
+    const mach = N.pow(N.max(0, N.cos(z.mul(24).sub(uAge.mul(36)).sub(uSeed))), 3.5).mul(N.float(1).sub(N.smoothstep(.05, .52, z))).mul(N.smoothstep(0, .03, z));
+    const blue = N.vec3(.22, .52, 1).add(N.vec3(.65, .85, 1).mul(mach));
+    const orange = N.mix(N.vec3(1, .54, .10), N.vec3(.92, .12, .015), z);
+    const col = N.mix(blue, orange, N.smoothstep(.08, .36, z)).mix(N.vec3(1, .94, .72), N.clamp(density.mul(density).mul(N.float(1).sub(z)).mul(.75).add(mach.mul(.55)), 0, 1));
+    const mat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+    mat.colorNode = col;
+    mat.opacityNode = N.clamp(density.add(mach.mul(.45)).mul(uPower).mul(.85), 0, .92);
+    mat.uniforms = { uAge, uPower, uSeed };
+    return mat;
+  }
+
+  function makeWebGPURotaryCombMat(R, e) {
+    const T = THREE, N = TSL;
+    const uShaft = N.uniform(0), uPower = N.uniform(0), uRadius = N.uniform(R), uEcc = N.uniform(e);
+    const PI = 3.14159265;
+    const phase = N.mod(uShaft.add(4 * PI), 2 * PI);
+    const age = N.mix(phase.add(.24), phase.sub(2 * PI - .24), N.step(2 * PI - .24, phase));
+    const burnWindow = N.min(1, N.step(2 * PI - .24, phase).add(N.float(1).sub(N.step(2.45, phase))));
+    const center = N.vec2(N.cos(uShaft), N.sin(uShaft)).mul(uEcc);
+    const spark = N.vec2(0, uRadius.sub(uEcc).mul(.96));
+    const pocket = N.smoothstep(.47, .58, N.dot(N.normalize(spark.sub(center)), N.normalize(N.positionLocal.xy.sub(center))));
+    const t = N.clamp(age.div(.82), 0, 1);
+    const frac = N.float(1).sub(N.exp(N.pow(t, 2.5).mul(-5)));
+    const front = uRadius.mul(N.float(.018).add(N.pow(N.max(.0001, frac), 1 / 3).mul(1.48)));
+    const d = N.length(N.positionLocal.xy.sub(spark));
+    const hot = N.float(1).sub(N.smoothstep(front.sub(uRadius.mul(.06)), front.add(uRadius.mul(.025)), d));
+    const rim = N.exp(N.pow(N.abs(d.sub(front)).div(uRadius.mul(.045)), 2).negate()).mul(N.float(1).sub(N.smoothstep(.82, 1, t)));
+    const cooling = N.exp(N.max(0, age.sub(.82)).mul(-1.2));
+    const col = N.mix(N.vec3(.48, .035, .003), N.vec3(1, .24, .012), cooling).mix(N.vec3(1, .72, .22), rim);
+    const mat = new T.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide });
+    mat.colorNode = col;
+    mat.opacityNode = N.min(.94, hot.mul(.85).mul(cooling).add(rim).mul(uPower).mul(burnWindow).mul(pocket));
+    mat.uniforms = { shaft: uShaft, power: uPower, radius: uRadius, ecc: uEcc };
+    return mat;
+  }
+
+  function upgradeExhaustFlowForWebGPU() {
+    if (!isWebGPU) return;
+    if (flowCloud) { flowCloud.material?.dispose?.(); flowCloud.material = makeWebGPUFlowCloudMat(); }
+    for (const grp of flameGroups) {
+      const jet = grp.children[0];
+      if (jet) { jet.material?.dispose?.(); jet.material = makeWebGPUFlameMat(); }
+    }
+  }
 
   const clearGroup = (grp) => {
     while (grp.children.length) {
@@ -11742,7 +11963,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
     radS[j]=radius*Math.sin(theta);
   }
   const hotFlow=color===0xff873d;
-  const useGpu=Boolean(renderer?.capabilities?.isWebGL2);
+  const useGpu=isWebGPU || Boolean(renderer?.capabilities?.isWebGL2);
   const geo=new T.BufferGeometry();
   const strokeStart=event*Math.PI/180+stroke*Math.PI;
   let coords=null, visibility=null, dots=null, gpuUniforms=null;
@@ -11775,50 +11996,56 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
     const seeds=new Float32Array(capacity*3);
     for(let j=0;j<capacity;j++){const j3=j*3;seeds[j3]=prog0[j];seeds[j3+1]=radC[j];seeds[j3+2]=radS[j];}
     geo.setAttribute("position",new T.BufferAttribute(seeds,3));
-    gpuUniforms={
-      tint:{value:new T.Color(color)},pixel:{value:Math.min(2.5,window.devicePixelRatio||1)},
-      heat:{value:0},hotFlow:{value:hotFlow?1:0},
-      uCurve:{value:curveTex},uSteps:{value:steps},uLen:{value:length},
-      uStartDist:{value:startDist},uEvent:{value:event},uStrokeStart:{value:strokeStart},
-      uBalance:{value:balance?1:0},uFadeStart:{value:fadeStart?1:0},uFadeEnd:{value:fadeEnd?1:0},
-      uTravel:{value:0},uTravelShift:{value:0},uMergedBase:{value:.3},uPulses:{value:3}
-    };
-    dots=new T.Points(geo,new T.ShaderMaterial({
-      uniforms:gpuUniforms,
-      vertexShader:`uniform float pixel,uSteps,uLen,uStartDist,uEvent,uStrokeStart,uBalance,uFadeStart,uFadeEnd,uTravel,uTravelShift,uMergedBase,uPulses;
-        uniform sampler2D uCurve;
-        varying float warmth,parcel;
-        void main(){
-          float progress=fract(position.x+uTravelShift);
-          float u=progress*uSteps;
-          float k0=min(uSteps-1.,floor(u));
-          float f=u-k0;
-          float invW=1./(uSteps+1.);
-          float u0=(k0+.5)*invW;
-          float u1=(k0+1.5)*invW;
-          vec3 s0=texture2D(uCurve,vec2(u0,1./6.)).xyz;
-          vec3 s1=texture2D(uCurve,vec2(u1,1./6.)).xyz;
-          vec3 n0=texture2D(uCurve,vec2(u0,.5)).xyz;
-          vec3 b0=texture2D(uCurve,vec2(u0,5./6.)).xyz;
-          vec3 wp=mix(s0,s1,f)+n0*position.y+b0*position.z;
-          float upstream=uTravel-(uStartDist+progress*uLen)/.45;
-          float op;
-          if(uEvent<0.){
-            op=uBalance>.5 ? .45 : uMergedBase+(1.-uMergedBase)*pow(max(0.,sin(upstream*uPulses*.5)),1.4);
-          }else{
-            float phase=mod(upstream-uStrokeStart,12.5663706);
-            op=phase<3.14159265 ? pow(max(0.,sin(phase)),.65) : 0.;
-          }
-          float fS=uFadeStart>.5 ? min(1.,progress*uLen*8.) : 1.;
-          float fE=uFadeEnd>.5 ? min(1.,(1.-progress)*uLen*8.) : 1.;
-          parcel=op*min(fS,fE);
-          warmth=exp(-max(0.,-wp.z-1.)/11.);
-          vec4 p=modelViewMatrix*vec4(wp,1.);
-          gl_Position=projectionMatrix*p;
-          gl_PointSize=pixel*clamp(20./max(1.,-p.z),1.8,3.3);
-        }`,
-      fragmentShader:fragShader,transparent:true,depthWrite:false
-    }));
+    if(isWebGPU){
+      const mat=makeWebGPUGasMat(color,hotFlow,curveTex,steps,length,startDist,event,strokeStart,balance,fadeStart,fadeEnd);
+      gpuUniforms=mat.uniforms;
+      dots=new T.Points(geo,mat);
+    }else{
+      gpuUniforms={
+        tint:{value:new T.Color(color)},pixel:{value:Math.min(2.5,window.devicePixelRatio||1)},
+        heat:{value:0},hotFlow:{value:hotFlow?1:0},
+        uCurve:{value:curveTex},uSteps:{value:steps},uLen:{value:length},
+        uStartDist:{value:startDist},uEvent:{value:event},uStrokeStart:{value:strokeStart},
+        uBalance:{value:balance?1:0},uFadeStart:{value:fadeStart?1:0},uFadeEnd:{value:fadeEnd?1:0},
+        uTravel:{value:0},uTravelShift:{value:0},uMergedBase:{value:.3},uPulses:{value:3}
+      };
+      dots=new T.Points(geo,new T.ShaderMaterial({
+        uniforms:gpuUniforms,
+        vertexShader:`uniform float pixel,uSteps,uLen,uStartDist,uEvent,uStrokeStart,uBalance,uFadeStart,uFadeEnd,uTravel,uTravelShift,uMergedBase,uPulses;
+          uniform sampler2D uCurve;
+          varying float warmth,parcel;
+          void main(){
+            float progress=fract(position.x+uTravelShift);
+            float u=progress*uSteps;
+            float k0=min(uSteps-1.,floor(u));
+            float f=u-k0;
+            float invW=1./(uSteps+1.);
+            float u0=(k0+.5)*invW;
+            float u1=(k0+1.5)*invW;
+            vec3 s0=texture2D(uCurve,vec2(u0,1./6.)).xyz;
+            vec3 s1=texture2D(uCurve,vec2(u1,1./6.)).xyz;
+            vec3 n0=texture2D(uCurve,vec2(u0,.5)).xyz;
+            vec3 b0=texture2D(uCurve,vec2(u0,5./6.)).xyz;
+            vec3 wp=mix(s0,s1,f)+n0*position.y+b0*position.z;
+            float upstream=uTravel-(uStartDist+progress*uLen)/.45;
+            float op;
+            if(uEvent<0.){
+              op=uBalance>.5 ? .45 : uMergedBase+(1.-uMergedBase)*pow(max(0.,sin(upstream*uPulses*.5)),1.4);
+            }else{
+              float phase=mod(upstream-uStrokeStart,12.5663706);
+              op=phase<3.14159265 ? pow(max(0.,sin(phase)),.65) : 0.;
+            }
+            float fS=uFadeStart>.5 ? min(1.,progress*uLen*8.) : 1.;
+            float fE=uFadeEnd>.5 ? min(1.,(1.-progress)*uLen*8.) : 1.;
+            parcel=op*min(fS,fE);
+            warmth=exp(-max(0.,-wp.z-1.)/11.);
+            vec4 p=modelViewMatrix*vec4(wp,1.);
+            gl_Position=projectionMatrix*p;
+            gl_PointSize=pixel*clamp(20./max(1.,-p.z),1.8,3.3);
+          }`,
+        fragmentShader:fragShader,transparent:true,depthWrite:false
+      }));
+    }
   }else{
     coords=new T.BufferAttribute(new Float32Array(capacity*3),3);
     geo.setAttribute("position",coords);
@@ -12681,7 +12908,7 @@ function assembleMotor(p,spec,outer){
       cyl(bank,iron,0,deck+.006,z,.012,.042,"y",10);
       // The scaled volume is always below the deck and above the moving crown.
       // Resolve the flame front along the view ray inside the cylindrical bore.
-      const gas=new T.ShaderMaterial({
+      const gas=isWebGPU ? makeWebGPUCylinderGasMat(p.cycle===4,out,c.id*2.17) : new T.ShaderMaterial({
         transparent:true,depthWrite:false,
         uniforms:{four:{value:p.cycle===4?1:0},sideSign:{value:out},phase:{value:0},power:{value:0},aspect:{value:1},seed:{value:c.id*2.17},flowActive:{value:0},sparkLead:{value:.2},burnTime:{value:1}},
         vertexShader:`
@@ -15576,6 +15803,7 @@ function assembleMotor(p,spec,outer){
       if(isExterior)addEngineMounts(.86+radius/2+(spec.family==="S55"?.36:0),length,spec.family==="S55"?-1.66:-1.29);
       batchStaticExhaust(mountFrame);
       createExhaustFlow();
+      upgradeExhaustFlowForWebGPU();
       fitModel();
       return;
     }
@@ -15585,6 +15813,7 @@ function assembleMotor(p,spec,outer){
     if(showExhaust) addFullExhaust(p,[[1.62*scale,-.43,0]],p.cylinders*.94*scale/2);
     batchStaticExhaust(mountFrame);
     createExhaustFlow();
+    upgradeExhaustFlowForWebGPU();
     fitModel();
   };
 // Eccentric shaft, epitrochoid housings and independent rotor phases.
@@ -15648,7 +15877,7 @@ function rotaryAssembly(p,spec,outer){
     // the three pockets as it moves, keeping combustion within the chamber.
     let combMat=null,combPlane=null;
     if(!outer){
-      combMat=new T.ShaderMaterial({
+      combMat=isWebGPU ? makeWebGPURotaryCombMat(R,e) : new T.ShaderMaterial({
         transparent:true,depthWrite:false,side:T.DoubleSide,
         uniforms:{shaft:{value:0},power:{value:0},radius:{value:R},ecc:{value:e}},
         vertexShader:`
@@ -15782,7 +16011,11 @@ function rotaryAssembly(p,spec,outer){
     const dt = Math.min(0.12, elapsed);
     lastT = now;
 
-    if (!renderer) initThree();
+    if (!renderer) {
+      initThree();
+      rafId = requestAnimationFrame(loop);
+      return;
+    }
 
     const p = trial||engine;
     if (gasKeyEl.hidden !== isExterior) gasKeyEl.hidden = isExterior;
@@ -15843,7 +16076,7 @@ function rotaryAssembly(p,spec,outer){
       lastHudT = now;
       if (p !== cachedFamP) { cachedFamP = p; cachedFam = engineArchitecture(p).family; }
       setText(heatEl,"heat",`歧管外壁 ${Math.round(egt)} °C`);
-      setText(badgeEl,"badge",layoutLabel(p));
+      setText(badgeEl,"badge",layoutLabel(p)+(isWebGPU?" · WebGPU":""));
       setText(rpmEl,"rpm",Math.round(rpm).toLocaleString("en-US"));
       setText(boostEl,"boost",p.aspiration === "turbo"
         ? `${curBoost >= 0 ? "+" : ""}${curBoost.toFixed(2)} bar`
