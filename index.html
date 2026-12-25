@@ -13721,7 +13721,7 @@ function assembleMotor(p,spec,outer){
         }
       }
     }else flow(spent,headerRadius,[world(rows[port.b],sign*radius*.52,deck+.03,port.z),...path,
-      ...(s63||Math.abs(offset)>.001?[outlet]:[])],port,1);
+      ...(turbos||s63||Math.abs(offset)>.001?[outlet]:[])],port,1);
   }
   const exhaustExit=(i,[x,y,z])=>{
     const d=x>0?1:-1;
@@ -14119,7 +14119,14 @@ function assembleMotor(p,spec,outer){
           }
         }
       }
-      downPaths.push({exit:V(endX,outletY,endZ),pts:[[x,turbos?y:y+.24,turbos?z-.28:z-.14],...down]});
+      const dpHead=bankHeaders
+        ?[[x,y+.24,z+1.35],[x,y+.24,z+.75],[x,y+.24,z+.15],[x,y+.24,z-.14]]
+        :family==="S63"
+        ?[[x,y-.23,z-.19],[x,y-.06,z-.26],[x,y,z-.32]]
+        :turbos
+        ?[[x,y+.34,z-.195],[x,y+.16,z-.24],[x,y,z-.28]]
+        :[[x,y+.24,z-.14]];
+      downPaths.push({exit:V(endX,outletY,endZ),pts:[...dpHead,...down]});
     }
   }
   if(outer && family==="S85"){
