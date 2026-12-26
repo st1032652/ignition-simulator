@@ -16210,10 +16210,11 @@ function rotaryAssembly(p,spec,outer){
       const straightRaceExh = p.model?.rearCan==="straight" && p.model?.resonator==="straight";
       if (flowActiveNow && (p.burble?.wotFlame || straightRaceExh) && throttle > .78) {
         const rpmFrac = rpm / Math.max(1000, p.redline || 7500);
-        if (rpmFrac > .66) {
-          const wotRatio = Math.min(1, (rpmFrac - .66) / .34) * Math.min(1, (throttle - .74) / .26);
-          const flicker = .66 + .34 * Math.sin(now * .057) * Math.cos(now * .031);
-          recordExhaustBurst(.48 + 1.08 * wotRatio * flicker);
+        if (rpmFrac > .62) {
+          const wotRatio = Math.min(1, (rpmFrac - .62) / .38) * Math.min(1, (throttle - .74) / .26);
+          const flicker = .68 + .32 * Math.sin(now * .057) * Math.cos(now * .031);
+          recordExhaustBurst(.62 + 1.18 * wotRatio * flicker);
+          lastExhaustBurst.time -= 75;
         }
       }
       updateExhaustFlow(Math.min(.05,dt),rpm,throttle,flowActiveNow,h);
