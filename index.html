@@ -2191,28 +2191,28 @@ class MotorSynth {
     const isTurbo = config.aspiration === "turbo";
     const red = config.redline ?? 7500;
     const raspBoost = .85 + .45 * Math.min(1, config.raspMix ?? .45);
-    let f1, f2, f3, db1 = 3.5, db2 = 4.5 * raspBoost, db3 = 4.0 * raspBoost;
+    let f1, f2, f3, db1 = 2.0, db2 = 2.8 * raspBoost, db3 = 2.4 * raspBoost;
     if (config.s54Stock) {
-      // E46 M3 S54 I6: unmistakable tinny stainless collector rasp + metallic zing
-      f1 = 340; f2 = 1080; f3 = 2450; db1 = 3.0; db2 = 6.2; db3 = 5.5;
+      // E46 M3 S54 I6: natural broadband stainless rasp + upper-mid clarity (no narrow honk)
+      f1 = 340; f2 = 1120; f3 = 2350; db1 = 1.6; db2 = 3.4; db3 = 3.2;
     } else if (cyls === 10 && !isTurbo) {
-      // E60 M5 S85 / V10 NA: F1-style upper-mid wail + razor-sharp high-RPM shriek
-      f1 = 310; f2 = 1220; f3 = 2950; db1 = 3.2; db2 = 6.5; db3 = 7.0;
+      // E60 M5 S85 / V10 NA: F1-style upper-mid wail + high-RPM clarity
+      f1 = 300; f2 = 1180; f3 = 2750; db1 = 1.8; db2 = 3.6; db3 = 3.8;
     } else if (cyls === 6 && !isTurbo && red >= 8600) {
       // 991.2/992 GT3 RS 4.0 Flat-6: dry motorsport bark + 9,000 RPM titanium howl
-      f1 = 330; f2 = 1140; f3 = 2850; db1 = 3.2; db2 = 6.4; db3 = 6.8;
+      f1 = 320; f2 = 1100; f3 = 2650; db1 = 1.8; db2 = 3.5; db3 = 3.6;
     } else if (cyls === 8 && !isTurbo && red >= 8000) {
       // E92 M3 S65 4.0 V8: tight high-revving V8 punch + 8,400 RPM scream
-      f1 = 255; f2 = 880; f3 = 2250; db1 = 4.5; db2 = 5.5; db3 = 5.2;
+      f1 = 250; f2 = 880; f3 = 2150; db1 = 2.4; db2 = 3.2; db3 = 3.0;
     } else if (cyls === 8 && !isTurbo) {
-      // C63 M156 6.2 V8 & big-displacement NA V8: deep muscle chest + throaty AMG bark
-      f1 = 190; f2 = 560; f3 = 1520; db1 = 6.0; db2 = 5.8; db3 = 3.8;
+      // C63 M156 6.2 V8 & big-displacement NA V8: deep muscle chest + throaty bark
+      f1 = 185; f2 = 560; f3 = 1480; db1 = 3.2; db2 = 3.2; db3 = 2.2;
     } else if (config.f90HotV || (cyls === 8 && isTurbo)) {
       // F90 M5 S63 Hot-V Twin-Turbo V8: deep dense V8 rumble + mid roar
-      f1 = 180; f2 = 520; f3 = 1420; db1 = 5.5; db2 = 4.8; db3 = 3.4;
+      f1 = 175; f2 = 520; f3 = 1400; db1 = 3.0; db2 = 2.6; db3 = 2.0;
     } else if (cyls === 6 && isTurbo) {
       // F80 S55 / S58 / B58 Turbo I6: dense turbo I6 body + equal-length midpipe rasp
-      f1 = 235; f2 = 840; f3 = 1920; db1 = 4.2; db2 = 5.6; db3 = 4.6;
+      f1 = 230; f2 = 840; f3 = 1880; db1 = 2.2; db2 = 3.2; db3 = 2.6;
     } else {
       f1 = Math.max(180, Math.min(460, (config.body ?? 147) * 2.15));
       f2 = Math.max(680, Math.min(1550, (config.rasp ?? 720) * 1.28));
@@ -2226,9 +2226,9 @@ class MotorSynth {
       return { a, b, g, w: linearAdd / peakGain, y1: 0, y2: 0 };
     };
     this.exhaustFormants = Array.from({length: 2}, (_, s) => [
-      makeFormant(f1 * (s ? 1.03 : .97), f1 * .22, db1),
-      makeFormant(f2 * (s ? .97 : 1.03), f2 * .19, db2),
-      makeFormant(f3 * (s ? 1.02 : .98), f3 * .18, db3)
+      makeFormant(f1 * (s ? 1.03 : .97), f1 * .40, db1),
+      makeFormant(f2 * (s ? .97 : 1.03), f2 * .38, db2),
+      makeFormant(f3 * (s ? 1.02 : .98), f3 * .36, db3)
     ]);
     this.releaseFrames = 0;
     this.releaseSmoothing = 1 - Math.exp(-1 / (this.rate * .036));
@@ -3237,15 +3237,16 @@ class MotorSynth {
           continue;
         }
         if (config.s54Stock) {
-          // The stock S54 silencer spreads the pressure front over several
-          // paths. A damped broadband response avoids a sustained pitched ring.
+          // Stock S54: smooth warm inline-6 at idle, transitioning into crisp metallic
+          // Section 1/2 stainless rasp from 3,000 RPM to 8,000 RPM under load.
           bank.s54Body += (reflected - bank.s54Body) * this.s54BodyAlpha;
           bank.s54Damping += (bank.s54Body - bank.s54Damping) * this.s54DampingAlpha;
+          const raspWindow = Math.max(0, Math.min(1, (rpm - 2400) / 3400)) * (.35 + .65 * load);
           const turbulent = this.exhaustTurbulence * Math.abs(transmitted) *
-            (.20 + .48 * charge) * (1 - .55 * this.overrun);
-          bank.fundamental = (1.25 * transmitted + 1.05 * bank.s54Body +
-            .65 * bank.s54Damping) * balance;
-          bank.formant = (.18 * edge + .35 * turbulent) * balance;
+            (.20 + .55 * charge + .35 * raspWindow) * (1 - .55 * this.overrun);
+          bank.fundamental = (1.15 * transmitted + (.95 - .25 * raspWindow) * bank.s54Body +
+            (.60 - .25 * raspWindow) * bank.s54Damping) * balance;
+          bank.formant = ((.18 + .58 * raspWindow) * edge + (.35 + .25 * raspWindow) * turbulent) * balance;
           continue;
         }
         const chest = this.excite(bank.chamber, reflected);
@@ -3611,9 +3612,10 @@ class MotorSynth {
         }
         const coldExhaust = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
         if (config.s54Stock) {
-          // The stock rear silencer attenuates the sharp collector harmonics.
+          // Stock rear silencer stays smooth at idle and opens up crisp collector harmonics above 3,000 RPM.
           bank.s54Silencer += (exhaust - bank.s54Silencer) * this.outAlpha;
-          exhaust = .16 * exhaust + .84 * bank.s54Silencer;
+          const s54Open = .16 + .38 * Math.max(0, Math.min(1, (rpm - 2600) / 4200)) * (.4 + .6 * load);
+          exhaust = s54Open * exhaust + (1 - s54Open) * bank.s54Silencer;
         }
         bank.outlet+=(exhaust-bank.outlet)*this.outAlpha;
         const raw = (bank.outlet+bank.bypass) * (config.exhaustLevel ?? 1) * this.exhaustGain * coldExhaust * level +
@@ -4837,7 +4839,7 @@ const stockEngines = [
       pipeDamping:.14,pipeReflection:.56,pipeReturn:.38,
       mufflerHz:11200,openOutletHz:10600,closedMufflerHz:1420,
       valveType:2,valveDefault:1,valveClosed:.52,valveOpen:1.22,
-      eqBass:-.4,eqMid:2.6,eqTreble:1.8,eqLowSplit:190,eqHighSplit:1650,highPass:44,
+      eqBass:1.2,eqMid:1.4,eqTreble:1.0,eqLowSplit:180,eqHighSplit:1650,highPass:34,
       exhaustLevel:1.38,overrunLevel:.24,
       mechanical:.26,cycleVariation:.075,idleJitter:.06,stereo:.52,blowoff:0}
   }),
