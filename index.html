@@ -11802,12 +11802,15 @@ $("applyShiftReference").addEventListener("click", () => {
     while (grp.children.length) {
       const ch = grp.children[0];
       grp.remove(ch);
-      if (ch.geometry) ch.geometry.dispose();
-      ch.material?.map?.dispose(); ch.material?.bumpMap?.dispose();
+      if (ch.geometry && !ch.geometry.userData?.shared) ch.geometry.dispose();
       ch.material?.uniforms?.uCurve?.value?.dispose?.();
       if (ch.material) {
-        if (Array.isArray(ch.material)) ch.material.forEach((m) => m.dispose());
-        else ch.material.dispose();
+        if (Array.isArray(ch.material)) ch.material.forEach((m) => {
+          if (!m?.userData?.shared) { m?.map?.dispose(); m?.bumpMap?.dispose(); m?.dispose(); }
+        });
+        else if (!ch.material.userData?.shared) {
+          ch.material.map?.dispose(); ch.material.bumpMap?.dispose(); ch.material.dispose();
+        }
       }
       if(ch.isInstancedMesh)ch.dispose();
       if (ch.children && ch.children.length) clearGroup(ch);
@@ -12235,6 +12238,8 @@ function assembleMotor(p,spec,outer){
       baffleWallMat:new T.MeshLambertMaterial({color:0x686e75,side:T.DoubleSide}),
       packingWoolMat:new T.MeshBasicMaterial({map:woolTex,color:0xd8b272,transparent:true,opacity:.36,depthWrite:false})
     };
+    for(const g of Object.values(geos))g.userData.shared=true;
+    for(const m of Object.values(mats))m.userData.shared=true;
     return window.__exhaustInternalAssets={honeycombFace,honeycombSide,perfPipe,woolTex,geos,mats};
   })();
   const {catMonolithSide,catMonolithFace,perfCoreMat,baffleWallMat,packingWoolMat}=internalAssets.mats;
@@ -15766,9 +15771,9 @@ function assembleMotor(p,spec,outer){
     const isSkipped=(o)=>{for(let p=o;p;p=p.parent)if(skip.has(p))return true;return false};
     parent.traverse(o=>{
       if(!o.isMesh || !o.visible || !o.userData.exhaust || isSkipped(o))return;
-      if(o.isInstancedMesh || !o.geometry || o.geometry.attributes.color)return;
+      if(o.isInstancedMesh || !o.geometry || o.geometry.attributes.color || o.geometry.userData?.shared)return;
       const m=o.material;
-      if(!m || Array.isArray(m) || m.isShaderMaterial)return;
+      if(!m || Array.isArray(m) || m.isShaderMaterial || m.map)return;
       if(!sets.has(m))sets.set(m,[]);
       sets.get(m).push(o);
     });
