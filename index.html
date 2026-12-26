@@ -3620,8 +3620,11 @@ class MotorSynth {
           downpipeWhistle * (config.exhaustLevel ?? 1) * this.exhaustGain +
           starterSound * (side === 0 ? .94 : 1);
         // 2x oversampled (96 kHz) asymmetric exhaust shockwave steepening + exact-dB 3-band metallic pipe formants.
+        // Gate shockwave & high-frequency metallic ring by exhaust gas energy so low-pressure idle stays warm and organic (never buzzy/electronic).
         const rpmRatio = Math.min(1, rpm / Math.max(1000, config.redline || 7500));
-        const shockDrive = (.48 + 1.15 * load + .85 * rpmRatio) *
+        const gasEnergy = Math.min(1, load * 1.15 + Math.max(0, rpmRatio - .14) * 1.10);
+        const idleSoft = idleInfluence * idleInfluence * Math.max(0, 1 - load * 2.8);
+        const shockDrive = (1.35 * gasEnergy * gasEnergy + .45 * load) *
           (config.valveType ? .40 + .60 * this.exhaustValve : 1);
         const rawPrev = this.shockPrev[side];
         this.shockPrev[side] = raw;
@@ -3631,13 +3634,20 @@ class MotorSynth {
         let shaped = (s0 + s1) * .5;
         const ef = this.exhaustFormants[side];
         let formantSum = 0;
+        const hiGate = .12 + .88 * gasEnergy;
         for (let k = 0; k < 3; k++) {
           const m = ef[k];
           const y = m.a * m.y1 + m.b * m.y2 + m.g * shaped;
           m.y2 = m.y1; m.y1 = y;
-          formantSum += y * m.w;
+          formantSum += y * m.w * (k === 0 ? (.55 + .45 * gasEnergy) : hiGate);
         }
-        shaped = (shaped + formantSum * (.55 + .45 * load)) * .78;
+        shaped = (shaped + formantSum * (.42 + .58 * gasEnergy)) * .76;
+        // At low-pressure idle, round off sharp synthetic high-frequency buzz and add subtle breathing air chuff.
+        this.idleWarmLP[side] += (shaped - this.idleWarmLP[side]) * this.idleWarmAlpha;
+        if (idleSoft > .001) {
+          const chuff = this.exhaustTurbulence * Math.abs(this.idleWarmLP[side]) * .28 * idleSoft;
+          shaped = shaped + (this.idleWarmLP[side] - shaped) * (idleSoft * .62) + chuff;
+        }
         const signal = this.hp * (this.highpass[side] + shaped - this.previous[side]);
         this.previous[side] = shaped;
         this.highpass[side] = signal;
