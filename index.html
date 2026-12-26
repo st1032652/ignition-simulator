@@ -2299,7 +2299,7 @@ class MotorSynth {
       bank.collectorLoad = bank.scavenge = 0;
       bank.radiation = 0;
       bank.s54Silencer = 0;
-      bank.s54Body = bank.s54Damping = bank.v12Warm = 0;
+      bank.s54Body = bank.s54Damping = bank.v12Warm = bank.v12Low = 0;
       bank.canMode = this.acousticMode(Math.max(84, Math.min(190, config.body * bodyScale * .88)), 112);
       bank.canPressure = bank.canOpf = bank.openBody = bank.canDamping = bank.canLining = 0;
       // Optional downstream acoustic stages keep independent histories per bank.
@@ -2341,6 +2341,7 @@ class MotorSynth {
     this.s54BodyAlpha=1-this.decay(420);
     this.s54DampingAlpha=1-this.decay(920);
     this.v12WarmAlpha=1-this.decay(950);
+    this.v12LowAlpha=1-this.decay(480);
     this.openOutletAlpha = 1 - this.decay(config.openOutletHz ?? 6200);
     this.closedMufflerAlpha = 1 - this.decay(config.closedMufflerHz || 1450);
     this.opfAlpha = 1 - this.decay(config.opfHz ?? 1450);
@@ -2930,6 +2931,12 @@ class MotorSynth {
           this.deposit(bank.events, transit - offset, v12Port * (.48 + .28 * highRev));
           this.deposit(bank.events, transit + blowSpread * .44 - offset, v12Port * (.35 - .15 * highRev));
           this.deposit(bank.events, transit + blowSpread - offset, v12Port * (.17 - .13 * highRev));
+          // High-Mach 6-into-1 collector merge harmonic reflection (+30 deg CA half-interval):
+          // physically generates the signature Ferrari F140HB 12th-order soaring scream above 4,500 RPM under load.
+          const merge12 = Math.max(0, Math.min(1, (rpm - 4200) / 4800)) * (.25 + .75 * Math.min(1, charge)) * (1 - .90 * this.overrun);
+          if (merge12 > .02) {
+            this.deposit(bank.events, transit + 30 * samplesPerDeg - offset, v12Port * (.32 * merge12));
+          }
         } else if (config.vEngine) {
           // True V-engine crank-angle blowdown + crank-angle collector back-pressure collision.
           // Keep ONE unified blowdown front per cylinder (no secondary +52 deg spike that would octave-double V8 pitch!).
@@ -3609,7 +3616,8 @@ class MotorSynth {
           // Turbulence follows the pressure front and dies out on lift.
           const rush = this.exhaustTurbulence * Math.abs(exhaustPulse) *
             (.025 + .14 * load) * (config.exhaustFlow ?? .32) * bypassShare;
-          const direct = bank.openBody + (attack * (1.42 + .22 * charge) + rush) * (1 - soften);
+          const openDrive = Math.min(1, .34 + .52 * charge + .68 * rpmNormal) * (1 - .48 * this.overrun);
+          const direct = bank.openBody + (attack * (1.42 + .22 * charge) * openDrive + rush) * (1 - soften);
           bank.openOutlet += (direct - bank.openOutlet) * this.openOutletAlpha;
           const closedScale = .72 * Math.max(.25, Math.min(1.2, config.valveClosed ?? .55));
           exhaust = bank.canLining * closedScale +
@@ -3624,6 +3632,13 @@ class MotorSynth {
           bank.s54Silencer += (exhaust - bank.s54Silencer) * this.outAlpha;
           const s54Open = .16 + .38 * Math.max(0, Math.min(1, (rpm - 2600) / 4200)) * (.4 + .6 * load);
           exhaust = s54Open * exhaust + (1 - s54Open) * bank.s54Silencer;
+        } else if (config.v12Na) {
+          // Low-velocity exhaust gas at idle & low-RPM decel naturally softens fixed header-comb teeth,
+          // opening 100% wide as throttle or RPM climbs into the F140HB singing band.
+          bank.v12Low += (exhaust - bank.v12Low) * this.v12LowAlpha;
+          const v12Open = Math.min(1, .28 + .72 * Math.max(0, Math.min(1, (rpm - 1100) / 2400)) + .58 * charge) *
+            (1 - .46 * this.overrun * Math.max(0, 1 - rpm / 4200));
+          exhaust = v12Open * exhaust + (1 - v12Open) * bank.v12Low;
         }
         bank.outlet+=(exhaust-bank.outlet)*this.outAlpha;
         const raw = (bank.outlet+bank.bypass) * (config.exhaustLevel ?? 1) * this.exhaustGain * coldExhaust * level +
