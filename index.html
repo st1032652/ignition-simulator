@@ -2095,6 +2095,8 @@ class MotorSynth {
     this.rearDistPos = 0;
     this.rearDistLP = [0, 0];
     this.bayHeaderLP = [0, 0];
+    this.idleWarmLP = [0, 0];
+    this.idleWarmAlpha = 1 - Math.exp(-2 * Math.PI * 560 / this.rate);
     this.rearDistAlpha = 1 - Math.exp(-2 * Math.PI * 1150 / this.rate);
     this.bayHeaderAlpha = 1 - Math.exp(-2 * Math.PI * 1450 / this.rate);
     this.extSpaceAlpha = 1 - Math.exp(-2 * Math.PI * 2600 / this.rate);
@@ -2836,8 +2838,8 @@ class MotorSynth {
         // Pumped air and fired gas traverse the same header and resonant pipe.
         const pumping = this.starterMotion > 0 && !shuttingDown
           ? .046 * starter.compression * this.starterMotion * (1 - this.ignition) * this.cylinderLoad : 0;
-        // Subtle cycle-to-cycle flame-front timing jitter (breaks synthetic periodicity without drifting crank angle).
-        const flameJitter = (this.random() - .5) * this.rate * ((config.s65NaV8 ? .00056 : .00018) + .00048 * idleInfluence) * (config.cycleVariation ?? .14);
+        // Organic cycle-to-cycle flame-front timing jitter (stronger at idle to break synthetic clockwork periodicity).
+        const flameJitter = (this.random() - .5) * this.rate * ((config.s65NaV8 ? .00056 : .00022) + .00105 * idleInfluence * idleInfluence) * Math.max(.12, config.cycleVariation ?? .14);
         const transit = Math.max(2, (this.headerDelay[event] + (crossedHeader ? this.rate * .00029 : 0)) * Math.sqrt(this.delayScale) + flameJitter);
         const returnDrive = Math.max(-3, Math.min(3, bank.returnPressure * 3));
         const returnSquared = returnDrive * returnDrive;
