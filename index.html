@@ -2185,54 +2185,10 @@ class MotorSynth {
     this.brushSpeed = 1;
     this.compressionDrag = 0;
     this.pendingIgnition = false;
-    // 2x oversampled (96 kHz) asymmetric shockwave & exact-dB calibrated 3-band real-car exhaust formants.
+    // Pure physical waveguide state: previous sample for slope-coupled jet shear + 115 Hz idle Helmholtz chest warmth.
     this.shockPrev = [0, 0];
-    const cyls = config.banks?.length ?? 6;
-    const isTurbo = config.aspiration === "turbo";
-    const red = config.redline ?? 7500;
-    const raspBoost = .85 + .45 * Math.min(1, config.raspMix ?? .45);
-    let f1, f2, f3, db1 = 2.0, db2 = 2.8 * raspBoost, db3 = 2.4 * raspBoost;
-    if (config.s54Stock) {
-      // E46 M3 S54 I6: raw tearing stainless mid-band (no shrill 2.3 kHz electronic buzz)
-      f1 = 260; f2 = 760; f3 = 1380; db1 = 1.8; db2 = 3.0; db3 = 1.8;
-    } else if (cyls === 12 && !isTurbo) {
-      // Ferrari 812 Competizione F140HB 6.5L NA V12: warm 6.5L V12 chest + operatic mid-high wail (no shrill electronic spike)
-      f1 = 310; f2 = 1040; f3 = 2180; db1 = 2.0; db2 = 2.6; db3 = 1.8;
-    } else if (cyls === 10 && !isTurbo) {
-      // E60 M5 S85 / V10 NA: F1-style upper-mid wail + high-RPM clarity
-      f1 = 300; f2 = 1180; f3 = 2750; db1 = 1.8; db2 = 3.6; db3 = 3.8;
-    } else if (cyls === 6 && !isTurbo && red >= 8600) {
-      // 991.2/992 GT3 RS 4.0 Flat-6: dry motorsport bark + 9,000 RPM titanium howl
-      f1 = 320; f2 = 1100; f3 = 2650; db1 = 1.8; db2 = 3.5; db3 = 3.6;
-    } else if (cyls === 8 && !isTurbo && red >= 8000) {
-      // E92 M3 S65 4.0 V8: tight high-revving V8 punch + 8,400 RPM scream
-      f1 = 250; f2 = 880; f3 = 2150; db1 = 2.4; db2 = 3.2; db3 = 3.0;
-    } else if (cyls === 8 && !isTurbo) {
-      // C63 M156 6.2 V8 & big-displacement NA V8: deep muscle chest + throaty bark
-      f1 = 185; f2 = 560; f3 = 1480; db1 = 3.2; db2 = 3.2; db3 = 2.2;
-    } else if (config.f90HotV || (cyls === 8 && isTurbo)) {
-      // F90 M5 S63 Hot-V Twin-Turbo V8: deep dense V8 rumble + mid roar
-      f1 = 175; f2 = 520; f3 = 1400; db1 = 3.0; db2 = 2.6; db3 = 2.0;
-    } else if (cyls === 6 && isTurbo) {
-      // F80 S55 / S58 / B58 Turbo I6: dense turbo I6 body + equal-length midpipe rasp
-      f1 = 230; f2 = 840; f3 = 1880; db1 = 2.2; db2 = 3.2; db3 = 2.6;
-    } else {
-      f1 = Math.max(180, Math.min(460, (config.body ?? 147) * 2.15));
-      f2 = Math.max(680, Math.min(1550, (config.rasp ?? 720) * 1.28));
-      f3 = Math.max(1750, Math.min(3400, f2 * 2.15 + (red > 8000 ? 380 : 0)));
-    }
-    const makeFormant = (freq, bw, boostDb) => {
-      const [a, b, g] = this.resonator(freq, bw);
-      const r = this.decay(bw), w0 = 2 * Math.PI * freq / this.rate;
-      const peakGain = 1 / Math.max(.05, Math.sqrt(1 + r * r - 2 * r * Math.cos(2 * w0)));
-      const linearAdd = Math.pow(10, boostDb / 20) - 1;
-      return { a, b, g, w: linearAdd / peakGain, y1: 0, y2: 0 };
-    };
-    this.exhaustFormants = Array.from({length: 2}, (_, s) => [
-      makeFormant(f1 * (s ? 1.03 : .97), f1 * .40, db1),
-      makeFormant(f2 * (s ? .97 : 1.03), f2 * .38, db2),
-      makeFormant(f3 * (s ? 1.02 : .98), f3 * .36, db3)
-    ]);
+    this.idleBodyLP = [0, 0];
+    this.idleBodyAlpha = 1 - this.decay(115);
     this.releaseFrames = 0;
     this.releaseSmoothing = 1 - Math.exp(-1 / (this.rate * .036));
     this.freewheelSpeed = 0;
@@ -3300,10 +3256,8 @@ class MotorSynth {
         let tiWall = 0;
         if (ti > 0) {
           const tiGate = (.20 + .80 * Math.min(1.2, charge)) * (1 - .74 * this.overrun);
-          const tiDrive = (transmitted * .62 + ring * .82) * (1 + .72 * ti);
-          const asym = Math.tanh(tiDrive + .11 * charge) - Math.tanh(.11 * charge) - tiDrive * .68;
-          const wallAir = (ring * .42 + edge * .58) * (.32 + .68 * Math.abs(this.exhaustTurbulence));
-          tiWall = (asym * .52 + wallAir * .48) * ti * tiGate * (.72 + .48 * sharpness);
+          const wallAir = (ring * .38 + edge * .62) * (.35 + .65 * Math.abs(this.exhaustTurbulence));
+          tiWall = wallAir * ti * tiGate * (.68 + .42 * sharpness);
         }
         bank.formant = (ring * (1.65 + .30 * sharpness) * twinResonance + edge * (1.22 - .54 * sharpness) +
           shell * config.edge * (2.45 + 2.0 * sharpness + 1.5 * tip) * twinResonance + tiWall * 1.45) * (config.raspMix ?? 1) * balance;
@@ -3630,41 +3584,20 @@ class MotorSynth {
         const raw = (bank.outlet+bank.bypass) * (config.exhaustLevel ?? 1) * this.exhaustGain * coldExhaust * level +
           downpipeWhistle * (config.exhaustLevel ?? 1) * this.exhaustGain +
           starterSound * (side === 0 ? .94 : 1);
-        // 2x oversampled (96 kHz) hot-gas non-linear steepening + High-Mach turbulent exhaust jet shear (480-2,950 Hz) + 3-band pipe formants.
-        // Realistic gas-dynamic steepening (never hard-clipped synth buzz) paired with velocity-coupled aerodynamic shear turbulence.
+        // Pure full-gain physical waveguide output + deep 115 Hz idle Helmholtz chest warmth + velocity-coupled High-Mach jet shear.
+        // Zero static waveshaping and zero fixed-frequency synth formant ringing.
         const rpmRatio = Math.min(1, rpm / Math.max(1000, config.redline || 7500));
-        const gasEnergy = Math.min(1, load * 1.15 + Math.max(0, rpmRatio - .14) * 1.10);
-        const idleSoft = idleInfluence * idleInfluence * Math.max(0, 1 - load * 2.8);
+        const gasEnergy = Math.min(1, load * 1.10 + Math.max(0, rpmRatio - .22) * 1.05);
         const valveFlow = config.valveType ? .42 + .58 * this.exhaustValve : 1;
-        const shockDrive = (.38 * gasEnergy * gasEnergy + .16 * load) *
-          valveFlow * (config.s54Stock ? .45 : 1) * (1 + .26 * this.exhaustTurbulence);
         const rawPrev = this.shockPrev[side];
         this.shockPrev[side] = raw;
-        const rawMid = (rawPrev + raw) * .5;
-        const s0 = rawMid + shockDrive * (Math.tanh(rawMid * 2.2) * Math.abs(rawMid) * .48 + rawMid * rawMid * .34) / (1 + Math.abs(rawMid) * 1.4);
-        const s1 = raw + shockDrive * (Math.tanh(raw * 2.2) * Math.abs(raw) * .48 + raw * raw * .34) / (1 + Math.abs(raw) * 1.4);
-        // High-Mach collector & tailpipe jet shear turbulence (480-2,950 Hz broadband air rip modulated by firing pressure fronts)
-        const jetBand = (this.air - this.exhaustAirHigh) * 2.85 + (this.flowNoise - this.air) * 1.35;
-        const frontSlope = Math.abs(raw) + 2.1 * Math.abs(raw - rawPrev) + .14 * gasEnergy * gasEnergy;
-        const machShear = jetBand * frontSlope * gasEnergy * Math.sqrt(gasEnergy) *
-          (config.exhaustFlow ?? .42) * valveFlow * (1 - .55 * this.overrun) * (config.s54Stock ? .18 : .95);
-        let shaped = (s0 + s1) * .5 + machShear;
-        const ef = this.exhaustFormants[side];
-        let formantSum = 0;
-        const hiGate = .12 + .88 * gasEnergy;
-        for (let k = 0; k < 3; k++) {
-          const m = ef[k];
-          const y = m.a * m.y1 + m.b * m.y2 + m.g * shaped;
-          m.y2 = m.y1; m.y1 = y;
-          formantSum += y * m.w * (k === 0 ? (.55 + .45 * gasEnergy) : hiGate);
-        }
-        shaped = (shaped + formantSum * (.42 + .58 * gasEnergy)) * .76;
-        // At low-pressure idle, round off sharp synthetic high-frequency buzz and add subtle breathing air chuff.
-        this.idleWarmLP[side] += (shaped - this.idleWarmLP[side]) * this.idleWarmAlpha;
-        if (idleSoft > .001) {
-          const chuff = this.exhaustTurbulence * Math.abs(this.idleWarmLP[side]) * .28 * idleSoft;
-          shaped = shaped + (this.idleWarmLP[side] - shaped) * (idleSoft * .62) + chuff;
-        }
+        this.idleBodyLP[side] += (raw - this.idleBodyLP[side]) * this.idleBodyAlpha;
+        const idleFullness = this.idleBodyLP[side] * (.30 * idleInfluence * (1 - .5 * load));
+        const jetBand = (this.air - this.exhaustAirHigh) * 2.15 + (this.flowNoise - this.air) * .95;
+        const frontSlope = Math.abs(raw) + 1.65 * Math.abs(raw - rawPrev) + .10 * gasEnergy * gasEnergy;
+        const machShear = jetBand * frontSlope * gasEnergy * gasEnergy *
+          (config.exhaustFlow ?? .40) * valveFlow * (1 - .55 * this.overrun) * (config.s54Stock ? .15 : .82);
+        const shaped = raw + idleFullness + machShear;
         const signal = this.hp * (this.highpass[side] + shaped - this.previous[side]);
         this.previous[side] = shaped;
         this.highpass[side] = signal;
@@ -3983,39 +3916,6 @@ class EngineAudio {
     this.setSpatial(this.spatialEnabled);
     this.spatialPositionApplied = false;
     this.setSpatialPosition(this.listeningPosition, this.rearEngine);
-    // Hardware-accelerated acoustic micro-IR (36 ms): adds realistic exhaust-exit diffraction
-    // and air/surface scatter without latency or echo.
-    let irWet = null;
-    if (typeof context.createConvolver === "function") {
-      try {
-        const sr = context.sampleRate, len = Math.max(256, Math.round(sr * .050));
-        const irBuf = context.createBuffer(2, len, sr);
-        let seed = 0x51a7c3d1;
-        const rnd = () => { seed = (1664525 * seed + 1013904223) >>> 0; return (seed / 2147483648) - 1; };
-        for (let ch = 0; ch < 2; ch++) {
-          const d = irBuf.getChannelData(ch);
-          let lp = 0;
-          const taps = ch === 0 ? [0.0014, 0.0034, 0.0068, 0.0118, 0.0195, 0.0315] : [0.0018, 0.0041, 0.0079, 0.0136, 0.0224, 0.0358];
-          for (const t of taps) {
-            const idx = Math.min(len - 1, Math.round(t * sr));
-            d[idx] += (t < .005 ? .62 : .36) * Math.exp(-t * 72);
-          }
-          for (let i = 0; i < len; i++) {
-            const t = i / sr;
-            const env = Math.exp(-t * 82) * (1 - Math.exp(-t * 1100));
-            const n = rnd() * env * .28 + d[i];
-            lp += (n - lp) * (.26 + .38 * Math.exp(-t * 95));
-            d[i] = lp;
-          }
-        }
-        const conv = context.createConvolver();
-        conv.normalize = true;
-        conv.buffer = irBuf;
-        irWet = context.createGain();
-        irWet.gain.value = .30;
-        this.mixPad.connect(conv).connect(irWet).connect(headroom);
-      } catch {}
-    }
     gain.connect(this.mixFilters[0]).connect(this.mixFilters[1])
       .connect(this.mixFilters[2]).connect(this.mixPad).connect(headroom).connect(ceiling).connect(this.analyser)
       .connect(this.mediaDestination ?? context.destination);
