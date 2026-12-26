@@ -12168,7 +12168,7 @@ function assembleMotor(p,spec,outer){
   hotTurbine.emissiveIntensity=0;
   hotDownpipe.emissive.set(0xb52b04);
   hotDownpipe.emissiveIntensity=0;
-  // Shared procedural cutaway internals (cached textures + shared unit geometries + fast non-PBR materials for mobile FPS)
+  // Shared procedural cutaway internals (full-res cached textures + PBR materials + shared unit geometries, guarded by userData.shared)
   const internalAssets=(()=>{
     if(window.__exhaustInternalAssets)return window.__exhaustInternalAssets;
     const mk=(w,h,draw)=>{
@@ -12178,83 +12178,93 @@ function assembleMotor(p,spec,outer){
       tx.wrapS=tx.wrapT=T.RepeatWrapping;tx.colorSpace=T.SRGBColorSpace;
       return tx;
     };
-    const honeycombFace=mk(128,128,(ctx,w,h)=>{
-      ctx.fillStyle="#8a7f72";ctx.fillRect(0,0,w,h);
+    const honeycombFace=mk(256,256,(ctx,w,h)=>{
+      ctx.fillStyle="#7c7368";ctx.fillRect(0,0,w,h);
       ctx.fillStyle="#181513";
-      const r=5.5,dx=r*1.732,dy=r*1.5;
+      const r=7.5,dx=r*1.732,dy=r*1.5;
       for(let row=-1;row<h/dy+2;row++)for(let col=-1;col<w/dx+2;col++){
         const cx=col*dx+(row&1?dx*.5:0),cy=row*dy;
         ctx.beginPath();
         for(let k=0;k<6;k++){
           const a=k*Math.PI/3+Math.PI/6;
-          const px=cx+Math.cos(a)*(r*.76),py=cy+Math.sin(a)*(r*.76);
+          const px=cx+Math.cos(a)*(r*.78),py=cy+Math.sin(a)*(r*.78);
           k?ctx.lineTo(px,py):ctx.moveTo(px,py);
         }
         ctx.closePath();ctx.fill();
       }
     });
-    const honeycombSide=mk(64,64,(ctx,w,h)=>{
-      ctx.fillStyle="#6c6358";ctx.fillRect(0,0,w,h);
+    const honeycombSide=mk(128,128,(ctx,w,h)=>{
+      ctx.fillStyle="#575049";ctx.fillRect(0,0,w,h);
       for(let x=0;x<w;x+=4){
-        ctx.fillStyle=x%8===0?"#24201c":"#887e70";
+        ctx.fillStyle=x%8===0?"#24201c":"#72695f";
         ctx.fillRect(x,0,2,h);
       }
-      // Subtle ceramic thermal mat edge bands baked into side texture (zero extra transparent mesh overdraw)
-      ctx.fillStyle="rgba(220,208,186,0.65)";
-      ctx.fillRect(0,0,w,6);ctx.fillRect(0,h-6,w,6);
     });
-    const perfPipe=mk(128,128,(ctx,w,h)=>{
-      ctx.fillStyle="#a6adb2";ctx.fillRect(0,0,w,h);
+    const perfPipe=mk(256,256,(ctx,w,h)=>{
+      ctx.fillStyle="#9da3a8";ctx.fillRect(0,0,w,h);
       ctx.fillStyle="#14171b";
-      const sx=12,sy=12;
+      const sx=16,sy=16;
       for(let y=0;y<h;y+=sy)for(let x=0;x<w;x+=sx){
         const ox=(Math.round(y/sy)&1)?sx*.5:0;
-        ctx.beginPath();ctx.arc((x+ox)%w,y+sy*.5,3.2,0,Math.PI*2);ctx.fill();
+        ctx.beginPath();ctx.arc((x+ox)%w,y+sy*.5,4.2,0,Math.PI*2);ctx.fill();
       }
     });
     perfPipe.repeat.set(3,3);
-    const woolTex=mk(64,64,(ctx,w,h)=>{
-      ctx.fillStyle="#c0985c";ctx.fillRect(0,0,w,h);
-      for(let i=0;i<140;i++){
-        ctx.strokeStyle=i%2===0?"#d8b67c":"#967342";
-        ctx.lineWidth=1;ctx.beginPath();
-        const x=(i*23)%w,y=(i*31)%h;
-        ctx.moveTo(x,y);ctx.lineTo(x+((i*13)%16)-8,y+((i*17)%14)-7);ctx.stroke();
+    const woolTex=mk(128,128,(ctx,w,h)=>{
+      ctx.fillStyle="#b89258";ctx.fillRect(0,0,w,h);
+      for(let i=0;i<360;i++){
+        ctx.strokeStyle=i%3===0?"#d4b278":i%3===1?"#916f3f":"#c6a066";
+        ctx.lineWidth=1.2;ctx.beginPath();
+        const x=(i*37)%w,y=(i*53)%h;
+        ctx.moveTo(x,y);ctx.lineTo(x+((i*19)%24)-12,y+((i*29)%18)-9);ctx.stroke();
       }
     });
     woolTex.repeat.set(2,2);
     const geos={
-      cyl:new T.CylinderGeometry(1,1,1,16,1,false),
-      cylOpen:new T.CylinderGeometry(1,1,1,14,1,true),
-      woolCyl:new T.CylinderGeometry(1,1,1,14,1,false),
+      cyl:new T.CylinderGeometry(1,1,1,24,1,false),
+      cylOpen:new T.CylinderGeometry(1,1,1,20,1,true),
+      woolCyl:new T.CylinderGeometry(1,1,1,24,1,false),
       box:new T.BoxGeometry(1,1,1),
-      ring:new T.RingGeometry(.54,1,16),
-      circ:new T.CircleGeometry(1,16)
+      ring:new T.RingGeometry(.54,1,24),
+      circ:new T.CircleGeometry(1,24),
+      torus:new T.TorusGeometry(1,.11,8,20)
     };
     const mats={
-      catMonolithSide:new T.MeshLambertMaterial({map:honeycombSide,emissive:0xd93806,emissiveIntensity:0}),
-      catMonolithFace:new T.MeshLambertMaterial({map:honeycombFace,emissive:0xe8480a,emissiveIntensity:0}),
-      perfCoreMat:new T.MeshLambertMaterial({map:perfPipe}),
-      baffleWallMat:new T.MeshLambertMaterial({color:0x686e75,side:T.DoubleSide}),
-      packingWoolMat:new T.MeshBasicMaterial({map:woolTex,color:0xd8b272,transparent:true,opacity:.36,depthWrite:false})
+      catMonolithSide:new T.MeshStandardMaterial({map:honeycombSide,metalness:.32,roughness:.72,emissive:0xd93806,emissiveIntensity:0}),
+      catMonolithFace:new T.MeshStandardMaterial({map:honeycombFace,metalness:.28,roughness:.76,emissive:0xe8480a,emissiveIntensity:0}),
+      catMatWrap:new T.MeshStandardMaterial({color:0xd8ccb8,metalness:.05,roughness:.92,transparent:true,opacity:.62}),
+      perfCoreMat:new T.MeshStandardMaterial({map:perfPipe,metalness:.80,roughness:.36}),
+      baffleWallMat:new T.MeshStandardMaterial({color:0x636970,metalness:.78,roughness:.44,side:T.DoubleSide}),
+      packingWoolMat:new T.MeshStandardMaterial({map:woolTex,color:0xd4ad6a,metalness:.04,roughness:.94,transparent:true,opacity:.42,depthWrite:false})
     };
     for(const g of Object.values(geos))g.userData.shared=true;
     for(const m of Object.values(mats))m.userData.shared=true;
     return window.__exhaustInternalAssets={honeycombFace,honeycombSide,perfPipe,woolTex,geos,mats};
   })();
-  const {catMonolithSide,catMonolithFace,perfCoreMat,baffleWallMat,packingWoolMat}=internalAssets.mats;
+  const {catMonolithSide,catMonolithFace,catMatWrap,perfCoreMat,baffleWallMat,packingWoolMat}=internalAssets.mats;
   const internalGeos=internalAssets.geos;
   const addCatalystCore=(parent,radius,len,tagExhaust=false)=>{
-    const rBrick=radius*.86, brickLen=len*.34, gapOff=len*.20;
+    const rBrick=radius*.82, rWrap=radius*.90, brickLen=len*.32, gapOff=len*.20;
     for(const sign of [-1,1]){
       const brick=new T.Mesh(internalGeos.cyl,[catMonolithSide,catMonolithFace,catMonolithFace]);
       brick.scale.set(rBrick,brickLen,rBrick);
       brick.position.y=sign*gapOff;
       if(tagExhaust)brick.userData.exhaust=true;
       parent.add(brick);
+      const wrap=new T.Mesh(internalGeos.cylOpen,catMatWrap);
+      wrap.scale.set(rWrap,brickLen*.96,rWrap);
+      wrap.position.y=sign*gapOff;
+      if(tagExhaust)wrap.userData.exhaust=true;
+      parent.add(wrap);
+      const ring=new T.Mesh(internalGeos.torus,baffleWallMat);
+      ring.rotation.x=Math.PI/2;
+      ring.scale.set(rBrick*.98,rBrick*.98,rBrick*.55);
+      ring.position.y=sign*(gapOff+brickLen*.52);
+      if(tagExhaust)ring.userData.exhaust=true;
+      parent.add(ring);
     }
   };
-  window.__exhaustInternals={catMonolithSide,catMonolithFace,perfCoreMat,baffleWallMat,packingWoolMat,internalGeos,addCatalystCore};
+  window.__exhaustInternals={catMonolithSide,catMonolithFace,catMatWrap,perfCoreMat,baffleWallMat,packingWoolMat,internalGeos,addCatalystCore};
   // Blackbody incandescence for exhaust headers, turbo hot-side volute, and front downpipe:
   // starts faint dark cherry at ~555–620 °C, vivid cherry red at 680–760 °C, glowing orange at 840 °C+.
   const heatPatinaColor=new T.Color(0x997453).convertSRGBToLinear();
@@ -14835,25 +14845,17 @@ function assembleMotor(p,spec,outer){
     const heatTint=isTi && p.model?.exhaustMaterial==="heatTitanium";
     const s63=engineArchitecture(p).family==="S63";
     const frontSteel=s63?0x777b7e:0x818588;
-    const shellCut=(col,op=.26)=>new T.MeshLambertMaterial({color:col,transparent:true,opacity:op,depthWrite:false});
-    const steel=isExterior
-      ?new T.MeshStandardMaterial({color:new T.Color(isTi?0xa9a49a:frontSteel).convertSRGBToLinear(),metalness:.76,roughness:isTi?.32:.52})
-      :shellCut(isTi?0xa9a49a:frontSteel,.24);
+    const steel=new T.MeshStandardMaterial({color:new T.Color(isTi?0xa9a49a:frontSteel).convertSRGBToLinear(),metalness:.76,roughness:isTi?.32:.52});
     const frontPipeMat=downpipeMat && isExterior ? downpipeMat : steel;
-    const brushedTi=isExterior
-      ?new T.MeshStandardMaterial({color:isTi?0xb0aaa0:0x9b9d9e,metalness:.78,roughness:.38})
-      :shellCut(isTi?0xb0aaa0:0x9b9d9e,.26);
-    const seam=isExterior
-      ?new T.MeshStandardMaterial({color:isTi?0x827564:0x777a7c,metalness:.78,roughness:.42})
-      :shellCut(isTi?0x827564:0x777a7c,.30);
-    const weldGold=isExterior
-      ?new T.MeshStandardMaterial({color:0xc98a4b,metalness:.90,roughness:.22})
-      :shellCut(0xc98a4b,.32);
+    const brushedTi=new T.MeshStandardMaterial({color:isTi?0xb0aaa0:0x9b9d9e,metalness:.78,roughness:.38});
+    const seam=new T.MeshStandardMaterial({color:isTi?0x827564:0x777a7c,metalness:.78,roughness:.42});
+    const weldGold=new T.MeshStandardMaterial({color:0xc98a4b,metalness:.90,roughness:.22});
     const dark=new T.MeshStandardMaterial({color:0x141619,metalness:.35,roughness:.68});
     const carbonTip=new T.MeshStandardMaterial({color:0x181b20,metalness:.32,roughness:.44});
     const burntBlue=new T.MeshStandardMaterial({color:0x586778,metalness:.82,roughness:.34});
     const burntGold=weldGold;
     const brassHanger=new T.MeshStandardMaterial({color:0xd8a852,metalness:.85,roughness:.28});
+    if(!isExterior)for(const m of [steel,brushedTi,seam,weldGold]){m.transparent=true;m.opacity=.36;m.depthWrite=false}
     const cutawayTubeMat=!isExterior?new T.MeshBasicMaterial({color:0x9ba7ad,transparent:true,opacity:.14,depthWrite:false}):null;
     const add=(g,m,x,y,z)=>{const o=new T.Mesh(g,m);o.position.set(x,y,z);o.userData.exhaust=true;root.add(o);return o};
     const tube=(points,r,mat=steel,endRadius=r,sealEnd=true,sealStart=true,fadeStart=false,fadeEnd=false,startDist=0)=>{
@@ -15043,13 +15045,17 @@ function assembleMotor(p,spec,outer){
           for(const zOff of [-.18,.18]){
             const pt=add(internalGeos.cylOpen,perfCoreMat,x,y,z+zOff*len);
             pt.scale.set(tubeR,width*.76,tubeR);pt.rotation.z=Math.PI/2;
+            for(const sgn of [-1,1]){
+              const gr=add(internalGeos.torus,baffleWallMat,x+sgn*width*.18,y,z+zOff*len);
+              gr.scale.set(tubeR*1.04,tubeR*1.04,tubeR*1.04);gr.rotation.y=Math.PI/2;
+            }
           }
         }else{
-          // Resonator / oval silencer cutaway: perforated stainless core tube + end bulkheads + fiberglass acoustic packing
+          // Resonator / oval silencer cutaway: perforated stainless core tube + bulkheads + fiberglass acoustic packing
           const coreR=Math.min(width,height)*.24;
           const core=add(internalGeos.cylOpen,perfCoreMat,x,y,z);
           core.scale.set(coreR,len*.98,coreR);core.rotation.x=Math.PI/2;
-          for(const dz of [-.34,.34]){
+          for(const dz of [-.34,0,.34]){
             const plate=add(internalGeos.ring,baffleWallMat,x,y,z+dz*len);
             plate.scale.set(width*.46,height*.46,1);
           }
@@ -15140,6 +15146,10 @@ function assembleMotor(p,spec,outer){
         for(const [dy,dz] of [[.14,-.22],[-.14,.22]]){
           const pt=add(internalGeos.cylOpen,perfCoreMat,0,height+dy,center+dz);
           pt.scale.set(.16,span*.82,.16);pt.rotation.z=Math.PI/2;
+          for(const fraction of [-.18,.18]){
+            const gr=add(internalGeos.torus,baffleWallMat,span*fraction,height+dy,center+dz);
+            gr.scale.set(.165,.165,.165);gr.rotation.y=Math.PI/2;
+          }
         }
         for(const sideSign of [-1,1]){
           const wl=add(internalGeos.woolCyl,packingWoolMat,sideSign*span*.33,height,center);
@@ -15339,6 +15349,10 @@ function assembleMotor(p,spec,outer){
           for(const zOff of [-.18,.18]){
             const pt=add(internalGeos.cylOpen,perfCoreMat,x+cx,y,boxZ+zOff*rawSpanZ);
             pt.scale.set(tubeR,rawSpanX*.76,tubeR);pt.rotation.z=Math.PI/2;
+            for(const sgn of [-1,1]){
+              const gr=add(internalGeos.torus,baffleWallMat,x+cx+sgn*rawSpanX*.19,y,boxZ+zOff*rawSpanZ);
+              gr.scale.set(tubeR*1.04,tubeR*1.04,tubeR*1.04);gr.rotation.y=Math.PI/2;
+            }
           }
         }else{
           // Longitudinal 3-chamber muffler or center resonator box (E60, F10, F90, etc.)
@@ -15350,6 +15364,10 @@ function assembleMotor(p,spec,outer){
           for(const xOff of xOffsets){
             const pt=add(internalGeos.cylOpen,perfCoreMat,x+cx+xOff*rawSpanX,y,boxZ);
             pt.scale.set(tubeR,rawSpanZ*.78,tubeR);pt.rotation.x=Math.PI/2;
+            for(const sgn of [-1,1]){
+              const gr=add(internalGeos.torus,baffleWallMat,x+cx+xOff*rawSpanX,y,boxZ+sgn*rawSpanZ*.19);
+              gr.scale.set(tubeR*1.04,tubeR*1.04,tubeR*1.04);
+            }
           }
         }
       }
