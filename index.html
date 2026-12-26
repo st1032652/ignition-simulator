@@ -4816,18 +4816,18 @@ const stockEngines = [
         sportPlus:{name:"P400",shiftBias:0,downBias:0,traction:1,throttleExponent:1.1,pedalLimit:.79}},driveProfiles:["comfort","sport","sportPlus"]},
     starter:{crankRpm:212,pitch:405,crankTime:.62,flare:840,coldIdle:420,settle:1.25},
     burble:{enabled:0,force:0,count:0,chance:0,lift:0,shift:0,threshold:.85},
-    audio:{midStageMs:4,midStageMix:.05,rearStageMs:7,rearStageMix:.06,order:[1,6,5,10,2,7,3,8,4,9],banks:[0,1,0,1,0,1,0,1,0,1],
+    audio:{midStageMs:3.4,midStageMix:.09,rearStageMs:6.2,rearStageMix:.08,order:[1,6,5,10,2,7,3,8,4,9],banks:[0,1,0,1,0,1,0,1,0,1],
       angles:[0,90,144,234,288,378,432,522,576,666],
       headers:[475,484,458,468,452,464,432,444,446,456],weights:[1,.98,.97,1,.99,.96,.98,1,.97,.99],
-      itb:1,intakeHz:960,intake:1.16,runnerLength:235,filterHz:11200,
-      body:104,bodyMix:1.02,rasp:1240,raspMix:1.44,decay:112,pipes:[.00368,.00380],
-      crossPipe:1,pipeDiameter:65,edge:.34,pulseLength:.54,titaniumWall:.22,
-      pipeDamping:.20,pipeReflection:.40,pipeReturn:.30,
-      mufflerHz:10400,openOutletHz:9800,closedMufflerHz:1350,
-      valveType:2,valveDefault:1,valveClosed:.54,valveOpen:1.16,
-      eqBass:2.0,eqMid:-2.8,eqTreble:3.2,eqLowSplit:165,eqHighSplit:1100,highPass:36,
-      exhaustLevel:1.36,overrunLevel:.10,
-      mechanical:.22,cycleVariation:.085,idleJitter:.065,stereo:.48,blowoff:0}
+      itb:1,intakeHz:1080,intake:1.28,runnerLength:225,filterHz:12400,
+      body:158,bodyMix:1.18,rasp:1380,raspMix:1.68,decay:84,pipes:[.00335,.00339],
+      crossPipe:1,pipeDiameter:65,edge:.48,pulseLength:.42,titaniumWall:.36,
+      pipeDamping:.14,pipeReflection:.56,pipeReturn:.38,
+      mufflerHz:11200,openOutletHz:10600,closedMufflerHz:1420,
+      valveType:2,valveDefault:1,valveClosed:.52,valveOpen:1.22,
+      eqBass:-.4,eqMid:2.6,eqTreble:1.8,eqLowSplit:190,eqHighSplit:1650,highPass:44,
+      exhaustLevel:1.38,overrunLevel:.24,
+      mechanical:.26,cycleVariation:.075,idleJitter:.06,stereo:.52,blowoff:0}
   }),
   // Stock S55 output with the requested equal-length valved midpipe.
   // Preserve the legacy id so existing mileage and selections remain available.
