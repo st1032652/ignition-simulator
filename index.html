@@ -2183,47 +2183,50 @@ class MotorSynth {
     this.brushSpeed = 1;
     this.compressionDrag = 0;
     this.pendingIgnition = false;
-    // 2x oversampled (96 kHz) asymmetric shockwave & per-architecture calibrated 3-band real-car exhaust formants.
+    // 2x oversampled (96 kHz) asymmetric shockwave & exact-dB calibrated 3-band real-car exhaust formants.
     this.shockPrev = [0, 0];
     const cyls = config.banks?.length ?? 6;
     const isTurbo = config.aspiration === "turbo";
     const red = config.redline ?? 7500;
-    const raspBoost = .85 + .55 * Math.min(1, config.raspMix ?? .45);
-    let f1, f2, f3, w1 = .024, w2 = .018 * raspBoost, w3 = .013 * raspBoost;
+    const raspBoost = .85 + .45 * Math.min(1, config.raspMix ?? .45);
+    let f1, f2, f3, db1 = 3.5, db2 = 4.5 * raspBoost, db3 = 4.0 * raspBoost;
     if (config.s54Stock) {
-      // E46 M3 S54 I6: iconic tinny stainless collector rasp + metallic zing
-      f1 = 340; f2 = 1050; f3 = 2450; w1 = .022; w2 = .024; w3 = .017;
+      // E46 M3 S54 I6: unmistakable tinny stainless collector rasp + metallic zing
+      f1 = 340; f2 = 1080; f3 = 2450; db1 = 3.0; db2 = 6.2; db3 = 5.5;
     } else if (cyls === 10 && !isTurbo) {
-      // E60 M5 S85 / V10 NA: F1-style upper-mid wail + high-RPM shriek
-      f1 = 310; f2 = 1180; f3 = 2950; w1 = .022; w2 = .023; w3 = .020;
+      // E60 M5 S85 / V10 NA: F1-style upper-mid wail + razor-sharp high-RPM shriek
+      f1 = 310; f2 = 1220; f3 = 2950; db1 = 3.2; db2 = 6.5; db3 = 7.0;
     } else if (cyls === 6 && !isTurbo && red >= 8600) {
       // 991.2/992 GT3 RS 4.0 Flat-6: dry motorsport bark + 9,000 RPM titanium howl
-      f1 = 330; f2 = 1120; f3 = 2850; w1 = .022; w2 = .023; w3 = .019;
+      f1 = 330; f2 = 1140; f3 = 2850; db1 = 3.2; db2 = 6.4; db3 = 6.8;
     } else if (cyls === 8 && !isTurbo && red >= 8000) {
       // E92 M3 S65 4.0 V8: tight high-revving V8 punch + 8,400 RPM scream
-      f1 = 260; f2 = 880; f3 = 2200; w1 = .025; w2 = .021; w3 = .016;
+      f1 = 255; f2 = 880; f3 = 2250; db1 = 4.5; db2 = 5.5; db3 = 5.2;
     } else if (cyls === 8 && !isTurbo) {
-      // C63 M156 6.2 V8 & big-displacement NA V8: deep muscle chest + throaty bark
-      f1 = 195; f2 = 580; f3 = 1550; w1 = .028; w2 = .022; w3 = .013;
+      // C63 M156 6.2 V8 & big-displacement NA V8: deep muscle chest + throaty AMG bark
+      f1 = 190; f2 = 560; f3 = 1520; db1 = 6.0; db2 = 5.8; db3 = 3.8;
     } else if (config.f90HotV || (cyls === 8 && isTurbo)) {
       // F90 M5 S63 Hot-V Twin-Turbo V8: deep dense V8 rumble + mid roar
-      f1 = 185; f2 = 540; f3 = 1450; w1 = .027; w2 = .019; w3 = .012;
+      f1 = 180; f2 = 520; f3 = 1420; db1 = 5.5; db2 = 4.8; db3 = 3.4;
     } else if (cyls === 6 && isTurbo) {
       // F80 S55 / S58 / B58 Turbo I6: dense turbo I6 body + equal-length midpipe rasp
-      f1 = 240; f2 = 820; f3 = 1850; w1 = .024; w2 = .020; w3 = .014;
+      f1 = 235; f2 = 840; f3 = 1920; db1 = 4.2; db2 = 5.6; db3 = 4.6;
     } else {
       f1 = Math.max(180, Math.min(460, (config.body ?? 147) * 2.15));
       f2 = Math.max(680, Math.min(1550, (config.rasp ?? 720) * 1.28));
       f3 = Math.max(1750, Math.min(3400, f2 * 2.15 + (red > 8000 ? 380 : 0)));
     }
-    const makeFormant = (freq, bw, w) => {
+    const makeFormant = (freq, bw, boostDb) => {
       const [a, b, g] = this.resonator(freq, bw);
-      return { a, b, g, w, y1: 0, y2: 0 };
+      const r = this.decay(bw), w0 = 2 * Math.PI * freq / this.rate;
+      const peakGain = 1 / Math.max(.05, Math.sqrt(1 + r * r - 2 * r * Math.cos(2 * w0)));
+      const linearAdd = Math.pow(10, boostDb / 20) - 1;
+      return { a, b, g, w: linearAdd / peakGain, y1: 0, y2: 0 };
     };
     this.exhaustFormants = Array.from({length: 2}, (_, s) => [
-      makeFormant(f1 * (s ? 1.03 : .97), f1 * .34, w1),
-      makeFormant(f2 * (s ? .97 : 1.03), f2 * .30, w2),
-      makeFormant(f3 * (s ? 1.02 : .98), f3 * .28, w3)
+      makeFormant(f1 * (s ? 1.03 : .97), f1 * .22, db1),
+      makeFormant(f2 * (s ? .97 : 1.03), f2 * .19, db2),
+      makeFormant(f3 * (s ? 1.02 : .98), f3 * .18, db3)
     ]);
     this.releaseFrames = 0;
     this.releaseSmoothing = 1 - Math.exp(-1 / (this.rate * .036));
@@ -3614,14 +3617,15 @@ class MotorSynth {
         const raw = (bank.outlet+bank.bypass) * (config.exhaustLevel ?? 1) * this.exhaustGain * coldExhaust * level +
           downpipeWhistle * (config.exhaustLevel ?? 1) * this.exhaustGain +
           starterSound * (side === 0 ? .94 : 1);
-        // 2x oversampled (96 kHz) asymmetric exhaust shockwave steepening + 3-band metallic pipe formants.
-        const shockDrive = (.16 + .34 * load + .24 * Math.min(1, rpm / Math.max(1000, config.redline || 7500))) *
-          (config.valveType ? .45 + .55 * this.exhaustValve : 1);
+        // 2x oversampled (96 kHz) asymmetric exhaust shockwave steepening + exact-dB 3-band metallic pipe formants.
+        const rpmRatio = Math.min(1, rpm / Math.max(1000, config.redline || 7500));
+        const shockDrive = (.48 + 1.15 * load + .85 * rpmRatio) *
+          (config.valveType ? .40 + .60 * this.exhaustValve : 1);
         const rawPrev = this.shockPrev[side];
         this.shockPrev[side] = raw;
         const rawMid = (rawPrev + raw) * .5;
-        const s0 = rawMid + shockDrive * (rawMid * Math.abs(rawMid) * .28 + rawMid * rawMid * .16) / (1 + Math.abs(rawMid) * .65);
-        const s1 = raw + shockDrive * (raw * Math.abs(raw) * .28 + raw * raw * .16) / (1 + Math.abs(raw) * .65);
+        const s0 = rawMid + shockDrive * (Math.tanh(rawMid * 2.6) * Math.abs(rawMid) * .52 + rawMid * rawMid * .42) / (1 + Math.abs(rawMid) * 1.4);
+        const s1 = raw + shockDrive * (Math.tanh(raw * 2.6) * Math.abs(raw) * .52 + raw * raw * .42) / (1 + Math.abs(raw) * 1.4);
         let shaped = (s0 + s1) * .5;
         const ef = this.exhaustFormants[side];
         let formantSum = 0;
@@ -3631,7 +3635,7 @@ class MotorSynth {
           m.y2 = m.y1; m.y1 = y;
           formantSum += y * m.w;
         }
-        shaped += formantSum * (.65 + .35 * load);
+        shaped = (shaped + formantSum * (.55 + .45 * load)) * .78;
         const signal = this.hp * (this.highpass[side] + shaped - this.previous[side]);
         this.previous[side] = shaped;
         this.highpass[side] = signal;
@@ -3955,23 +3959,23 @@ class EngineAudio {
     let irWet = null;
     if (typeof context.createConvolver === "function") {
       try {
-        const sr = context.sampleRate, len = Math.max(256, Math.round(sr * .036));
+        const sr = context.sampleRate, len = Math.max(256, Math.round(sr * .050));
         const irBuf = context.createBuffer(2, len, sr);
         let seed = 0x51a7c3d1;
         const rnd = () => { seed = (1664525 * seed + 1013904223) >>> 0; return (seed / 2147483648) - 1; };
         for (let ch = 0; ch < 2; ch++) {
           const d = irBuf.getChannelData(ch);
           let lp = 0;
-          const taps = ch === 0 ? [0.0012, 0.0029, 0.0054, 0.0091, 0.0155, 0.0235] : [0.0015, 0.0034, 0.0061, 0.0103, 0.0172, 0.0262];
+          const taps = ch === 0 ? [0.0014, 0.0034, 0.0068, 0.0118, 0.0195, 0.0315] : [0.0018, 0.0041, 0.0079, 0.0136, 0.0224, 0.0358];
           for (const t of taps) {
             const idx = Math.min(len - 1, Math.round(t * sr));
-            d[idx] += (t < .004 ? .55 : .30) * Math.exp(-t * 95);
+            d[idx] += (t < .005 ? .62 : .36) * Math.exp(-t * 72);
           }
           for (let i = 0; i < len; i++) {
             const t = i / sr;
-            const env = Math.exp(-t * 115) * (1 - Math.exp(-t * 1400));
-            const n = rnd() * env * .22 + d[i];
-            lp += (n - lp) * (.22 + .35 * Math.exp(-t * 120));
+            const env = Math.exp(-t * 82) * (1 - Math.exp(-t * 1100));
+            const n = rnd() * env * .28 + d[i];
+            lp += (n - lp) * (.26 + .38 * Math.exp(-t * 95));
             d[i] = lp;
           }
         }
@@ -3979,7 +3983,7 @@ class EngineAudio {
         conv.normalize = true;
         conv.buffer = irBuf;
         irWet = context.createGain();
-        irWet.gain.value = .18;
+        irWet.gain.value = .30;
         this.mixPad.connect(conv).connect(irWet).connect(headroom);
       } catch {}
     }
