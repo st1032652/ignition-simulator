@@ -2193,8 +2193,8 @@ class MotorSynth {
     const raspBoost = .85 + .45 * Math.min(1, config.raspMix ?? .45);
     let f1, f2, f3, db1 = 2.0, db2 = 2.8 * raspBoost, db3 = 2.4 * raspBoost;
     if (config.s54Stock) {
-      // E46 M3 S54 I6: natural broadband stainless rasp + upper-mid clarity (no narrow honk)
-      f1 = 340; f2 = 1120; f3 = 2350; db1 = 1.6; db2 = 3.4; db3 = 3.2;
+      // E46 M3 S54 I6: raw tearing stainless mid-band (no shrill 2.3 kHz electronic buzz)
+      f1 = 260; f2 = 760; f3 = 1380; db1 = 1.8; db2 = 3.0; db3 = 1.8;
     } else if (cyls === 10 && !isTurbo) {
       // E60 M5 S85 / V10 NA: F1-style upper-mid wail + high-RPM clarity
       f1 = 300; f2 = 1180; f3 = 2750; db1 = 1.8; db2 = 3.6; db3 = 3.8;
@@ -3237,16 +3237,22 @@ class MotorSynth {
           continue;
         }
         if (config.s54Stock) {
-          // Stock S54: smooth warm inline-6 at idle, transitioning into crisp metallic
-          // Section 1/2 stainless rasp from 3,000 RPM to 8,000 RPM under load.
+          // Stock S54: warm smooth inline-6 at idle, transitioning into raw tearing
+          // stainless-steel gas shear (pulse-modulated broadband rip + edge flutter) above 2,600 RPM.
           bank.s54Body += (reflected - bank.s54Body) * this.s54BodyAlpha;
           bank.s54Damping += (bank.s54Body - bank.s54Damping) * this.s54DampingAlpha;
-          const raspWindow = Math.max(0, Math.min(1, (rpm - 2400) / 3400)) * (.35 + .65 * load);
+          const raspWindow = Math.max(0, Math.min(1, (rpm - 2400) / 3200)) * (.30 + .70 * load);
+          const ripMid = this.air - this.exhaustAirHigh;
+          const ripUpper = this.flowNoise - this.air;
+          const tearNoise = ripMid * 1.45 + ripUpper * .62;
+          const pulseFront = Math.abs(transmitted) + 1.65 * Math.abs(edge);
+          const tearBurst = tearNoise * pulseFront * (.45 + 2.85 * raspWindow) * (1 - .60 * this.overrun);
           const turbulent = this.exhaustTurbulence * Math.abs(transmitted) *
-            (.20 + .55 * charge + .35 * raspWindow) * (1 - .55 * this.overrun);
-          bank.fundamental = (1.15 * transmitted + (.95 - .25 * raspWindow) * bank.s54Body +
-            (.60 - .25 * raspWindow) * bank.s54Damping) * balance;
-          bank.formant = ((.18 + .58 * raspWindow) * edge + (.35 + .25 * raspWindow) * turbulent) * balance;
+            (.22 + .50 * charge + .45 * raspWindow) * (1 - .55 * this.overrun);
+          const roughEdge = edge * (1 + .38 * this.exhaustTurbulence + .28 * ripMid);
+          bank.fundamental = (1.12 * transmitted + (.95 - .22 * raspWindow) * bank.s54Body +
+            (.62 - .24 * raspWindow) * bank.s54Damping) * balance;
+          bank.formant = ((.16 + .48 * raspWindow) * roughEdge + turbulent * .45 + tearBurst) * balance;
           continue;
         }
         const chest = this.excite(bank.chamber, reflected);
@@ -3627,7 +3633,7 @@ class MotorSynth {
         const gasEnergy = Math.min(1, load * 1.15 + Math.max(0, rpmRatio - .14) * 1.10);
         const idleSoft = idleInfluence * idleInfluence * Math.max(0, 1 - load * 2.8);
         const shockDrive = (1.35 * gasEnergy * gasEnergy + .45 * load) *
-          (config.valveType ? .40 + .60 * this.exhaustValve : 1);
+          (config.valveType ? .40 + .60 * this.exhaustValve : 1) * (config.s54Stock ? .24 : 1);
         const rawPrev = this.shockPrev[side];
         this.shockPrev[side] = raw;
         const rawMid = (rawPrev + raw) * .5;
@@ -4949,15 +4955,15 @@ const stockEngines = [
       headers:[440,445,435,440,445,435],weights:[1,.97,1.02,.96,1,.98],
       pipes:[.0042,.0047],crossPipe:0,bankResonance:0,
       body:142,bodyMix:1.08,rasp:1140,raspMix:.56,edge:.52,decay:82,
-      pulseLength:.54,cycleVariation:.18,idleJitter:.11,titaniumWall:.32,
+      pulseLength:.54,cycleVariation:.24,idleJitter:.11,titaniumWall:.32,
       modelFrontDiameter:48,modelMidDiameter:54,modelRearDiameter:54,modelTipDiameter:70,
       pipeDamping:.18,pipeReflection:.58,pipeReturn:.36,
-      mufflerHz:1760,openOutletHz:1760,closedMufflerHz:0,valveType:0,
+      mufflerHz:1580,openOutletHz:1580,closedMufflerHz:0,valveType:0,
       turbo:0,blowoff:0,intake:1.32,itb:1,intakeHz:540,runnerLength:285,
       filterHz:6800,inductionRush:.62,mechanical:.22,gearWhine:.08,shiftSound:.24,
       exhaustFlow:.74,exhaustLevel:1.18,stereo:.44,
       cabinFilter:1220,cabinExhaustGain:.88,cabinIntakeGain:1.38,cabinMechanicalGain:1.15,
-      highPass:38,eqLowSplit:185,eqHighSplit:1450,eqBass:-.5,eqMid:2.2,eqTreble:1.6}
+      highPass:38,eqLowSplit:190,eqHighSplit:1750,eqBass:.4,eqMid:2.0,eqTreble:-1.6}
   }),
   // BMW 2009 E92 technical data and the S65 training manual anchor the
   // vehicle and engine. The intake/exhaust transfer parameters are estimates.
