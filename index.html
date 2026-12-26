@@ -2196,8 +2196,8 @@ class MotorSynth {
       // E46 M3 S54 I6: raw tearing stainless mid-band (no shrill 2.3 kHz electronic buzz)
       f1 = 260; f2 = 760; f3 = 1380; db1 = 1.8; db2 = 3.0; db3 = 1.8;
     } else if (cyls === 12 && !isTurbo) {
-      // Ferrari 812 Competizione F140HB 6.5L NA V12: 6-into-1 equal-length F1 soprano wail up to 9,500 RPM
-      f1 = 330; f2 = 1280; f3 = 2950; db1 = 1.6; db2 = 3.4; db3 = 3.6;
+      // Ferrari 812 Competizione F140HB 6.5L NA V12: warm 6.5L V12 chest + operatic mid-high wail (no shrill electronic spike)
+      f1 = 310; f2 = 1040; f3 = 2180; db1 = 2.0; db2 = 2.6; db3 = 1.8;
     } else if (cyls === 10 && !isTurbo) {
       // E60 M5 S85 / V10 NA: F1-style upper-mid wail + high-RPM clarity
       f1 = 300; f2 = 1180; f3 = 2750; db1 = 1.8; db2 = 3.6; db3 = 3.8;
@@ -3630,19 +3630,25 @@ class MotorSynth {
         const raw = (bank.outlet+bank.bypass) * (config.exhaustLevel ?? 1) * this.exhaustGain * coldExhaust * level +
           downpipeWhistle * (config.exhaustLevel ?? 1) * this.exhaustGain +
           starterSound * (side === 0 ? .94 : 1);
-        // 2x oversampled (96 kHz) asymmetric exhaust shockwave steepening + exact-dB 3-band metallic pipe formants.
-        // Gate shockwave & high-frequency metallic ring by exhaust gas energy so low-pressure idle stays warm and organic (never buzzy/electronic).
+        // 2x oversampled (96 kHz) hot-gas non-linear steepening + High-Mach turbulent exhaust jet shear (480-2,950 Hz) + 3-band pipe formants.
+        // Realistic gas-dynamic steepening (never hard-clipped synth buzz) paired with velocity-coupled aerodynamic shear turbulence.
         const rpmRatio = Math.min(1, rpm / Math.max(1000, config.redline || 7500));
         const gasEnergy = Math.min(1, load * 1.15 + Math.max(0, rpmRatio - .14) * 1.10);
         const idleSoft = idleInfluence * idleInfluence * Math.max(0, 1 - load * 2.8);
-        const shockDrive = (1.35 * gasEnergy * gasEnergy + .45 * load) *
-          (config.valveType ? .40 + .60 * this.exhaustValve : 1) * (config.s54Stock ? .24 : 1);
+        const valveFlow = config.valveType ? .42 + .58 * this.exhaustValve : 1;
+        const shockDrive = (.38 * gasEnergy * gasEnergy + .16 * load) *
+          valveFlow * (config.s54Stock ? .45 : 1) * (1 + .26 * this.exhaustTurbulence);
         const rawPrev = this.shockPrev[side];
         this.shockPrev[side] = raw;
         const rawMid = (rawPrev + raw) * .5;
-        const s0 = rawMid + shockDrive * (Math.tanh(rawMid * 2.6) * Math.abs(rawMid) * .52 + rawMid * rawMid * .42) / (1 + Math.abs(rawMid) * 1.4);
-        const s1 = raw + shockDrive * (Math.tanh(raw * 2.6) * Math.abs(raw) * .52 + raw * raw * .42) / (1 + Math.abs(raw) * 1.4);
-        let shaped = (s0 + s1) * .5;
+        const s0 = rawMid + shockDrive * (Math.tanh(rawMid * 2.2) * Math.abs(rawMid) * .48 + rawMid * rawMid * .34) / (1 + Math.abs(rawMid) * 1.4);
+        const s1 = raw + shockDrive * (Math.tanh(raw * 2.2) * Math.abs(raw) * .48 + raw * raw * .34) / (1 + Math.abs(raw) * 1.4);
+        // High-Mach collector & tailpipe jet shear turbulence (480-2,950 Hz broadband air rip modulated by firing pressure fronts)
+        const jetBand = (this.air - this.exhaustAirHigh) * 2.85 + (this.flowNoise - this.air) * 1.35;
+        const frontSlope = Math.abs(raw) + 2.1 * Math.abs(raw - rawPrev) + .14 * gasEnergy * gasEnergy;
+        const machShear = jetBand * frontSlope * gasEnergy * Math.sqrt(gasEnergy) *
+          (config.exhaustFlow ?? .42) * valveFlow * (1 - .55 * this.overrun) * (config.s54Stock ? .18 : .95);
+        let shaped = (s0 + s1) * .5 + machShear;
         const ef = this.exhaustFormants[side];
         let formantSum = 0;
         const hiGate = .12 + .88 * gasEnergy;
@@ -5060,17 +5066,17 @@ const stockEngines = [
     audio:{midStageMs:2.8,midStageMix:.08,rearStageMs:5.4,rearStageMix:.09,
       order:[1,7,5,11,3,9,6,12,2,8,4,10],banks:[0,1,0,1,0,1,0,1,0,1,0,1],
       angles:[0,60,120,180,240,300,360,420,480,540,600,660],
-      headers:[520,522,518,521,519,520,520,522,518,521,519,520],
-      weights:[1,.99,1,.98,1,.99,1,.98,1,.99,1,.98],
-      vEngine:1,bankResonance:1,crossPipe:1,pipes:[.00315,.00318],pipeDiameter:68,
-      body:172,bodyMix:1.05,rasp:1480,raspMix:1.55,edge:.44,decay:90,pulseLength:.38,
-      titaniumWall:.42,pipeDamping:.12,pipeReflection:.58,pipeReturn:.38,
-      mufflerHz:12800,openOutletHz:12200,closedMufflerHz:1380,
-      valveType:2,valveDefault:1,valveClosed:.46,valveOpen:1.24,
-      itb:1,intakeHz:1220,intake:1.25,runnerLength:215,filterHz:13200,inductionRush:.52,
-      mechanical:.24,gearWhine:.10,shiftSound:.36,cycleVariation:.06,idleJitter:.05,
-      cabinFilter:1520,cabinExhaustGain:.96,cabinIntakeGain:1.32,cabinMechanicalGain:1.10,
-      eqBass:.8,eqMid:1.6,eqTreble:1.2,eqLowSplit:195,eqHighSplit:1850,highPass:36,
+      headers:[508,534,496,542,512,528,518,546,502,538,514,530],
+      weights:[1.08,.92,1.04,.94,1.06,.93,1.05,.91,1.07,.93,1.03,.95],
+      vEngine:1,bankResonance:1,crossPipe:1,pipes:[.00325,.00342],pipeDiameter:68,
+      body:152,bodyMix:1.48,rasp:1220,raspMix:1.18,edge:.36,decay:82,pulseLength:.46,
+      titaniumWall:.36,pipeDamping:.18,pipeReflection:.52,pipeReturn:.34,exhaustFlow:.88,
+      mufflerHz:9400,openOutletHz:8800,closedMufflerHz:1320,
+      valveType:2,valveDefault:1,valveClosed:.46,valveOpen:1.22,
+      itb:1,intakeHz:1120,intake:1.28,runnerLength:225,filterHz:11800,inductionRush:.56,
+      mechanical:.24,gearWhine:.10,shiftSound:.36,cycleVariation:.17,idleJitter:.08,
+      cabinFilter:1480,cabinExhaustGain:.94,cabinIntakeGain:1.34,cabinMechanicalGain:1.10,
+      eqBass:2.2,eqMid:1.0,eqTreble:-.6,eqLowSplit:210,eqHighSplit:1680,highPass:34,
       exhaustLevel:1.36,overrunLevel:.22,stereo:.54,blowoff:0}
   }),
   // Porsche 911 RSR-19 (GTE-Pro): 4.2L (4,194 cc) mid-mounted NA Flat-6, 9,400 rpm redline, 6-speed pneumatic sequential dog-box, unmuffled titanium race exhaust.
@@ -5097,16 +5103,16 @@ const stockEngines = [
     burble:{enabled:1,lift:1,shift:1,limiter:1,style:3,threshold:.58,force:.55,count:2,delay:32,gap:48,spread:18,chance:.68,
       shiftThreshold:.66,shiftChance:.92,shiftForce:.82,shiftCrack:.56,shiftTone:.82,shiftTrain:22,shiftTail:10,shiftGap:12,shiftSpread:4,shiftSequence:1},
     audio:{midStageMs:2.4,midStageMix:.08,rearStageMs:4.6,rearStageMix:.08,
-      order:[1,6,2,4,3,5],banks:[0,1,0,1,0,1],weights:[1.01,.98,1,.99,1.01,.98],
-      headers:[545,546,544,545,546,544],pipes:[.00265,.00268],crossPipe:1,pipeDiameter:72,
-      pulseLength:.38,body:182,bodyMix:1.02,rasp:1420,raspMix:1.52,edge:.48,decay:94,
-      titaniumWall:.48,pipeDamping:.10,pipeReflection:.62,pipeReturn:.40,cycleVariation:.09,idleJitter:.08,
-      mufflerHz:15800,openOutletHz:15200,closedMufflerHz:0,valveType:0,
-      intakeHz:1180,itb:1,intake:1.24,runnerLength:210,filterHz:14500,inductionRush:.58,
+      order:[1,6,2,4,3,5],banks:[0,1,0,1,0,1],weights:[1.05,.95,1.03,.96,1.04,.96],
+      headers:[535,552,528,548,540,556],pipes:[.00268,.00278],crossPipe:1,pipeDiameter:72,
+      pulseLength:.42,body:174,bodyMix:1.18,rasp:1340,raspMix:1.36,edge:.42,decay:88,
+      titaniumWall:.44,pipeDamping:.14,pipeReflection:.58,pipeReturn:.38,exhaustFlow:.92,cycleVariation:.16,idleJitter:.09,
+      mufflerHz:12800,openOutletHz:12200,closedMufflerHz:0,valveType:0,
+      intakeHz:1160,itb:1,intake:1.24,runnerLength:210,filterHz:13500,inductionRush:.60,
       mechanical:.36,gearWhine:.52,gearPitch:34,shiftSound:.48,
-      cabinFilter:2350,cabinExhaustGain:1.08,cabinIntakeGain:1.36,cabinMechanicalGain:1.38,
-      eqBass:.6,eqMid:1.8,eqTreble:1.4,eqLowSplit:195,eqHighSplit:1800,highPass:42,
-      launchCut:.68,cutGain:.32,exhaustLevel:1.42,overrunLevel:.28,stereo:.56,blowoff:0}
+      cabinFilter:2250,cabinExhaustGain:1.06,cabinIntakeGain:1.36,cabinMechanicalGain:1.38,
+      eqBass:1.2,eqMid:1.4,eqTreble:.4,eqLowSplit:195,eqHighSplit:1750,highPass:40,
+      launchCut:.68,cutGain:.32,exhaustLevel:1.40,overrunLevel:.28,stereo:.56,blowoff:0}
   }),
 
 ];
