@@ -2292,7 +2292,7 @@ class MotorSynth {
       bank.chamber = this.acousticMode(config.body * bodyScale, config.decay);
       if (config.f90HotV) bank.rearCavity = this.acousticMode(48 * bodyScale, 17);
       if (config.s65NaV8) bank.s65RearCavity = this.acousticMode(58 * bodyScale, 28);
-      bank.collector = this.acousticMode(config.rasp * raspScale, config.decay * 2.4);
+      bank.collector = this.acousticMode(config.rasp * raspScale, Math.max(config.decay * 2.4, config.rasp * .38));
       bank.shell = this.acousticMode(Math.min(4000, (820 + 56000 / (config.pipeDiameter ?? 65)) * shellScale), 580);
       bank.turbineLow = bank.turbineMid = bank.turbinePrevious = bank.scrollPrev = 0;
       bank.collectorLoad = bank.scavenge = 0;
@@ -4428,6 +4428,7 @@ const engineFields = {
   "burble.lift": [0, 1, 1],
   "burble.shift": [0, 1, 1],
   "burble.limiter": [0, 1, 1],
+  "burble.wotFlame": [0, 1, 1],
   "burble.delay": [0, 800, 1],
   "burble.gap": [15, 650, 1],
   "burble.spread": [0, 250, 1],
@@ -4491,7 +4492,7 @@ const starterDefaults = {
 };
 const patternKeys = ["liftPattern","shiftPattern"];
 const burbleDefaults = {liftPattern:[],shiftPattern:[],shiftForce:1,shiftCrack:.40,shiftTone:.50,shiftTrain:0,shiftSequence:0,shiftGap:16,shiftSpread:6,shiftTail:30,shiftDelay:0,threshold: .39, force: 1, gurgle: .5, count: 3, enabled: 1, lift: 1, shift: 1,
-  limiter: 0, delay: 58, gap: 105, spread: 50, chance: 1, style: 0};
+  limiter: 0, wotFlame: 0, delay: 58, gap: 105, spread: 50, chance: 1, style: 0};
 
 function completeBurble(settings) {
   return {...burbleDefaults, shiftThreshold: settings?.threshold ?? burbleDefaults.threshold,
@@ -4807,7 +4808,7 @@ const stockEngines = [
       launchRpm:4000,engineInertia:.23,thermostatTemp:88,oilStat:101,egtFull:910,clutchTime:.059,shiftCut:.092,downshiftCut:.128,
       shiftTorqueCut:.70,autoUp:.959,driveProfiles:Object.keys(gt3Tunes),driveTunes:gt3Tunes},
     starter:{crankTime:.52,crankRpm:268,pitch:505,flare:1060,settle:1.15,coldExtra:.48,coldIdle:440,coldHold:10},
-    burble:{style:3,shiftThreshold:.66,threshold:.68,force:.42,shiftForce:.62,count:2,
+    burble:{style:3,shiftThreshold:.66,threshold:.68,force:.42,shiftForce:.62,count:2,wotFlame:1,
       delay:62,gap:90,spread:30,chance:.48,shiftChance:.95},
     audio:{order:[1,6,2,4,3,5],banks:[0,1,0,1,0,1],weights:[1.04,.94,1.02,.95,1.03,.94],
       headers:[470,458,518,502,488,474],pipes:[.00435,.00462],crossPipe:1,pipeDiameter:76,
@@ -4969,14 +4970,14 @@ const stockEngines = [
       headers:[508,534,496,542,512,528,518,546,502,538,514,530],
       weights:[1.08,.92,1.04,.94,1.06,.93,1.05,.91,1.07,.93,1.03,.95],
       vEngine:1,bankResonance:1,crossPipe:1,pipes:[.00325,.00342],pipeDiameter:68,
-      body:152,bodyMix:1.48,rasp:1220,raspMix:1.18,edge:.36,decay:82,pulseLength:.46,
-      titaniumWall:.36,pipeDamping:.18,pipeReflection:.52,pipeReturn:.34,exhaustFlow:.88,
+      body:148,bodyMix:1.45,rasp:920,raspMix:.88,edge:.26,decay:138,pulseLength:.52,
+      titaniumWall:.24,pipeDamping:.22,pipeReflection:.44,pipeReturn:.28,exhaustFlow:.88,
       mufflerHz:9400,openOutletHz:8800,closedMufflerHz:1320,
       valveType:2,valveDefault:1,valveClosed:.46,valveOpen:1.22,
       itb:1,intakeHz:1120,intake:1.28,runnerLength:225,filterHz:11800,inductionRush:.56,
       mechanical:.24,gearWhine:.10,shiftSound:.36,cycleVariation:.17,idleJitter:.08,
       cabinFilter:1480,cabinExhaustGain:.94,cabinIntakeGain:1.34,cabinMechanicalGain:1.10,
-      eqBass:2.2,eqMid:1.0,eqTreble:-.6,eqLowSplit:210,eqHighSplit:1680,highPass:34,
+      eqBass:2.2,eqMid:.8,eqTreble:-.8,eqLowSplit:210,eqHighSplit:1680,highPass:34,
       exhaustLevel:1.36,overrunLevel:.22,stereo:.54,blowoff:0}
   }),
   // Porsche 911 RSR-19 (GTE-Pro): 4.2L (4,194 cc) mid-mounted NA Flat-6, 9,400 rpm redline, 6-speed pneumatic sequential dog-box, unmuffled titanium race exhaust.
@@ -5000,18 +5001,18 @@ const stockEngines = [
         custom1:{name:"LE MANS · TC OFF",throttleExponent:.64,shiftBias:.04,downBias:.10,gearboxMode:0,shiftSpeed:1.52,valvePolicy:2,exhaustGain:1.26,burbleGain:1.25,blip:.60,traction:0}
       }},
     starter:{crankTime:.48,crankRpm:280,pitch:540,flare:1850,settle:.78,coldExtra:.55,coldIdle:420,coldHold:10},
-    burble:{enabled:1,lift:1,shift:1,limiter:1,style:3,threshold:.58,force:.55,count:2,delay:32,gap:48,spread:18,chance:.68,
+    burble:{enabled:1,lift:1,shift:1,limiter:1,wotFlame:1,style:3,threshold:.58,force:.55,count:2,delay:32,gap:48,spread:18,chance:.68,
       shiftThreshold:.66,shiftChance:.92,shiftForce:.82,shiftCrack:.56,shiftTone:.82,shiftTrain:22,shiftTail:10,shiftGap:12,shiftSpread:4,shiftSequence:1},
     audio:{midStageMs:2.4,midStageMix:.08,rearStageMs:4.6,rearStageMix:.08,
       order:[1,6,2,4,3,5],banks:[0,1,0,1,0,1],weights:[1.05,.95,1.03,.96,1.04,.96],
       headers:[535,552,528,548,540,556],pipes:[.00268,.00278],crossPipe:1,pipeDiameter:72,
-      pulseLength:.42,body:174,bodyMix:1.18,rasp:1340,raspMix:1.36,edge:.42,decay:88,
-      titaniumWall:.44,pipeDamping:.14,pipeReflection:.58,pipeReturn:.38,exhaustFlow:.92,cycleVariation:.16,idleJitter:.09,
-      mufflerHz:12800,openOutletHz:12200,closedMufflerHz:0,valveType:0,
+      pulseLength:.48,body:168,bodyMix:1.24,rasp:980,raspMix:.94,edge:.30,decay:142,
+      titaniumWall:.26,pipeDamping:.20,pipeReflection:.46,pipeReturn:.30,exhaustFlow:.92,cycleVariation:.16,idleJitter:.09,
+      mufflerHz:11800,openOutletHz:11200,closedMufflerHz:0,valveType:0,
       intakeHz:1160,itb:1,intake:1.24,runnerLength:210,filterHz:13500,inductionRush:.60,
       mechanical:.36,gearWhine:.52,gearPitch:34,shiftSound:.48,
       cabinFilter:2250,cabinExhaustGain:1.06,cabinIntakeGain:1.36,cabinMechanicalGain:1.38,
-      eqBass:1.2,eqMid:1.4,eqTreble:.4,eqLowSplit:195,eqHighSplit:1750,highPass:40,
+      eqBass:1.4,eqMid:1.0,eqTreble:.0,eqLowSplit:195,eqHighSplit:1750,highPass:40,
       launchCut:.68,cutGain:.32,exhaustLevel:1.40,overrunLevel:.28,stereo:.56,blowoff:0}
   }),
 
@@ -10085,6 +10086,7 @@ const fieldGroups = {
     ["burble.lift", "收油放炮", null, null, {options:[[1,"觸發"],[0,"關閉"]]}],
     ["burble.shift", "升檔放炮", null, null, {options:[[1,"觸發"],[0,"關閉"]]}],
     ["burble.limiter", "撞紅線放炮", null, null, {options:[[1,"觸發"],[0,"關閉"]]}],
+    ["burble.wotFlame", "全油門噴火", null, null, {options:[[1,"開啟"],[0,"關閉"]]}],
     ["burble.shiftSequence", "升檔編排方式", null, null, {options:[[0,"逐聲排程（未填則用自動）"],[1,"連續燃爆模型"]]}],
     ["burble.shiftThreshold", "升檔燃爆門檻", "% 紅線", null, {scale: 100}],
     ["burble.shiftChance", "升檔觸發機率", "%", null, {scale:100}],
@@ -16204,7 +16206,17 @@ function rotaryAssembly(p,spec,outer){
         engineRoot.position.y=Math.cos(mountPhase)*tremor*.12;
       }
 
-      updateExhaustFlow(Math.min(.05,dt),rpm,throttle,!trial && running && rpm>100 && (!startup || startup.caught),h);
+      const flowActiveNow = !trial && running && rpm>100 && (!startup || startup.caught);
+      const straightRaceExh = p.model?.rearCan==="straight" && p.model?.resonator==="straight";
+      if (flowActiveNow && (p.burble?.wotFlame || straightRaceExh) && throttle > .78) {
+        const rpmFrac = rpm / Math.max(1000, p.redline || 7500);
+        if (rpmFrac > .66) {
+          const wotRatio = Math.min(1, (rpmFrac - .66) / .34) * Math.min(1, (throttle - .74) / .26);
+          const flicker = .66 + .34 * Math.sin(now * .057) * Math.cos(now * .031);
+          recordExhaustBurst(.48 + 1.08 * wotRatio * flicker);
+        }
+      }
+      updateExhaustFlow(Math.min(.05,dt),rpm,throttle,flowActiveNow,h);
       if (crankPulley) crankPulley.rotation.z = -crankAngle;
 
       updateAssembly?.(crankAngle,firingIntensity,throttle,
