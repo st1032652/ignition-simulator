@@ -2292,13 +2292,14 @@ class MotorSynth {
       bank.chamber = this.acousticMode(config.body * bodyScale, config.decay);
       if (config.f90HotV) bank.rearCavity = this.acousticMode(48 * bodyScale, 17);
       if (config.s65NaV8) bank.s65RearCavity = this.acousticMode(58 * bodyScale, 28);
+      if (config.v12Na) bank.v12Chest = this.acousticMode(118 * bodyScale, 92);
       bank.collector = this.acousticMode(config.rasp * raspScale, Math.max(config.decay * 2.4, config.rasp * .38));
       bank.shell = this.acousticMode(Math.min(4000, (820 + 56000 / (config.pipeDiameter ?? 65)) * shellScale), 580);
       bank.turbineLow = bank.turbineMid = bank.turbinePrevious = bank.scrollPrev = 0;
       bank.collectorLoad = bank.scavenge = 0;
       bank.radiation = 0;
       bank.s54Silencer = 0;
-      bank.s54Body = bank.s54Damping = 0;
+      bank.s54Body = bank.s54Damping = bank.v12Warm = 0;
       bank.canMode = this.acousticMode(Math.max(84, Math.min(190, config.body * bodyScale * .88)), 112);
       bank.canPressure = bank.canOpf = bank.openBody = bank.canDamping = bank.canLining = 0;
       // Optional downstream acoustic stages keep independent histories per bank.
@@ -2339,6 +2340,7 @@ class MotorSynth {
     this.outAlpha=1-this.decay(config.mufflerHz??8400);
     this.s54BodyAlpha=1-this.decay(420);
     this.s54DampingAlpha=1-this.decay(920);
+    this.v12WarmAlpha=1-this.decay(380);
     this.openOutletAlpha = 1 - this.decay(config.openOutletHz ?? 6200);
     this.closedMufflerAlpha = 1 - this.decay(config.closedMufflerHz || 1450);
     this.opfAlpha = 1 - this.decay(config.opfHz ?? 1450);
@@ -2912,6 +2914,20 @@ class MotorSynth {
           this.deposit(bank.events, transit - offset, stackedPort * (.56 + .16 * highRev));
           this.deposit(bank.events, transit + blowSpread * .45 - offset, stackedPort * (.31 - .09 * highRev));
           this.deposit(bank.events, transit + blowSpread - offset, stackedPort * (.13 - .07 * highRev));
+        } else if (config.v12Na) {
+          // 65-deg NA V12 6-into-1 equal-length header scavenging:
+          // Smooth 120-deg bank firing + subtle front/rear runner merge impedance preserves
+          // rich 3rd/9th-order chest underneath the 6th/12th-order F1 wail toward 9,500 RPM.
+          const samplesPerDeg = this.rate / Math.max(4200, rpm * 6);
+          const highRev = Math.max(0, Math.min(1, (rpm - 2600) / 5800));
+          const bankAsym = collectorSide ? 1.11 : .90;
+          const mergeAsym = (event & 2) ? (1.09 + .05 * highRev) : (.92 - .04 * highRev);
+          const scavengeBoost = 1 + (.16 + .14 * highRev) * Math.min(1.2, charge);
+          const v12Port = port * bankAsym * mergeAsym * scavengeBoost;
+          const blowSpread = (15.5 - 8.0 * highRev) * samplesPerDeg;
+          this.deposit(bank.events, transit - offset, v12Port * (.46 + .18 * highRev));
+          this.deposit(bank.events, transit + blowSpread * .46 - offset, v12Port * (.36 - .09 * highRev));
+          this.deposit(bank.events, transit + blowSpread - offset, v12Port * (.18 - .09 * highRev));
         } else if (config.vEngine) {
           // True V-engine crank-angle blowdown + crank-angle collector back-pressure collision.
           // Keep ONE unified blowdown front per cylinder (no secondary +52 deg spike that would octave-double V8 pitch!).
@@ -3141,6 +3157,7 @@ class MotorSynth {
       const cross = config.crossPipe === 4 ? .40*zDifference :
         config.crossPipe === 5 ? difference * .28 - .12 * this.crossLow :
         config.s65NaV8 && config.crossPipe === 1 ? difference * .24 - .10 * this.crossLow :
+        config.v12Na && config.crossPipe === 1 ? difference * .15 - .07 * this.crossLow :
         config.crossPipe === 1 ? difference * .34 - .16 * this.crossLow :
         config.crossPipe === 2 ? this.crossLow * .39 : config.crossPipe === 3 ? difference * .5 : 0;
       for (let side = 0; side < 2; side++) {
@@ -3244,6 +3261,23 @@ class MotorSynth {
           bank.fundamental = (pressureFront + subBody + chestBody) * balance;
           bank.formant = (ring * (1.30 + .32 * sharpness) + edge * (1.12 - .32 * sharpness) +
             shell * config.edge * (1.55 + .72 * sharpness + .65 * tip)) * (config.raspMix ?? 1) * balance;
+          continue;
+        }
+        if (config.v12Na) {
+          // NA V12 6-into-1 equal-length exhaust radiation (no fixed-pitch bank.shell buzz):
+          // Velvety 6.5L displacement chest at idle/cruise transitioning into pulse-modulated
+          // 6-into-1 merge gas-shear & operatic upper-mid wail toward 9,500 RPM.
+          const lowGate = Math.max(0, 1 - Math.max(0, (rpm - 900) / 2800));
+          const highRev = Math.max(0, Math.min(1, (rpm - 2600) / 5800));
+          const subChest = this.excite(bank.v12Chest, reflected);
+          bank.v12Warm += (reflected - bank.v12Warm) * this.v12WarmAlpha;
+          const pressureFront = transmitted * (1.36 + .34 * charge);
+          const warmBody = (bank.v12Warm * (1.48 - .25 * highRev) + subChest * (2.8 * lowGate * lowGate + .68)) * (config.bodyMix ?? 1);
+          const v12Air = (this.air - this.exhaustAirHigh) * 1.45 + this.exhaustTurbulence * 1.05 + (this.flowNoise - this.air) * .52;
+          const frontMag = Math.abs(transmitted) + 1.40 * Math.abs(edge);
+          const v12Shear = v12Air * frontMag * (.45 + 2.25 * highRev) * (.44 + .56 * Math.min(1.2, charge)) * (1 - .62 * this.overrun);
+          bank.fundamental = (pressureFront + warmBody) * balance;
+          bank.formant = (ring * (.52 + .42 * highRev) + edge * (.74 + .30 * highRev) + v12Shear) * (config.raspMix ?? 1) * balance;
           continue;
         }
         const pressureFront = transmitted * (1.68 + .36 * charge);
@@ -4979,15 +5013,15 @@ const stockEngines = [
       headers:[508,534,496,542,512,528,518,546,502,538,514,530],
       weights:[1.08,.92,1.04,.94,1.06,.93,1.05,.91,1.07,.93,1.03,.95],
       vEngine:1,bankResonance:1,crossPipe:1,pipes:[.00315,.00328],pipeDiameter:68,
-      body:195,bodyMix:.58,rasp:1080,raspMix:1.15,edge:.32,decay:132,pulseLength:.26,
-      titaniumWall:.24,pipeDamping:.18,pipeReflection:.48,pipeReturn:.30,exhaustFlow:.88,
-      mufflerHz:11200,openOutletHz:10600,closedMufflerHz:1180,
-      valveType:2,valveDefault:0,valveRpm:.42,valveLoad:.58,valveClosed:.32,valveOpen:1.38,
-      itb:1,intakeHz:1160,intake:1.25,runnerLength:220,filterHz:12400,inductionRush:.56,
-      mechanical:.24,gearWhine:.10,shiftSound:.36,cycleVariation:.14,idleJitter:.07,
+      body:165,bodyMix:.86,rasp:920,raspMix:.76,edge:.28,decay:138,pulseLength:.52,
+      titaniumWall:.22,pipeDamping:.18,pipeReflection:.46,pipeReturn:.28,exhaustFlow:.92,
+      mufflerHz:10800,openOutletHz:10200,closedMufflerHz:1320,
+      valveType:2,valveDefault:0,valveRpm:.42,valveLoad:.58,valveClosed:.68,valveOpen:1.02,
+      itb:1,intakeHz:1120,intake:1.18,runnerLength:225,filterHz:11800,inductionRush:.58,
+      mechanical:.24,gearWhine:.10,shiftSound:.36,cycleVariation:.16,idleJitter:.08,
       cabinFilter:1520,cabinExhaustGain:.94,cabinIntakeGain:1.34,cabinMechanicalGain:1.10,
-      eqBass:.2,eqMid:1.2,eqTreble:.8,eqLowSplit:210,eqHighSplit:1680,highPass:38,
-      exhaustLevel:1.18,overrunLevel:.22,stereo:.54,blowoff:0}
+      eqBass:.6,eqMid:.4,eqTreble:-.4,eqLowSplit:210,eqHighSplit:1680,highPass:38,
+      exhaustLevel:.84,overrunLevel:.22,stereo:.54,blowoff:0}
   }),
   // Porsche 911 RSR-19 (GTE-Pro): 4.2L (4,194 cc) mid-mounted NA Flat-6, 9,400 rpm redline, 6-speed pneumatic sequential dog-box, unmuffled titanium race exhaust.
   stockEngine({
@@ -5118,6 +5152,7 @@ function getAudioConfig(engine) {
     stockS55: engine.id === "f80-m3-competition",
     s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
     s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
+    v12Na: engine.layout === "v" && engine.cylinders === 12 && engine.aspiration === "na",
     f90HotV: (engine.id === "f90-m5-s63" || engine.id === "f10-m5-s63tu") && engine.layout === "v" && engine.cylinders === 8 &&
       engine.aspiration === "turbo" && !!engine.audio.twinTurbineModel,
     formula: engine.vehicle.gearboxType === Gearbox.F1,
@@ -12245,7 +12280,10 @@ function assembleMotor(p,spec,outer){
     hotTurbine.emissiveIntensity=1.15*Math.pow(turbineK,2.7);
     hotTurbine.emissive.setRGB(rCol,gCol*.88,bCol*.7);
     hotDownpipe.color.copy(exhaustMetalColor(headerSteel,tPipe,heatPipeScratch));
-    hotDownpipe.emissiveIntensity=0;
+    const dpK=clamp((tPipe-540)/360,0,1);
+    const dpGlow=dpK*dpK*(3-2*dpK);
+    hotDownpipe.emissive.setRGB(1,.02+.32*dpGlow*dpGlow,.001+.055*dpGlow*dpGlow*dpGlow);
+    hotDownpipe.emissiveIntensity=1.28*Math.pow(dpK,2.7);
     const catK=clamp((tCat-420)/420,0,1);
     catMonolithSide.emissiveIntensity=1.25*catK*catK;
     catMonolithFace.emissiveIntensity=1.55*catK*catK;
@@ -14824,15 +14862,26 @@ function assembleMotor(p,spec,outer){
         material.color.set(0xffffff);
         material.vertexColors=true;
         material.emissiveIntensity=0;
+        material.customProgramCacheKey=()=>"exhaust-heat-glow";
+        material.onBeforeCompile=(shader)=>{
+          shader.vertexShader=shader.vertexShader
+            .replace("#include <common>","#include <common>\nattribute vec3 heatGlow;\nvarying vec3 vHeatGlow;")
+            .replace("#include <begin_vertex>","#include <begin_vertex>\nvHeatGlow = heatGlow;");
+          shader.fragmentShader=shader.fragmentShader
+            .replace("#include <common>","#include <common>\nvarying vec3 vHeatGlow;")
+            .replace("#include <emissivemap_fragment>","#include <emissivemap_fragment>\ntotalEmissiveRadiance += vHeatGlow;");
+        };
         const position=geometry.getAttribute("position");
         const colors=new T.BufferAttribute(new Float32Array(position.count*3),3);
+        const heatGlow=new T.BufferAttribute(new Float32Array(position.count*3),3);
         geometry.setAttribute("color",colors);
+        geometry.setAttribute("heatGlow",heatGlow);
         const c=new T.Color(),frontColor=new T.Color(),rearColor=new T.Color();
         const frontBase=frontSteel, rearBase=isTi?0xa9a49a:frontBase;
         let previous=-1;
         exhaustThermalSurfaces.push({update(temp,thermal={}){
-          const front=thermal.downpipe??temp*.78, mid=thermal.midpipe??temp*.3, tail=thermal.tail??24;
-          const bucket=[front,mid,tail].map(t=>Math.round(t/8)).join(",");
+          const front=Math.max(thermal.downpipe??temp*.78,temp*.84), mid=thermal.midpipe??temp*.3, tail=thermal.tail??24;
+          const bucket=[temp,front,mid,tail].map(t=>Math.round(t/8)).join(",");
           if(bucket===previous)return;
           previous=bucket;
           for(let i=0;i<position.count;i++){
@@ -14844,8 +14893,13 @@ function assembleMotor(p,spec,outer){
             const blend=clamp(progress/.18,0,1);
             c.copy(frontColor).lerp(rearColor,blend*blend*(3-2*blend));
             colors.setXYZ(i,c.r,c.g,c.b);
+            const hk=clamp((wall-540)/360,0,1);
+            const hg=hk*hk*(3-2*hk);
+            const hi=1.30*Math.pow(hk,2.7);
+            heatGlow.setXYZ(i,hi,hi*(.02+.32*hg*hg),hi*(.001+.055*hg*hg*hg));
           }
           colors.needsUpdate=true;
+          heatGlow.needsUpdate=true;
         }});
         mat=material;
       }
@@ -15606,7 +15660,7 @@ function assembleMotor(p,spec,outer){
           float span=max(0.,min(exitT.x,min(exitT.y,exitT.z)));
           vec3 rgb=vec3(0.);
           float opacity=0.;
-          float speed=mix(20.,30.,uMode);
+          float speed=mix(20.,36.,uMode);
           for(int j=0;j<24;j++){
             vec3 q=localPos+d*span*(float(j)+.5)/24.;
             float z=clamp((1.-q.z)*.5,0.,1.);
@@ -15614,31 +15668,39 @@ function assembleMotor(p,spec,outer){
             vec3 flow=vec3(q.xy*(1.7+z*1.3),z*4.4-uAge*speed)+vec3(uSeed*3.1,uSeed*1.7,0.);
             float n=fbm(flow);
             float nFine=vnoise(flow*2.6+vec3(0.,0.,-uAge*14.));
-            // Turbulent whip & ragged flame tongues expanding downstream
-            vec2 drift=vec2(n*.22+sin(z*9.-uAge*18.+uSeed)*.06,nFine*.18+cos(z*11.-uAge*15.-uSeed)*.06)*pow(z,.85);
+            // Turbulent whip & ragged flame tongues expanding downstream (tighter on supersonic WOT jet)
+            float whipScale=mix(1.,.55,uMode);
+            vec2 drift=vec2(n*.22+sin(z*9.-uAge*18.+uSeed)*.06,nFine*.18+cos(z*11.-uAge*15.-uSeed)*.06)*pow(z,.85)*whipScale;
             float distAxis=length(q.xy-drift);
             float nozzle=smoothstep(0.,.035,z);
-            float tailCut=1.-smoothstep(.42,1.,z+n*.24);
+            float tailCut=1.-smoothstep(mix(.42,.52,uMode),1.,z+n*mix(.24,.15,uMode));
             // Tight blue-white inner stoichiometric core + supersonic Mach shock diamonds
-            float coreRad=.42*pow(max(.001,1.-z*1.35),.72);
-            float core=(1.-smoothstep(coreRad*.25,coreRad*1.12,distAxis+nFine*.06))*nozzle*(1.-smoothstep(.26,.62,z));
-            float wave=max(0.,cos(z*34.-uAge*42.-uSeed*2.));
-            float mach=pow(wave,4.5)*exp(-distAxis*distAxis*14.)*nozzle*(1.-smoothstep(.06,.58,z));
-            // Outer turbulent hydrocarbon combustion plume (tears into flickering tongues at the tip)
-            float plumeRad=(.56+.34*sin(min(1.,z*2.2)*3.14159))*pow(max(.001,1.-z*.88),.58);
-            float plume=(1.-smoothstep(plumeRad*.32,plumeRad*1.18,distAxis+n*.26+nFine*.09))*nozzle*tailCut;
-            float dens=(plume*.82+core*.95+mach*(.78+.42*uMode))*edgeFade;
+            float coreRad=mix(.40,.34,uMode)*pow(max(.001,1.-z*mix(1.35,1.02,uMode)),.70);
+            float core=(1.-smoothstep(coreRad*.22,coreRad*1.12,distAxis+nFine*.05))*nozzle*(1.-smoothstep(mix(.24,.52,uMode),mix(.58,.92,uMode),z));
+            float wave=max(0.,cos(z*mix(32.,38.,uMode)-uAge*mix(40.,54.,uMode)-uSeed*2.));
+            float mach=pow(wave,mix(4.5,5.2,uMode))*exp(-distAxis*distAxis*mix(14.,18.,uMode))*nozzle*(1.-smoothstep(.06,mix(.52,.86,uMode),z));
+            // Outer turbulent combustion plume (billowing hydrocarbon tongues on pops; sleek plasma shear on WOT)
+            float plumeRad=(mix(.56,.44,uMode)+mix(.34,.18,uMode)*sin(min(1.,z*2.2)*3.14159))*pow(max(.001,1.-z*.88),.58);
+            float plume=(1.-smoothstep(plumeRad*.32,plumeRad*1.18,distAxis+n*mix(.26,.16,uMode)+nFine*.08))*nozzle*tailCut;
+            float dens=(plume*mix(.84,.68,uMode)+core*mix(.90,1.18,uMode)+mach*mix(.68,1.35,uMode))*edgeFade;
             float a=clamp(dens*uPower*span*.145,0.,.88);
-            // Realistic hydrocarbon flame temperature ramp: white-blue Mach core -> cobalt -> yellow-gold -> molten orange -> crimson tip
-            vec3 blueCore=mix(vec3(.16,.46,1.),vec3(.78,.92,1.),clamp(mach*1.25+core*.55,0.,1.));
+            // Backfire / pop palette (uMode=0): rich hydrocarbon yellow-gold -> molten orange -> crimson tip
+            vec3 blueCore=mix(vec3(.16,.46,1.),vec3(.82,.94,1.),clamp(mach*1.25+core*.55,0.,1.));
             vec3 hotYellow=vec3(1.,.86,.42);
             vec3 midOrange=vec3(1.,.40,.045);
             vec3 tipCrimson=vec3(.82,.09,.01);
-            vec3 fire=mix(hotYellow,midOrange,smoothstep(.16,.56,z+n*.14));
-            fire=mix(fire,tipCrimson,smoothstep(.54,.92,z+n*.18));
-            float blueShare=clamp((core*(.88+.28*uMode)+mach*1.35)*(1.-smoothstep(.14,.52,z)),0.,1.);
-            vec3 c=mix(fire,blueCore,blueShare);
-            c=mix(c,vec3(1.,.96,.88),clamp(mach*.72+core*core*(1.-z)*.55,0.,1.));
+            vec3 popFire=mix(hotYellow,midOrange,smoothstep(.14,.52,z+n*.14));
+            popFire=mix(popFire,tipCrimson,smoothstep(.50,.90,z+n*.18));
+            float popBlue=clamp((core*.72+mach*.95)*(1.-smoothstep(.10,.36,z)),0.,1.);
+            vec3 popCol=mix(popFire,blueCore,popBlue);
+            // Sustained high-temp WOT jet palette (uMode=1): white-blue Mach nodes -> electric cobalt -> deep violet-blue plasma tail
+            vec3 wotWhiteBlue=vec3(.86,.95,1.);
+            vec3 wotCobalt=vec3(.12,.46,1.);
+            vec3 wotViolet=vec3(.24,.13,.94);
+            vec3 wotCol=mix(wotCobalt,wotViolet,smoothstep(.26,.88,z+n*.12));
+            wotCol=mix(wotCol,wotWhiteBlue,clamp(mach*1.15+core*.75*(1.-z*.45),0.,1.));
+            vec3 c=mix(popCol,wotCol,uMode);
+            c=mix(c,mix(vec3(1.,.96,.88),vec3(.92,.97,1.),uMode),clamp(mach*.72+core*core*(1.-z)*.55,0.,1.));
             rgb+=(1.-opacity)*a*c;
             opacity+=(1.-opacity)*a;
           }
@@ -15681,7 +15743,8 @@ function assembleMotor(p,spec,outer){
     const baseFlame=Math.max(burstPower,limiterPulse,shiftFlash,wotPower)*thermalFactor;
     const flameActive=active && baseFlame>.10;
     const flameClock=(nowMs*.001)%100;
-    const flameMode=wotActive?clamp(.55+.45*wotRatio,0,1):motion.limiter?.65:.18;
+    const popDominant=burstPower>wotPower*1.15 || shiftFlash>wotPower*1.15;
+    const flameMode=(wotActive && !popDominant)?clamp(.84+.16*wotRatio,0,1):motion.limiter?.38:.06;
     const balancedBanks=wotActive || motion.limiter || shiftFlash>.1 || (engine.audio?.crossPipe??0)>0;
     for(let i=0;i<flameGroups.length;i++){
       const flame=flameGroups[i];
@@ -15694,15 +15757,15 @@ function assembleMotor(p,spec,outer){
         const share=balancedBanks?(.94+.06*Math.sin(nowMs*.095+i*3.14)):(bank===pulseBank?1:.74);
         const power=Math.min(1.95,baseFlame)*flicker*share;
         const jet=flame.children[0],light=flame.children[1];
-        const radius=flowEmitters[i].r*(1.08+power*.26);
-        const length=radius*(3.8+power*(5.8+load*2.8));
+        const radius=flowEmitters[i].r*((1.08-.12*flameMode)+power*(.26-.08*flameMode));
+        const length=radius*((3.8+.7*flameMode)+power*((5.6+.8*flameMode)+load*2.8));
         jet.scale.set(radius,radius,length*.5);
         jet.position.z=-length*.5;
         jet.material.uniforms.uAge.value=flameClock;
         jet.material.uniforms.uPower.value=power*1.55;
         jet.material.uniforms.uSeed.value=flame.userData.seed;
         jet.material.uniforms.uMode.value=flameMode;
-        light.color.setRGB(1, .52 + .24*flameMode, .16 + .40*flameMode);
+        light.color.setRGB(1 - .68*flameMode, .46 + .28*flameMode, .12 + .88*flameMode);
         light.intensity=power*3.6;
       }
     }
