@@ -2195,6 +2195,9 @@ class MotorSynth {
     if (config.s54Stock) {
       // E46 M3 S54 I6: raw tearing stainless mid-band (no shrill 2.3 kHz electronic buzz)
       f1 = 260; f2 = 760; f3 = 1380; db1 = 1.8; db2 = 3.0; db3 = 1.8;
+    } else if (cyls === 12 && !isTurbo) {
+      // Ferrari 812 Competizione F140HB 6.5L NA V12: 6-into-1 equal-length F1 soprano wail up to 9,500 RPM
+      f1 = 330; f2 = 1280; f3 = 2950; db1 = 1.6; db2 = 3.4; db3 = 3.6;
     } else if (cyls === 10 && !isTurbo) {
       // E60 M5 S85 / V10 NA: F1-style upper-mid wail + high-RPM clarity
       f1 = 300; f2 = 1180; f3 = 2750; db1 = 1.8; db2 = 3.6; db3 = 3.8;
@@ -5032,6 +5035,44 @@ const stockEngines = [
       eqBass:4.8,eqMid:-1.4,eqTreble:0.6,eqLowSplit:155,eqHighSplit:780,highPass:24,
       exhaustLevel:.62,overrunLevel:.32,stereo:.58,blowoff:0}
   }),
+  // Ferrari 812 Competizione (Type F152M): F140HB 6.5L 65° NA V12, 830 PS @ 9,250 rpm, 692 Nm @ 7,000 rpm, 9,500 rpm redline.
+  stockEngine({
+    id:"ferrari-812-competizione",name:"Ferrari 812 Competizione · F140HB 6.5 V12",layout:"v",artwork:null,
+    model:{oilBase:"rear",face:"spoke",exhaustMaterial:"titanium",tips:"pair",rearCan:"shared"},
+    cylinders:12,cycle:4,bore:94,stroke:78,compression:13.5,idle:820,redline:9500,response:11.2,
+    gears:[3.08,2.19,1.63,1.29,1.03,.84,.69],final:4.37,
+    torque:[[820,280],[2000,455],[3500,560],[5000,625],[6000,668],[7000,692],[8000,672],[8800,648],[9250,630],[9500,602]],
+    vehicle:{...dctVariants[4].tuning,gearboxType:Gearbox.MDCT,dctVariant:4,gearboxMode:2,
+      mass:1585,wheel:2.14,wheelbase:2.72,dragArea:.68,downforceArea:.42,frontWeight:.47,cgHeight:.44,
+      driveLayout:1,frontDrive:0,grip:12.2,rearGrip:1.08,rolling:.13,
+      launchRpm:4600,engineInertia:.145,clutchTorque:820,shiftCut:.042,downshiftCut:.075,
+      thermostatTemp:88,oilStat:98,egtFull:940,autoUp:.975,
+      driveProfiles:["comfort","sport","sportPlus","custom1"],
+      driveTunes:{
+        comfort:{name:"WET",throttleExponent:1.08,shiftBias:-.04,downBias:-.02,gearboxMode:1,shiftSpeed:.92,valvePolicy:0,exhaustGain:.88,burbleGain:.20,blip:.22,traction:1},
+        sport:{name:"SPORT",throttleExponent:.82,shiftBias:.01,downBias:.06,gearboxMode:2,shiftSpeed:1.22,valvePolicy:0,exhaustGain:1.06,burbleGain:.65,blip:.38,traction:.96},
+        sportPlus:{name:"RACE",throttleExponent:.68,shiftBias:.03,downBias:.10,gearboxMode:2,shiftSpeed:1.45,valvePolicy:2,exhaustGain:1.18,burbleGain:1.05,blip:.52,traction:.82},
+        custom1:{name:"CT OFF · ESC OFF",throttleExponent:.64,shiftBias:.04,downBias:.11,gearboxMode:0,shiftSpeed:1.52,valvePolicy:2,exhaustGain:1.22,burbleGain:1.15,blip:.56,traction:0}
+      }},
+    starter:{crankTime:.52,crankRpm:240,pitch:515,flare:1480,settle:1.15,coldExtra:.62,coldIdle:540,coldHold:14},
+    burble:{enabled:1,lift:1,shift:1,limiter:0,style:3,threshold:.64,force:.42,count:2,delay:38,gap:58,spread:22,chance:.52,
+      shiftThreshold:.72,shiftChance:.82,shiftForce:.68,shiftCrack:.44,shiftTone:.74,shiftTrain:26,shiftTail:10,shiftGap:14,shiftSpread:4,shiftSequence:1},
+    audio:{midStageMs:2.8,midStageMix:.08,rearStageMs:5.4,rearStageMix:.09,
+      order:[1,7,5,11,3,9,6,12,2,8,4,10],banks:[0,1,0,1,0,1,0,1,0,1,0,1],
+      angles:[0,60,120,180,240,300,360,420,480,540,600,660],
+      headers:[520,522,518,521,519,520,520,522,518,521,519,520],
+      weights:[1,.99,1,.98,1,.99,1,.98,1,.99,1,.98],
+      vEngine:1,bankResonance:1,crossPipe:1,pipes:[.00315,.00318],pipeDiameter:68,
+      body:172,bodyMix:1.05,rasp:1480,raspMix:1.55,edge:.44,decay:90,pulseLength:.38,
+      titaniumWall:.42,pipeDamping:.12,pipeReflection:.58,pipeReturn:.38,
+      mufflerHz:12800,openOutletHz:12200,closedMufflerHz:1380,
+      valveType:2,valveDefault:1,valveClosed:.46,valveOpen:1.24,
+      itb:1,intakeHz:1220,intake:1.25,runnerLength:215,filterHz:13200,inductionRush:.52,
+      mechanical:.24,gearWhine:.10,shiftSound:.36,cycleVariation:.06,idleJitter:.05,
+      cabinFilter:1520,cabinExhaustGain:.96,cabinIntakeGain:1.32,cabinMechanicalGain:1.10,
+      eqBass:.8,eqMid:1.6,eqTreble:1.2,eqLowSplit:195,eqHighSplit:1850,highPass:36,
+      exhaustLevel:1.36,overrunLevel:.22,stereo:.54,blowoff:0}
+  }),
 
 ];
 
@@ -6559,7 +6600,8 @@ const stockCarLabels = {
   "9912-gt3rs-valvetronic": "992 GT3 RS",
   "w204-c63-m156": "W204 C63 AMG",
   "e46-m3-s54": "E46 M3",
-  "e92-m3-s65": "E92 M3"
+  "e92-m3-s65": "E92 M3",
+  "ferrari-812-competizione": "Ferrari 812 Competizione"
 };
 function carLabel(car) {
   return car.artwork !== undefined ? (stockCarLabels[car.id] ?? car.name) : car.name;
@@ -12123,6 +12165,86 @@ function assembleMotor(p,spec,outer){
   hotTurbine.emissiveIntensity=0;
   hotDownpipe.emissive.set(0xb52b04);
   hotDownpipe.emissiveIntensity=0;
+  // Shared procedural cutaway internals (honeycomb catalyst monolith, perforated core tube, fiberglass wool)
+  const internalAssets=(()=>{
+    if(window.__exhaustInternalAssets)return window.__exhaustInternalAssets;
+    const mk=(w,h,draw)=>{
+      const c=document.createElement("canvas");c.width=w;c.height=h;
+      draw(c.getContext("2d"),w,h);
+      const tx=new T.CanvasTexture(c);
+      tx.wrapS=tx.wrapT=T.RepeatWrapping;tx.colorSpace=T.SRGBColorSpace;
+      return tx;
+    };
+    const honeycombFace=mk(256,256,(ctx,w,h)=>{
+      ctx.fillStyle="#7c7368";ctx.fillRect(0,0,w,h);
+      ctx.fillStyle="#181513";
+      const r=7.5,dx=r*1.732,dy=r*1.5;
+      for(let row=-1;row<h/dy+2;row++)for(let col=-1;col<w/dx+2;col++){
+        const cx=col*dx+(row&1?dx*.5:0),cy=row*dy;
+        ctx.beginPath();
+        for(let k=0;k<6;k++){
+          const a=k*Math.PI/3+Math.PI/6;
+          const px=cx+Math.cos(a)*(r*.78),py=cy+Math.sin(a)*(r*.78);
+          k?ctx.lineTo(px,py):ctx.moveTo(px,py);
+        }
+        ctx.closePath();ctx.fill();
+      }
+    });
+    const honeycombSide=mk(128,128,(ctx,w,h)=>{
+      ctx.fillStyle="#575049";ctx.fillRect(0,0,w,h);
+      for(let x=0;x<w;x+=4){
+        ctx.fillStyle=x%8===0?"#24201c":"#72695f";
+        ctx.fillRect(x,0,2,h);
+      }
+    });
+    const perfPipe=mk(256,256,(ctx,w,h)=>{
+      ctx.fillStyle="#9da3a8";ctx.fillRect(0,0,w,h);
+      ctx.fillStyle="#14171b";
+      const sx=16,sy=16;
+      for(let y=0;y<h;y+=sy)for(let x=0;x<w;x+=sx){
+        const ox=(Math.round(y/sy)&1)?sx*.5:0;
+        ctx.beginPath();ctx.arc((x+ox)%w,y+sy*.5,4.2,0,Math.PI*2);ctx.fill();
+      }
+    });
+    perfPipe.repeat.set(3,3);
+    const woolTex=mk(128,128,(ctx,w,h)=>{
+      ctx.fillStyle="#b89258";ctx.fillRect(0,0,w,h);
+      for(let i=0;i<360;i++){
+        ctx.strokeStyle=i%3===0?"#d4b278":i%3===1?"#916f3f":"#c6a066";
+        ctx.lineWidth=1.2;ctx.beginPath();
+        const x=(i*37)%w,y=(i*53)%h;
+        ctx.moveTo(x,y);ctx.lineTo(x+((i*19)%24)-12,y+((i*29)%18)-9);ctx.stroke();
+      }
+    });
+    woolTex.repeat.set(2,2);
+    return window.__exhaustInternalAssets={honeycombFace,honeycombSide,perfPipe,woolTex};
+  })();
+  const catMonolithSide=new T.MeshStandardMaterial({map:internalAssets.honeycombSide,metalness:.32,roughness:.72,emissive:0xd93806,emissiveIntensity:0});
+  const catMonolithFace=new T.MeshStandardMaterial({map:internalAssets.honeycombFace,metalness:.28,roughness:.76,emissive:0xe8480a,emissiveIntensity:0});
+  const catMatWrap=new T.MeshStandardMaterial({color:0xd8ccb8,metalness:.05,roughness:.92,transparent:true,opacity:.62});
+  const perfCoreMat=new T.MeshStandardMaterial({map:internalAssets.perfPipe,metalness:.80,roughness:.36});
+  const baffleWallMat=new T.MeshStandardMaterial({color:0x636970,metalness:.78,roughness:.44,side:T.DoubleSide});
+  const packingWoolMat=new T.MeshStandardMaterial({map:internalAssets.woolTex,color:0xd4ad6a,metalness:.04,roughness:.94,transparent:true,opacity:.42,depthWrite:false});
+  const addCatalystCore=(parent,radius,len,tagExhaust=false)=>{
+    const rBrick=radius*.82, rWrap=radius*.90, brickLen=len*.32, gapOff=len*.20;
+    for(const sign of [-1,1]){
+      const brick=new T.Mesh(new T.CylinderGeometry(rBrick,rBrick,brickLen,24,1,false),[catMonolithSide,catMonolithFace,catMonolithFace]);
+      brick.position.y=sign*gapOff;
+      if(tagExhaust)brick.userData.exhaust=true;
+      parent.add(brick);
+      const wrap=new T.Mesh(new T.CylinderGeometry(rWrap,rWrap,brickLen*.96,24,1,true),catMatWrap);
+      wrap.position.y=sign*gapOff;
+      if(tagExhaust)wrap.userData.exhaust=true;
+      parent.add(wrap);
+    }
+    for(const sign of [-1,1]){
+      const ring=new T.Mesh(new T.TorusGeometry(rBrick*.98,.014,6,24),baffleWallMat);
+      ring.rotation.x=Math.PI/2;ring.position.y=sign*(gapOff+brickLen*.52);
+      if(tagExhaust)ring.userData.exhaust=true;
+      parent.add(ring);
+    }
+  };
+  window.__exhaustInternals={catMonolithSide,catMonolithFace,catMatWrap,perfCoreMat,baffleWallMat,packingWoolMat,addCatalystCore};
   // Blackbody incandescence for exhaust headers, turbo hot-side volute, and front downpipe:
   // starts faint dark cherry at ~555–620 °C, vivid cherry red at 680–760 °C, glowing orange at 840 °C+.
   const heatPatinaColor=new T.Color(0x997453).convertSRGBToLinear();
@@ -12130,8 +12252,8 @@ function assembleMotor(p,spec,outer){
   const heatPipeScratch=new T.Color();
   let lastHeatKey="";
   updateModelHeat=(temp,thermal={})=>{
-    const tHot=thermal.turbo??temp, tPipe=thermal.downpipe??temp*.78;
-    const hKey=Math.round(temp/4)+"|"+Math.round(tHot/4)+"|"+Math.round(tPipe/4);
+    const tHot=thermal.turbo??temp, tPipe=thermal.downpipe??temp*.78, tCat=thermal.catalyst??temp*.76;
+    const hKey=Math.round(temp/4)+"|"+Math.round(tHot/4)+"|"+Math.round(tPipe/4)+"|"+Math.round(tCat/6);
     if(hKey===lastHeatKey)return;
     lastHeatKey=hKey;
     const k=Math.max(0,Math.min(1,(temp-550)/360));
@@ -12151,6 +12273,9 @@ function assembleMotor(p,spec,outer){
     hotTurbine.emissive.setRGB(rCol,gCol*.88,bCol*.7);
     hotDownpipe.color.copy(exhaustMetalColor(headerSteel,tPipe,heatPipeScratch));
     hotDownpipe.emissiveIntensity=0;
+    const catK=clamp((tCat-420)/420,0,1);
+    catMonolithSide.emissiveIntensity=1.25*catK*catK;
+    catMonolithFace.emissiveIntensity=1.55*catK*catK;
     if(!outer && sectionPipe.emissive)sectionPipe.emissiveIntensity=hotExhaust.emissiveIntensity;
 
   };
@@ -14420,7 +14545,8 @@ function assembleMotor(p,spec,outer){
             [bore*1.28,-len*.29],[bore*1.28,len*.27],
             [bore*1.14,len*.43],[bore*1.02,len*.51]];
           mesh(cat,new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),36),
-            hotDownpipe,0,0,0);
+            outer?hotDownpipe:sectionPipe,0,0,0);
+          if(!outer)addCatalystCore(cat,bore*1.26,len*.86,false);
           for(const h of [-.46,.46])hoop(cat,gun,0,h*len,0,bore*1.12,.024,"y");
           for(const h of [-.27,.27])hoop(cat,gun,0,h*len,0,bore*1.28,.012,"y");
           const flexA=V(...down[5]),flexB=V(...down[6]),flexAxis=flexB.clone().sub(flexA).normalize();
@@ -14437,7 +14563,8 @@ function assembleMotor(p,spec,outer){
           const cat=group(fixed,...cMid.toArray());cat.name="S55 主觸媒 "+(i+1);
           cat.quaternion.setFromUnitVectors(V(0,1,0),cAxis.clone().normalize());
           const prof=[[bore*.98,-cLen*.50],[bore*1.26,-cLen*.32],[bore*1.32,cLen*.28],[bore*.98,cLen*.50]];
-          mesh(cat,new T.LatheGeometry(prof.map(([r,h])=>new T.Vector2(r,h)),32),hotDownpipe,0,0,0);
+          mesh(cat,new T.LatheGeometry(prof.map(([r,h])=>new T.Vector2(r,h)),32),outer?hotDownpipe:sectionPipe,0,0,0);
+          if(!outer)addCatalystCore(cat,bore*1.28,cLen*.82,false);
           for(const h of [-.48,.48])hoop(cat,edge,0,h*cLen,0,bore*1.04,.024,"y");
           // Pre-cat & post-cat O2 sensors protruding from primary catalyst cone (Image 1)
           cyl(cat,bronze,bore*1.25,-cLen*.34,0,.048,.16,"x",10);
@@ -14690,6 +14817,7 @@ function assembleMotor(p,spec,outer){
   // the underbody length; routing and silencer dimensions are estimates.
   function addFullExhaust(p, outlets, front, downpipeMat = null, downPaths = []) {
     const T=THREE, root=mountFrame, V=(a)=>new T.Vector3(...a);
+    const {perfCoreMat,baffleWallMat,packingWoolMat,addCatalystCore}=window.__exhaustInternals;
     // Acoustic wall parameters do not identify the visible metal finish.
     // Stock systems use neutral metal; titanium is reserved for the selected kit.
     const kit=p.model?.exhaustKit;
@@ -14874,12 +15002,48 @@ function assembleMotor(p,spec,outer){
       }
       flowEmitters.push({x,y,z:end-.03,r:inside});
     };
-    const can=(x,y,z,width,height,len,hangers=true)=>{
+    const can=(x,y,z,width,height,len,hangers=true,isCat=false)=>{
       // Tapered spun-metal / TIG-welded oval resonator or silencer barrel with flanged inlet/outlet collars
       const profile=[[0,-.56],[.30,-.56],[.42,-.50],[.82,-.46],[.97,-.34],[1,-.22],[1,.22],[.97,.34],[.82,.46],[.42,.50],[.30,.56],[0,.56]];
       const geo=new T.LatheGeometry(profile.map(([rad,h])=>new T.Vector2(rad,h*len)),32);
       geo.scale(width/2,1,height/2);
       const body=add(geo,brushedTi,x,y,z);body.rotation.x=Math.PI/2;
+      if(!isExterior){
+        if(isCat){
+          const catGrp=new T.Group();
+          catGrp.position.set(x,y,z);catGrp.rotation.x=Math.PI/2;catGrp.userData.exhaust=true;
+          addCatalystCore(catGrp,Math.min(width,height)*.48,len*.86,true);
+          root.add(catGrp);
+        }else if(width>len*1.4){
+          // Wide transverse shared rear muffler cutaway: 2 internal baffle walls + twin horizontal perforated pipes + outer chamber wool
+          const innerH=height*.78, innerD=len*.72, tubeR=Math.min(height*.20,len*.16);
+          for(const sgn of [-1,1]){
+            add(new T.BoxGeometry(.032,innerH,innerD),baffleWallMat,x+sgn*width*.18,y,z);
+            add(new T.BoxGeometry(width*.22,innerH*.88,innerD*.86),packingWoolMat,x+sgn*width*.31,y,z);
+          }
+          for(const zOff of [-.18,.18]){
+            const pt=add(new T.CylinderGeometry(tubeR,tubeR,width*.76,16,1,true),perfCoreMat,x,y,z+zOff*len);
+            pt.rotation.z=Math.PI/2;
+            for(const sgn of [-1,1]){
+              const gr=add(new T.TorusGeometry(tubeR*1.04,.02,6,16),baffleWallMat,x+sgn*width*.18,y,z+zOff*len);
+              gr.rotation.y=Math.PI/2;
+            }
+          }
+        }else{
+          // Resonator / oval silencer cutaway: perforated stainless core tube + bulkheads + fiberglass acoustic packing
+          const coreR=Math.min(width,height)*.24;
+          const core=add(new T.CylinderGeometry(coreR,coreR,len*.98,20,1,true),perfCoreMat,x,y,z);
+          core.rotation.x=Math.PI/2;
+          for(const dz of [-.34,0,.34]){
+            const plate=new T.RingGeometry(.54,1,24);
+            plate.scale(width*.46,height*.46,1);
+            add(plate,baffleWallMat,x,y,z+dz*len);
+          }
+          const woolGeo=new T.CylinderGeometry(1,1,len*.64,24,1,false);
+          woolGeo.scale(width*.43,1,height*.43);
+          const wool=add(woolGeo,packingWoolMat,x,y,z);wool.rotation.x=Math.PI/2;
+        }
+      }
       if(isExterior){
         // Flush TIG weld seam ribs & optional titanium heat-tint collars
         for(const dz of [-.45,-.20,0,.20,.45]){
@@ -14954,6 +15118,26 @@ function assembleMotor(p,spec,outer){
       shell.scale(1,1,1.23);shell.rotateZ(Math.PI/2);
       const housing=add(shell,brushedTi,0,height,center);
       housing.name=turbo?"GT2 RS 橫置消音器":"GT3 RS 中央消音器";
+      if(!isExterior){
+        // Multi-chamber transverse rear muffler internals: 2 baffle bulkheads + twin perforated transfer tubes + outer wool packing
+        for(const fraction of [-.18,.18]){
+          const wall=new T.CircleGeometry(.62,24);wall.scale(1.18,1,1);
+          const b=add(wall,baffleWallMat,span*fraction,height,center);b.rotation.y=Math.PI/2;
+        }
+        for(const [dy,dz] of [[.14,-.22],[-.14,.22]]){
+          const pt=add(new T.CylinderGeometry(.16,.16,span*.82,16,1,true),perfCoreMat,0,height+dy,center+dz);
+          pt.rotation.z=Math.PI/2;
+          for(const fraction of [-.18,.18]){
+            const gr=add(new T.TorusGeometry(.165,.022,6,16),baffleWallMat,span*fraction,height+dy,center+dz);
+            gr.rotation.y=Math.PI/2;
+          }
+        }
+        for(const sideSign of [-1,1]){
+          const wGeo=new T.CylinderGeometry(.56,.56,span*.26,20,1,false);
+          wGeo.scale(1,1,1.12);wGeo.rotateZ(Math.PI/2);
+          add(wGeo,packingWoolMat,sideSign*span*.33,height,center);
+        }
+      }
       if(isExterior)for(const fraction of [-.42,-.24,.24,.42]){
         const rib=add(new T.TorusGeometry(.68,.026,8,36),seam,span*fraction,height,center);
         rib.rotation.y=Math.PI/2;rib.scale.x=1.23;
@@ -14989,7 +15173,7 @@ function assembleMotor(p,spec,outer){
           outCollar.rotation.y=0;
           tube([[tx,height,center-.28],[tx,height,end+.91]],tubeRadius);
         }
-        can(lane,src.y,-.05,r*2.9,r*2.9,1.26,false);
+        can(lane,src.y,-.05,r*2.9,r*2.9,1.26,false,true);
         vBandClamp(x,src.y,start,r);
         for(const z of [-.72,.62])vBandClamp(lane,src.y,z,r);
         if(!turbo)can(lane,height,center+.77,1.55,1.17,1.96,false);
@@ -15041,6 +15225,7 @@ function assembleMotor(p,spec,outer){
         const catGeo=new T.LatheGeometry(catProf.map(([cr,ch])=>new T.Vector2(cr,ch*catLen)),32);
         const cat=add(catGeo,frontPipeMat,x,y,catZ);
         cat.quaternion.setFromUnitVectors(V([0,1,0]),axis);
+        if(!isExterior)addCatalystCore(cat,frontRadius*1.34,catLen*.82,true);
         for(const sign of [-1,1])vBandClamp(x,y,catZ+sign*catLen*.49,frontRadius*1.01);
         sensor(x,catZ+catLen*.52);
       }else if(!s63CloseCoupled){
@@ -15049,6 +15234,7 @@ function assembleMotor(p,spec,outer){
       const catGeo=new T.LatheGeometry(catProf.map(([cr,ch])=>new T.Vector2(cr,ch*length)),32);
       const cat=add(catGeo,frontPipeMat,x,y,z);
       cat.quaternion.setFromUnitVectors(V([0,1,0]),axis);
+      if(!isExterior)addCatalystCore(cat,r*1.38,length*.78,true);
       for(const sign of [-1,1])vBandClamp(x,y,z+sign*length*.49,r*1.01);
       if(!compact)sensor(x,z+length*.5+.125);
       }
@@ -15128,13 +15314,49 @@ function assembleMotor(p,spec,outer){
       const edge=new T.ExtrudeGeometry(s,{depth:.048,bevelSize:.14,bevelThickness:.022,bevelSegments:3});
       edge.rotateX(-Math.PI/2);
       add(edge,heatTint?weldGold:seam,x,y-.024,tail+fitZ(z));
+      const xs=outline.map(o=>o[0]), zs=outline.map(o=>o[1]*factor);
+      const rawSpanX=Math.max(...xs)-Math.min(...xs), rawSpanZ=Math.max(...zs)-Math.min(...zs);
+      const cx=(Math.max(...xs)+Math.min(...xs))*.5, cz=(Math.max(...zs)+Math.min(...zs))*.5;
+      if(!isExterior){
+        // Multi-chamber stamped rear muffler cutaway: internal baffle divider walls + perforated transfer pipes + acoustic wool
+        const boxZ=tail+fitZ(z)-cz, innerH=Math.max(.26,h*.78);
+        const wideBox=rawSpanX>=rawSpanZ*1.15;
+        const tubeR=Math.min(rearRadius*.92,innerH*.24);
+        if(wideBox){
+          // Transverse 3-chamber muffler (F80, G80, B58, GT3, etc.)
+          for(const sgn of [-1,1]){
+            const bx=x+cx+sgn*rawSpanX*.19;
+            add(new T.BoxGeometry(.032,innerH,rawSpanZ*.78),baffleWallMat,bx,y,boxZ);
+            add(new T.BoxGeometry(rawSpanX*.22,innerH*.88,rawSpanZ*.70),packingWoolMat,x+cx+sgn*rawSpanX*.33,y,boxZ);
+          }
+          for(const zOff of [-.18,.18]){
+            const pt=add(new T.CylinderGeometry(tubeR,tubeR,rawSpanX*.76,16,1,true),perfCoreMat,x+cx,y,boxZ+zOff*rawSpanZ);
+            pt.rotation.z=Math.PI/2;
+            for(const sgn of [-1,1]){
+              const gr=add(new T.TorusGeometry(tubeR*1.04,.02,6,16),baffleWallMat,x+cx+sgn*rawSpanX*.19,y,boxZ+zOff*rawSpanZ);
+              gr.rotation.y=Math.PI/2;
+            }
+          }
+        }else{
+          // Longitudinal 3-chamber muffler or center resonator box (E60, F10, F90, etc.)
+          for(const sgn of [-1,1]){
+            const bz=boxZ+sgn*rawSpanZ*.19;
+            add(new T.BoxGeometry(rawSpanX*.78,innerH,.032),baffleWallMat,x+cx,y,bz);
+            add(new T.BoxGeometry(rawSpanX*.70,innerH*.88,rawSpanZ*.22),packingWoolMat,x+cx,y,boxZ+sgn*rawSpanZ*.33);
+          }
+          const xOffsets=rawSpanX>1.8?[-.18,.18]:[0];
+          for(const xOff of xOffsets){
+            const pt=add(new T.CylinderGeometry(tubeR,tubeR,rawSpanZ*.78,16,1,true),perfCoreMat,x+cx+xOff*rawSpanX,y,boxZ);
+            pt.rotation.x=Math.PI/2;
+            for(const sgn of [-1,1])
+              add(new T.TorusGeometry(tubeR*1.04,.02,6,16),baffleWallMat,x+cx+xOff*rawSpanX,y,boxZ+sgn*rawSpanZ*.19);
+          }
+        }
+      }
       if(isExterior){
         // Stamped stiffening emboss ribs across top & bottom of the rear muffler shell
-        const xs=outline.map(o=>o[0]), zs=outline.map(o=>o[1]*factor);
-        const spanX=(Math.max(...xs)-Math.min(...xs))*.62;
-        const spanZ=(Math.max(...zs)-Math.min(...zs))*.56;
-        const cx=(Math.max(...xs)+Math.min(...xs))*.5;
-        const cz=(Math.max(...zs)+Math.min(...zs))*.5;
+        const spanX=rawSpanX*.62;
+        const spanZ=rawSpanZ*.56;
         const ribs=Math.max(2,Math.min(5,Math.round(spanX/1.15)));
         for(let k=0;k<ribs;k++){
           const rx=cx+(ribs===1?0:(k/(ribs-1)-.5)*spanX);
