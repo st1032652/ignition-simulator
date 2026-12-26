@@ -15560,11 +15560,11 @@ function assembleMotor(p,spec,outer){
     flowAttributes={position,size,alpha,heat};
     flowParticles=Array.from({length:count},(_,i)=>({life:0,port:Math.floor(i/perPort),spark:0}));
     for(const port of flowEmitters){port.credit=0;port.vaporCredit=0;}
-    // A short, turbulent volume appears only when a recorded exhaust event
-    // reaches the outlet. The box bounds the ray march and is never rendered.
+    // Volumetric afterburn & exhaust flame jet: 3D fBm turbulent flame tongues,
+    // animated supersonic Mach shock diamonds, and blackbody temperature ramp.
     const flameMat=()=>new T.ShaderMaterial({
       transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.FrontSide,
-      uniforms:{uAge:{value:0},uPower:{value:0},uSeed:{value:0}},
+      uniforms:{uAge:{value:0},uPower:{value:0},uSeed:{value:0},uMode:{value:0}},
       vertexShader:`
         varying vec3 localPos,ray;
         void main(){
@@ -15577,11 +15577,27 @@ function assembleMotor(p,spec,outer){
         }`,
       fragmentShader:`
         varying vec3 localPos,ray;
-        uniform float uAge,uPower,uSeed;
-        float turbulence(vec3 p){
-          return .48*sin(p.x*8.1+p.z*5.3)*sin(p.y*7.7-p.z*4.1)
-            +.30*sin(p.x*17.3-p.y*9.2+p.z*11.8)
-            +.16*sin(p.y*27.1+p.x*21.4-p.z*19.2);
+        uniform float uAge,uPower,uSeed,uMode;
+        float hash31(vec3 p){
+          p=fract(p*.1031);
+          p+=dot(p,p.yzx+33.33);
+          return fract((p.x+p.y)*p.z);
+        }
+        float vnoise(vec3 p){
+          vec3 i=floor(p),f=fract(p);
+          f=f*f*(3.-2.*f);
+          float n000=hash31(i),n100=hash31(i+vec3(1.,0.,0.));
+          float n010=hash31(i+vec3(0.,1.,0.)),n110=hash31(i+vec3(1.,1.,0.));
+          float n001=hash31(i+vec3(0.,0.,1.)),n101=hash31(i+vec3(1.,0.,1.));
+          float n011=hash31(i+vec3(0.,1.,1.)),n111=hash31(i+vec3(1.,1.,1.));
+          return mix(mix(mix(n000,n100,f.x),mix(n010,n110,f.x),f.y),
+                     mix(mix(n001,n101,f.x),mix(n011,n111,f.x),f.y),f.z)*2.-1.;
+        }
+        float fbm(vec3 p){
+          float v=.54*vnoise(p);
+          v+=.30*vnoise(p*2.13+vec3(13.1,7.4,-5.2));
+          v+=.16*vnoise(p*4.41-vec3(4.7,11.9,8.3));
+          return v;
         }
         void main(){
           vec3 d=normalize(ray);
@@ -15590,26 +15606,43 @@ function assembleMotor(p,spec,outer){
           float span=max(0.,min(exitT.x,min(exitT.y,exitT.z)));
           vec3 rgb=vec3(0.);
           float opacity=0.;
-          for(int j=0;j<18;j++){
-            vec3 q=localPos+d*span*(float(j)+.5)/18.;
+          float speed=mix(20.,30.,uMode);
+          for(int j=0;j<24;j++){
+            vec3 q=localPos+d*span*(float(j)+.5)/24.;
             float z=clamp((1.-q.z)*.5,0.,1.);
-            vec3 adv=q*vec3(1.3,1.3,1.8)+vec3(uSeed,0.,uAge*17.);
-            float n=turbulence(adv);
-            vec2 center=vec2(sin(z*8.+uAge*12.+uSeed),cos(z*10.-uAge*9.))*z*.18;
-            float radius=(.62+.34*sin(min(1.,z*2.)*3.14159))*pow(max(.001,1.-z),.65);
-            float distanceToAxis=length(q.xy-center);
-            float density=1.-smoothstep(radius*.48,radius*1.22,distanceToAxis+n*.18);
-            density*=smoothstep(0.,.035,z)*(1.-smoothstep(.74,1.,z));
-            float mach=pow(max(0.,cos(z*24.-uAge*36.-uSeed)),3.5)*(1.-smoothstep(.05,.52,z))*smoothstep(0.,.03,z);
-            float a=clamp((density+mach*.45)*uPower*span*.16,0.,.88);
-            vec3 blue=vec3(.22,.52,1.)+vec3(.65,.85,1.)*mach;
-            vec3 orange=mix(vec3(1.,.54,.10),vec3(.92,.12,.015),z);
-            vec3 c=mix(blue,orange,smoothstep(.08,.36,z));
-            c=mix(c,vec3(1.,.94,.72),clamp(density*density*(1.-z)*.72+mach*.55,0.,1.));
+            float edgeFade=smoothstep(1.,.74,max(abs(q.x),abs(q.y)));
+            vec3 flow=vec3(q.xy*(1.7+z*1.3),z*4.4-uAge*speed)+vec3(uSeed*3.1,uSeed*1.7,0.);
+            float n=fbm(flow);
+            float nFine=vnoise(flow*2.6+vec3(0.,0.,-uAge*14.));
+            // Turbulent whip & ragged flame tongues expanding downstream
+            vec2 drift=vec2(n*.22+sin(z*9.-uAge*18.+uSeed)*.06,nFine*.18+cos(z*11.-uAge*15.-uSeed)*.06)*pow(z,.85);
+            float distAxis=length(q.xy-drift);
+            float nozzle=smoothstep(0.,.035,z);
+            float tailCut=1.-smoothstep(.42,1.,z+n*.24);
+            // Tight blue-white inner stoichiometric core + supersonic Mach shock diamonds
+            float coreRad=.42*pow(max(.001,1.-z*1.35),.72);
+            float core=(1.-smoothstep(coreRad*.25,coreRad*1.12,distAxis+nFine*.06))*nozzle*(1.-smoothstep(.26,.62,z));
+            float wave=max(0.,cos(z*34.-uAge*42.-uSeed*2.));
+            float mach=pow(wave,4.5)*exp(-distAxis*distAxis*14.)*nozzle*(1.-smoothstep(.06,.58,z));
+            // Outer turbulent hydrocarbon combustion plume (tears into flickering tongues at the tip)
+            float plumeRad=(.56+.34*sin(min(1.,z*2.2)*3.14159))*pow(max(.001,1.-z*.88),.58);
+            float plume=(1.-smoothstep(plumeRad*.32,plumeRad*1.18,distAxis+n*.26+nFine*.09))*nozzle*tailCut;
+            float dens=(plume*.82+core*.95+mach*(.78+.42*uMode))*edgeFade;
+            float a=clamp(dens*uPower*span*.145,0.,.88);
+            // Realistic hydrocarbon flame temperature ramp: white-blue Mach core -> cobalt -> yellow-gold -> molten orange -> crimson tip
+            vec3 blueCore=mix(vec3(.16,.46,1.),vec3(.78,.92,1.),clamp(mach*1.25+core*.55,0.,1.));
+            vec3 hotYellow=vec3(1.,.86,.42);
+            vec3 midOrange=vec3(1.,.40,.045);
+            vec3 tipCrimson=vec3(.82,.09,.01);
+            vec3 fire=mix(hotYellow,midOrange,smoothstep(.16,.56,z+n*.14));
+            fire=mix(fire,tipCrimson,smoothstep(.54,.92,z+n*.18));
+            float blueShare=clamp((core*(.88+.28*uMode)+mach*1.35)*(1.-smoothstep(.14,.52,z)),0.,1.);
+            vec3 c=mix(fire,blueCore,blueShare);
+            c=mix(c,vec3(1.,.96,.88),clamp(mach*.72+core*core*(1.-z)*.55,0.,1.));
             rgb+=(1.-opacity)*a*c;
             opacity+=(1.-opacity)*a;
           }
-          if(opacity<.006)discard;
+          if(opacity<.005)discard;
           gl_FragColor=vec4(rgb,opacity);
           #include <encodings_fragment>
         }`
@@ -15620,11 +15653,11 @@ function assembleMotor(p,spec,outer){
       const jet=new T.Mesh(bounds,flameMat());
       jet.position.z=-1;
       group.add(jet);
-      const flashLight=new T.PointLight(0xff7722,0,4.5);
+      const flashLight=new T.PointLight(0xff7722,0,5.2);
       flashLight.position.set(0,0,-.38);
       group.add(flashLight);
       group.position.set(port.x,port.y,port.z);
-      group.userData.seed=i*2.17;
+      group.userData.seed=i*2.17+.43;
       group.visible=false;mountFrame.add(group);
       return group;
     });
@@ -15636,34 +15669,41 @@ function assembleMotor(p,spec,outer){
     const life=.09+Math.min(1.4,lastExhaustBurst.strength)*.13;
     const burstHit=active && age>=0 && age<life && lastExhaustBurst.strength>.18;
     const egt=motion.egt??motion.exhaustTemp??320;
-    const thermalFactor=clamp((egt-240)/420,.38,1.35);
+    const thermalFactor=clamp((egt-240)/420,.45,1.35);
     const burstPower=burstHit?Math.min(1.8,Math.max(0,(lastExhaustBurst.strength-.18)/.65))*(Math.sin(Math.PI*Math.min(1,age/life))**.38):0;
-    const limiterPulse=active && motion.limiter?(.55+.45*Math.sin(nowMs*.14)**2)*(.75+.35*thermalFactor):0;
-    const shiftFlash=active && (motion.shiftCut||0)>.15 && rpm>(engine.redline||7000)*.58?Math.min(1.25,(motion.shiftCut||0)*1.4):0;
-    const baseFlame=Math.max(burstPower,limiterPulse,shiftFlash)*thermalFactor;
+    const limiterPulse=active && motion.limiter?(.62+.38*Math.sin(nowMs*.14)**2)*(.78+.32*thermalFactor):0;
+    const shiftFlash=active && (motion.shiftCut||0)>.15 && rpm>(engine.redline||7000)*.58?Math.min(1.35,(motion.shiftCut||0)*1.45):0;
+    const straightRaceExh=engine.model?.rearCan==="straight" && engine.model?.resonator==="straight";
+    const rpmFrac=rpm/Math.max(1000,engine.redline||7500);
+    const wotActive=active && (engine.burble?.wotFlame || straightRaceExh) && load>.76 && rpmFrac>.60;
+    const wotRatio=wotActive?clamp((rpmFrac-.60)/.38,0,1)*clamp((load-.74)/.26,0,1):0;
+    const wotPower=wotActive?(.58+1.05*wotRatio)*(.88+.12*Math.sin(nowMs*.13)*Math.cos(nowMs*.071)):0;
+    const baseFlame=Math.max(burstPower,limiterPulse,shiftFlash,wotPower)*thermalFactor;
     const flameActive=active && baseFlame>.10;
-    const flameAge=burstHit?age:(nowMs*.001)%10;
+    const flameClock=(nowMs*.001)%100;
+    const flameMode=wotActive?clamp(.55+.45*wotRatio,0,1):motion.limiter?.65:.18;
+    const balancedBanks=wotActive || motion.limiter || shiftFlash>.1 || (engine.audio?.crossPipe??0)>0;
     for(let i=0;i<flameGroups.length;i++){
       const flame=flameGroups[i];
       flame.visible=flameActive;
       if(flameActive){
-        const flicker=.82+.28*Math.sin(nowMs*.09+i*2.1);
-        // Separate banks receive different pulses. Paired tips on one bank
-        // share the pulse; a merged pipe distributes it more evenly.
+        // Fast high-frequency organic flutter per tip without awkward big/small bank ping-pong
+        const flicker=.88+.16*Math.sin(nowMs*.16+i*2.37)+.08*Math.cos(nowMs*.29-i*1.63);
         const bank=flowEmitters[i].x<0?-1:1;
-        const pulseBank=Math.sin((burstHit?lastExhaustBurst.time:nowMs)*.019)>0?1:-1;
-        const merged=engine.audio?.crossPipe===3||motion.limiter;
-        const share=merged?.88:bank===pulseBank?1:.34;
-        const power=Math.min(1.9,baseFlame)*flicker*share;
+        const pulseBank=Math.sin((burstHit?lastExhaustBurst.time:nowMs)*.037)>0?1:-1;
+        const share=balancedBanks?(.94+.06*Math.sin(nowMs*.095+i*3.14)):(bank===pulseBank?1:.74);
+        const power=Math.min(1.95,baseFlame)*flicker*share;
         const jet=flame.children[0],light=flame.children[1];
-        const radius=flowEmitters[i].r*(1.02+power*.28);
-        const length=radius*(3.4+power*(5.6+load*2.6));
+        const radius=flowEmitters[i].r*(1.08+power*.26);
+        const length=radius*(3.8+power*(5.8+load*2.8));
         jet.scale.set(radius,radius,length*.5);
         jet.position.z=-length*.5;
-        jet.material.uniforms.uAge.value=flameAge;
-        jet.material.uniforms.uPower.value=power*1.45;
+        jet.material.uniforms.uAge.value=flameClock;
+        jet.material.uniforms.uPower.value=power*1.55;
         jet.material.uniforms.uSeed.value=flame.userData.seed;
-        light.intensity=power*3.2;
+        jet.material.uniforms.uMode.value=flameMode;
+        light.color.setRGB(1, .52 + .24*flameMode, .16 + .40*flameMode);
+        light.intensity=power*3.6;
       }
     }
     flowCloud.material.uniforms.pixelScale.value=height/(2*Math.tan(camera.fov*Math.PI/360));
@@ -15674,14 +15714,12 @@ function assembleMotor(p,spec,outer){
     const humidity=clamp((37-ambient)/34,0,1);
     const condensation=cold*humidity;
     // Condensed water stays visible at cold idle, where the exhaust mass
-    // flow is low. The existing emission schedule for embers stays intact.
+    // flow is low. Emit glowing carbon sparks whenever flames burn.
     const vaporRate=active ? condensation*(.28+.48*rate) : 0;
     const area=flowEmitters.reduce((sum,port)=>sum+port.r*port.r,0)||1;
     for(const port of flowEmitters){
       const share=port.r*port.r/area;
-      // Hot petrol exhaust is normally invisible. Emit visible particles
-      // for condensation or rare incandescent debris during a burn.
-      port.credit=active && flameActive ? Math.min(2,port.credit+dt*baseFlame*2*share) : 0;
+      port.credit=active && flameActive ? Math.min(4,port.credit+dt*baseFlame*(wotActive?12:5)*share) : 0;
       port.vaporCredit=active?Math.min(5,port.vaporCredit+dt*vaporRate*100*share):0;
     }
     const {position,size,alpha,heat}=flowAttributes;
@@ -16215,18 +16253,7 @@ function rotaryAssembly(p,spec,outer){
         engineRoot.position.y=Math.cos(mountPhase)*tremor*.12;
       }
 
-      const flowActiveNow = !trial && running && rpm>100 && (!startup || startup.caught);
-      const straightRaceExh = p.model?.rearCan==="straight" && p.model?.resonator==="straight";
-      if (flowActiveNow && (p.burble?.wotFlame || straightRaceExh) && throttle > .78) {
-        const rpmFrac = rpm / Math.max(1000, p.redline || 7500);
-        if (rpmFrac > .62) {
-          const wotRatio = Math.min(1, (rpmFrac - .62) / .38) * Math.min(1, (throttle - .74) / .26);
-          const flicker = .68 + .32 * Math.sin(now * .057) * Math.cos(now * .031);
-          recordExhaustBurst(.62 + 1.18 * wotRatio * flicker);
-          lastExhaustBurst.time -= 75;
-        }
-      }
-      updateExhaustFlow(Math.min(.05,dt),rpm,throttle,flowActiveNow,h);
+      updateExhaustFlow(Math.min(.05,dt),rpm,throttle,!trial && running && rpm>100 && (!startup || startup.caught),h);
       if (crankPulley) crankPulley.rotation.z = -crankAngle;
 
       updateAssembly?.(crankAngle,firingIntensity,throttle,
