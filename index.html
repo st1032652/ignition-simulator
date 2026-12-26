@@ -4043,7 +4043,7 @@ const aspirations = {na: "自然進氣", turbo: "單渦輪增壓", twinturbo: "�
 const aspirationLabel = (cfg) => cfg.aspiration === "turbo" && cfg.audio?.twinTurbineModel ? aspirations.twinturbo : aspirations[cfg.aspiration];
 const driveLayouts = {0: "前輪驅動", 1: "後輪驅動", 2: "四輪驅動"};
 const gearboxModes = {0: "S/M 撥片換檔", 1: "D 自排", 2: "S 運動自排"};
-const Gearbox = Object.freeze({MT: 0, AT: 1, DCT: 2, AMT: 3, SEQ: 4, CVT: 5, FIXED: 6, PDK: 7, DSG: 8, STRONIC: 9, MDCT: 10, ZF8: 11, SMG: 12, F1: 13, MCT: 14});
+const Gearbox = Object.freeze({MT: 0, AT: 1, DCT: 2, AMT: 3, SEQ: 4, CVT: 5, FIXED: 6, PDK: 7, DSG: 8, STRONIC: 9, MDCT: 10, ZF8: 11, SMG: 12, F1: 13, MCT: 14, F1DCT: 15});
 const gearboxTypes = {
   [Gearbox.MT]: {name: "H 型手排（MT）", short: "MT",
     help: "數字鍵 1–9 可直接選檔，0 入空檔；更高檔可逐檔升降。也能關閉離合器輔助，改用 C。",
@@ -4096,7 +4096,12 @@ const gearboxTypes = {
     help: "W204 C63 專屬濕式多片起步離合器七速變速箱，無液力變矩器滑差、換檔 100 ms 並支援降檔大補油。",
     gears: [4.377, 2.859, 1.921, 1.368, 1.000, .820, .728], final: 2.82,
     tuning: {gearboxMode: 2, shiftCut: .095, downshiftCut: .115, clutchTime: .062, dctOverlap: .68,
-      dctRetention: .78, dctDownOverlap: .58, dctOil: 1, dctCreep: .12, revMatchEnabled: 1, blip: .38}}
+      dctRetention: .78, dctDownOverlap: .58, dctOil: 1, dctCreep: .12, revMatchEnabled: 1, blip: .38}},
+  [Gearbox.F1DCT]: {name: "Ferrari F1 DCT · 七速雙離合", short: "F1 DCT", family: Gearbox.DCT, defaultVariant: 9,
+    help: "Ferrari 812 Competizione 專屬七速 F1 雙離合（Magna 7DCL750），升檔 32 ms、支援多檔連續降檔補油。",
+    gears: [3.08, 2.19, 1.63, 1.29, 1.03, .84, .69], final: 4.37,
+    tuning: {gearboxMode: 2, shiftCut: .032, downshiftCut: .052, clutchTime: .028, dctOverlap: .86,
+      dctRetention: .91, dctDownOverlap: .72, dctOil: 1, dctCreep: .08, dctPreselect: .035, revMatchEnabled: 1, blip: .54}}
 };
 const gearboxFamily = (type) => gearboxTypes[type]?.family ?? type;
 
@@ -4133,7 +4138,11 @@ const dctVariants = {
   8: {name: "911 PDK 風格 · 七速", type: Gearbox.PDK,
     gears: [3.91, 2.29, 1.65, 1.30, 1.08, .88, .62], final: 3.44,
     tuning: {dctOil: 1, clutchTorque: 710, clutchTime: .09, shiftCut: .141, downshiftCut: .169, dctOverlap: .71,
-      dctDownOverlap: .56, dctRetention: .74, dctCreep: .25, dctPreselect: .074}}
+      dctDownOverlap: .56, dctRetention: .74, dctCreep: .25, dctPreselect: .074}},
+  9: {name: "Ferrari F1 DCT · 812C 七速", type: Gearbox.F1DCT,
+    gears: [3.08, 2.19, 1.63, 1.29, 1.03, .84, .69], final: 4.37,
+    tuning: {dctOil: 1, clutchTorque: 840, clutchTime: .028, shiftCut: .032, downshiftCut: .052, dctOverlap: .86,
+      dctDownOverlap: .72, dctRetention: .91, dctCreep: .08, dctPreselect: .035, revMatchEnabled: 1, blip: .54}}
 };
 
 const sequentialVariants = {
@@ -4223,7 +4232,7 @@ const engineFields = {
   "vehicle.brakeDownshiftEnabled": [0, 1, 1],
   "vehicle.downshiftCut": [0, 1.5, .01],
   "vehicle.gearboxMode": [0, 2, 1],
-  "vehicle.gearboxType": [0, 14, 1],
+  "vehicle.gearboxType": [0, 15, 1],
   "vehicle.smgD": [1,5,1], "vehicle.smgS": [1,6,1],
   "vehicle.manualClutch": [0, 1, 1],
   "vehicle.converterStall": [550, 6500, 10],
@@ -4240,7 +4249,7 @@ const engineFields = {
   "vehicle.dctOil": [0, 1, 1],
   "vehicle.dctCreep": [0, 1, .01],
   "vehicle.dctPreselect": [0, .7, .005],
-  "vehicle.dctVariant": [0, 8, 1],
+  "vehicle.dctVariant": [0, 9, 1],
   "vehicle.amtDelay": [0, 1.4, .01],
   "vehicle.amtEngage": [.04, 1.5, .01],
   "vehicle.dogEngage": [.015, .75, .005],
@@ -4947,12 +4956,12 @@ const stockEngines = [
     id:"ferrari-812-competizione",name:"Ferrari 812 Competizione · F140HB 6.5 V12",layout:"v",artwork:null,
     model:{oilBase:"rear",face:"spoke",exhaustMaterial:"titanium",tips:"pair",rearCan:"shared"},
     cylinders:12,cycle:4,bore:94,stroke:78,compression:13.5,idle:820,redline:9500,response:11.2,
-    gears:[3.08,2.19,1.63,1.29,1.03,.84,.69],final:4.37,
+    gears:[...gearboxTypes[Gearbox.F1DCT].gears],final:gearboxTypes[Gearbox.F1DCT].final,
     torque:[[820,280],[2000,455],[3500,560],[5000,625],[6000,668],[7000,692],[8000,672],[8800,648],[9250,630],[9500,602]],
-    vehicle:{...dctVariants[4].tuning,gearboxType:Gearbox.MDCT,dctVariant:4,gearboxMode:2,
+    vehicle:{...dctVariants[9].tuning,gearboxType:Gearbox.F1DCT,dctVariant:9,gearboxMode:2,
       mass:1585,wheel:2.14,wheelbase:2.72,dragArea:.68,downforceArea:.42,frontWeight:.47,cgHeight:.44,
       driveLayout:1,frontDrive:0,grip:12.2,rearGrip:1.08,rolling:.13,
-      launchRpm:4600,engineInertia:.145,clutchTorque:820,shiftCut:.042,downshiftCut:.075,
+      launchRpm:4600,engineInertia:.145,clutchTorque:840,shiftCut:.032,downshiftCut:.052,
       thermostatTemp:88,oilStat:98,egtFull:940,autoUp:.975,
       driveProfiles:["comfort","sport","sportPlus","custom1"],
       driveTunes:{
@@ -4969,16 +4978,16 @@ const stockEngines = [
       angles:[0,60,120,180,240,300,360,420,480,540,600,660],
       headers:[508,534,496,542,512,528,518,546,502,538,514,530],
       weights:[1.08,.92,1.04,.94,1.06,.93,1.05,.91,1.07,.93,1.03,.95],
-      vEngine:1,bankResonance:1,crossPipe:1,pipes:[.00325,.00342],pipeDiameter:68,
-      body:148,bodyMix:1.45,rasp:920,raspMix:.88,edge:.26,decay:138,pulseLength:.52,
-      titaniumWall:.24,pipeDamping:.22,pipeReflection:.44,pipeReturn:.28,exhaustFlow:.88,
-      mufflerHz:9400,openOutletHz:8800,closedMufflerHz:1320,
-      valveType:2,valveDefault:1,valveClosed:.46,valveOpen:1.22,
-      itb:1,intakeHz:1120,intake:1.28,runnerLength:225,filterHz:11800,inductionRush:.56,
-      mechanical:.24,gearWhine:.10,shiftSound:.36,cycleVariation:.17,idleJitter:.08,
-      cabinFilter:1480,cabinExhaustGain:.94,cabinIntakeGain:1.34,cabinMechanicalGain:1.10,
-      eqBass:2.2,eqMid:.8,eqTreble:-.8,eqLowSplit:210,eqHighSplit:1680,highPass:34,
-      exhaustLevel:1.36,overrunLevel:.22,stereo:.54,blowoff:0}
+      vEngine:1,bankResonance:1,crossPipe:1,pipes:[.00315,.00328],pipeDiameter:68,
+      body:195,bodyMix:.58,rasp:1080,raspMix:1.15,edge:.32,decay:132,pulseLength:.26,
+      titaniumWall:.24,pipeDamping:.18,pipeReflection:.48,pipeReturn:.30,exhaustFlow:.88,
+      mufflerHz:11200,openOutletHz:10600,closedMufflerHz:1180,
+      valveType:2,valveDefault:0,valveRpm:.42,valveLoad:.58,valveClosed:.32,valveOpen:1.38,
+      itb:1,intakeHz:1160,intake:1.25,runnerLength:220,filterHz:12400,inductionRush:.56,
+      mechanical:.24,gearWhine:.10,shiftSound:.36,cycleVariation:.14,idleJitter:.07,
+      cabinFilter:1520,cabinExhaustGain:.94,cabinIntakeGain:1.34,cabinMechanicalGain:1.10,
+      eqBass:.2,eqMid:1.2,eqTreble:.8,eqLowSplit:210,eqHighSplit:1680,highPass:38,
+      exhaustLevel:1.18,overrunLevel:.22,stereo:.54,blowoff:0}
   }),
   // Porsche 911 RSR-19 (GTE-Pro): 4.2L (4,194 cc) mid-mounted NA Flat-6, 9,400 rpm redline, 6-speed pneumatic sequential dog-box, unmuffled titanium race exhaust.
   stockEngine({
