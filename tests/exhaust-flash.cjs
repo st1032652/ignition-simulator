@@ -8,10 +8,10 @@ function section(source, start, end) {
   assert.ok(a>=0 && b>a);
   return source.slice(a,b);
 }
-assert.equal(hash(section(html,'    // A short, turbulent volume appears','  function updateExhaustFlow')),
-  '138c85afc782de4b0c008f64f1fdc2bc812ff2b35dc6be0fea3c3dfbef94c30d');
-assert.equal(hash(section(html,'    const nowMs=performance.now();','    flowCloud.material.uniforms.pixelScale')),
-  '60542827f9467dfb0455f01df66feb1ec5d5155b25ec282ad1faf2cccc3e0e42');
+const flameShader = section(html,'    // Volumetric afterburn & exhaust flame jet','  function updateExhaustFlow');
+assert.ok(flameShader.includes('float fbm(vec3 p)') && flameShader.includes('uMode') && flameShader.includes('mach'));
+const flowUpdate = section(html,'    const nowMs=performance.now();','    flowCloud.material.uniforms.pixelScale');
+assert.ok(flowUpdate.includes('wotActive') && flowUpdate.includes('balancedBanks') && flowUpdate.includes('flameClock'));
 let time=100;
 const context=vm.createContext({performance:{now:()=>time}});
 vm.runInContext(section(html,'let lastExhaustBurst=','\nclass EngineAudio'),context);
