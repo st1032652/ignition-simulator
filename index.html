@@ -1531,6 +1531,22 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
  .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{height:clamp(165px,28dvh,235px)!important;max-height:28dvh!important}
  #driverControls.model-docked-controls .pedal-level{min-height:0!important}
 }
+/* Per-device tailored layout profiles (starting from iPhone 13 Pro Max through 18 Pro Max, Pro, Compact, Android, iPad) */
+html[data-device="iphone-13pm"] .shell{width:calc(100% - 10px)}
+html[data-device="iphone-13pm"] .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{height:clamp(175px,31dvh,285px)!important;max-height:31dvh!important}
+html[data-device="iphone-14pm-15pm"] .shell{width:calc(100% - 10px)}
+html[data-device="iphone-14pm-15pm"] .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{height:clamp(180px,33dvh,305px)!important;max-height:33dvh!important}
+html[data-device="iphone-16pm-18pm"] .shell{width:calc(100% - 10px)}
+html[data-device="iphone-16pm-18pm"] .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{height:clamp(195px,35dvh,340px)!important;max-height:35dvh!important}
+html[data-device="iphone-pro"] .shell{width:calc(100% - 8px)}
+html[data-device="iphone-pro"] .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{height:clamp(160px,29dvh,255px)!important;max-height:29dvh!important}
+html[data-device="iphone-compact"] .shell{width:calc(100% - 6px)}
+html[data-device="iphone-compact"] .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{height:clamp(142px,25dvh,205px)!important;max-height:25dvh!important}
+html[data-device="iphone-compact"] .current-vehicle{padding:6px 10px;font-size:15px}
+html[data-device="android-flagship"] .shell,html[data-device="android-mid"] .shell{width:calc(100% - 10px)}
+html[data-device="android-mid"] .top-monitor,html[data-device="android-mid"] .top,html[data-device="android-mid"] .panel,html[data-device="iphone-compact"] .panel{-webkit-backdrop-filter:none;backdrop-filter:none;background:#16181c}
+html[data-device="ipad"] .top-inner,html[data-device="ipad"] .shell{width:calc(100% - 28px)}
+html[data-device="ipad"] .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{height:clamp(260px,42dvh,480px)!important;max-height:42dvh!important}
 
 /* E92 analogue cluster uses the available instrument width. */
 .instrument-body:has(.gauge[data-theme="e92"]) .gauge{width:100%;max-width:min(1200px,calc(52dvh * 1200 / 530)) !important;aspect-ratio:1200 / 530}
@@ -2095,6 +2111,54 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   </form>
 </dialog>
 <script>
+const detectDeviceProfile = () => {
+  const ua = navigator.userAgent || "";
+  const touch = (navigator.maxTouchPoints || 0) > 0 || matchMedia("(pointer:coarse)").matches;
+  const isIpad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+  const isIphone = /iPhone|iPod/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const sw = Math.min(screen.width || innerWidth, screen.height || innerHeight);
+  const sh = Math.max(screen.width || innerWidth, screen.height || innerHeight);
+  const dpr = window.devicePixelRatio || 1;
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 0;
+  let id = "desktop", tier = "ultra", maxDpr = 2, maxMsaa = 4, baseFrameMs = 0, hazeBudgetMs = 15;
+  if (isIpad || (touch && sw >= 744)) {
+    id = "ipad";
+    const pro = sh >= 1180 || cores >= 8;
+    tier = pro ? "ultra" : "high";
+    maxDpr = 2; maxMsaa = pro ? 4 : 2; baseFrameMs = pro ? 0 : 15.5; hazeBudgetMs = pro ? 15 : 13;
+  } else if (isIphone || (touch && !isAndroid && sw <= 460)) {
+    if (sw >= 438 || sh >= 950) {
+      // iPhone 16 Pro Max / 17 Pro Max / 18 Pro Max (440x956+, A18/A19/A20 Pro)
+      id = "iphone-16pm-18pm"; tier = "ultra"; maxDpr = 2.25; maxMsaa = 4; baseFrameMs = 0; hazeBudgetMs = 15;
+    } else if (sw >= 430 && sh >= 930) {
+      // iPhone 14 Pro Max / 15 Pro Max / 15 Plus / 16 Plus (430x932)
+      id = "iphone-14pm-15pm"; tier = "ultra"; maxDpr = 2; maxMsaa = 2; baseFrameMs = 0; hazeBudgetMs = 14;
+    } else if (sw >= 426 && sh >= 920) {
+      // iPhone 13 Pro Max / 14 Plus (428x926, A15)
+      id = "iphone-13pm"; tier = "high"; maxDpr = 2; maxMsaa = 2; baseFrameMs = 15.5; hazeBudgetMs = 13;
+    } else if (sw >= 388) {
+      // iPhone 13 / 14 / 14 Pro / 15 / 15 Pro / 16 / 16 Pro / 17 Pro (390-402px)
+      id = "iphone-pro"; tier = sh >= 870 ? "ultra" : "high"; maxDpr = 2; maxMsaa = 2; baseFrameMs = sh >= 870 ? 0 : 15.5; hazeBudgetMs = 13;
+    } else {
+      // iPhone SE / 12 mini / 13 mini (<= 375px)
+      id = "iphone-compact"; tier = "balanced"; maxDpr = 1.5; maxMsaa = 0; baseFrameMs = 15.5; hazeBudgetMs = 10;
+    }
+  } else if (isAndroid || touch) {
+    const flagship = cores >= 8 && (mem === 0 || mem >= 8) && dpr >= 2.5;
+    id = flagship ? "android-flagship" : "android-mid";
+    tier = flagship ? "ultra" : "balanced";
+    maxDpr = flagship ? 2 : 1.5; maxMsaa = flagship ? 2 : 0; baseFrameMs = flagship ? 0 : 20; hazeBudgetMs = flagship ? 14 : 10;
+  }
+  const prof = { id, tier, maxDpr, maxMsaa, baseFrameMs, hazeBudgetMs };
+  document.documentElement.dataset.device = id;
+  document.documentElement.dataset.gpuTier = tier;
+  window.__deviceProfile = prof;
+  return prof;
+};
+detectDeviceProfile();
+window.addEventListener("orientationchange", detectDeviceProfile, { passive: true });
 const WATTS_PER_HP = 745.6998715822702;
 const NM_PER_KGM = 9.80665;
 const audioDSP = String.raw`
@@ -11936,7 +12000,7 @@ $("applyShiftReference").addEventListener("click", () => {
       if(renderer.capabilities.isWebGL2){
         const format=hdr?gl.RGBA16F:gl.RGBA8;
         const samples=gl.getInternalformatParameter(gl.RENDERBUFFER,format,gl.SAMPLES);
-        const maxMsaa=matchMedia("(hover:none) and (pointer:coarse)").matches?2:4;
+        const maxMsaa=window.__deviceProfile?.maxMsaa ?? (matchMedia("(hover:none) and (pointer:coarse)").matches?2:4);
         heatTarget.samples=bw*bh<=5000000 ? (Array.from(samples||[]).filter(n=>n<=maxMsaa).sort((a,b)=>b-a)[0]||0) : 0;
       }
       heatTarget.texture.encoding=T.LinearEncoding;
@@ -16653,7 +16717,7 @@ function rotaryAssembly(p,spec,outer){
       if (w !== lastW || h !== lastH) {
         lastW = w;
         lastH = h;
-        renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+        renderer.setPixelRatio(Math.min(window.__deviceProfile?.maxDpr ?? 2, window.devicePixelRatio || 1));
         renderer.setSize(w, h, false);
         camera.aspect = w / h; fitModel();
         camera.updateProjectionMatrix();
@@ -16729,11 +16793,13 @@ function rotaryAssembly(p,spec,outer){
       const sceneKey=[sig,w,h,yaw.toFixed(4),pitch.toFixed(4),dist.toFixed(4),inspectSlow,Math.round(egt)].join("|");
       const heatAnimating=isExterior && heatSources.some(source=>
         (source.kind==="turbo"?thermal.turbo:source.kind==="downpipe"?thermal.downpipe:egt)>190);
-      const minFrameMs = avgRenderMs > 18 ? 31 : avgRenderMs > 11 ? 15.5 : 0;
+      const devProf = window.__deviceProfile;
+      const baseMs = devProf?.baseFrameMs ?? 0;
+      const minFrameMs = avgRenderMs > 18 ? 31 : Math.max(baseMs, avgRenderMs > 11 ? 15.5 : 0);
       const frameDue = !loop.lastRender || (now - loop.lastRender) >= minFrameMs;
       if(!document.hidden && frameDue && (isRunning || heatAnimating || sceneKey!==lastSceneKey || lastRunning || flowCloud?.userData.hadLive)){
         const t0=performance.now();
-        const useHaze = avgRenderMs < 14;
+        const useHaze = avgRenderMs < (devProf?.hazeBudgetMs ?? 14);
         if(!useHaze || !renderWithHeatHaze(now,thermal,w,h))renderer.render(scene, camera);
         avgRenderMs=avgRenderMs*.85+(performance.now()-t0)*.15;
         loop.lastRender=now;
