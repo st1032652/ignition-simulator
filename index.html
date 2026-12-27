@@ -14814,11 +14814,13 @@ function assembleMotor(p,spec,outer){
       const bore=family==="S55"
         ? clamp((p.audio.modelMidDiameter??exhaustSizeDefaults(p).modelMidDiameter)/200,.125,.6)
         : clamp((p.audio.modelFrontDiameter??exhaustSizeDefaults(p).modelFrontDiameter)/200,.125,.6);
+      // Retain the boundary of the actual downpipe mesh for the underbody route.
+      const downCurve=new T.CatmullRomCurve3(down.map(a=>V(...a)),false,"centripetal");
       if(outer){
         heatSources.push({parent:root,point:V(...down[Math.min(2,down.length-1)]),radius:bore*1.7,kind:"downpipe"});
         if(family==="S63"){
           // Taper cleanly from the S63 turbine discharge nozzle (.185) up to the downpipe bore so it never engulfs the housing.
-          const dpCurve=new T.CatmullRomCurve3(down.map(a=>V(...a)),false,"centripetal");
+          const dpCurve=downCurve;
           const dpGeo=new T.TubeGeometry(dpCurve,Math.max(36,down.length*10),bore,20,false);
           const pos=dpGeo.getAttribute("position"),segs=dpGeo.parameters.tubularSegments,rSegs=dpGeo.parameters.radialSegments;
           for(let j=0;j<=segs;j++){
@@ -14886,7 +14888,7 @@ function assembleMotor(p,spec,outer){
         :turbos
         ?[[x,y+.34,z-.195],[x,y+.16,z-.24],[x,y,z-.28]]
         :[[x,y+.24,z-.14]];
-      downPaths.push({exit:V(endX,outletY,endZ),pts:[...dpHead,...down]});
+      downPaths.push({exit:downCurve.getPointAt(1),tangent:downCurve.getTangentAt(1),radius:bore,pts:[...dpHead,...down]});
     }
   }
   if(outer && family==="S85"){
@@ -15103,11 +15105,7 @@ function assembleMotor(p,spec,outer){
   if(family==="S63"){batch(fixed,true,true);batch(drive,true,true)}
   else {batch(fixed);batch(drive)}
   if(showExhaust){
-    const sortedDownPaths=downPaths
-      .map(d=>({exit:d.exit.clone().applyMatrix4(installation.matrix),pts:d.pts.map(pt=>V(...pt).applyMatrix4(installation.matrix).toArray())}))
-      .sort((a,b)=>a.exit.x-b.exit.x||a.exit.z-b.exit.z)
-      .map(d=>d.pts);
-    addFullExhaust(p,destinations.map((v,i)=>exhaustExit(i,v)),front,hotDownpipe,sortedDownPaths);
+    addFullExhaust(p,downPaths.map(d=>d.exit.toArray()),front,hotDownpipe,downPaths);
   }
   updateAssembly=(a,f,t,flowActive=0)=>{for(const fn of updates)fn(a,f,t,flowActive)};
   updateAssembly(crankAngle,0,0);
@@ -15416,7 +15414,17 @@ function assembleMotor(p,spec,outer){
       /340i|B58/i.test(name)?["front","shared","pair",3.63,2.32,2.18]:
       [p.layout==="flat"?"rear":"front","split","pair",2.9,2.45,2.1];
     const placement=model.position??position, rear=model.rearCan??canType,tips=model.tips??tipType;
-    const sources=outlets.map(point=>V(point).applyMatrix4(installation.matrix)).sort((a,b)=>a.x-b.x||a.z-b.z);
+    // Sort the joint and its cutaway route together after applying the engine mount.
+    const connections=outlets.map((point,i)=>{
+      const route=downPaths[i];
+      return {
+        center:V(point).applyMatrix4(installation.matrix),
+        tangent:(route?.tangent.clone()??V([0,0,-1])).transformDirection(installation.matrix),
+        radius:route?.radius,
+        history:route?.pts.map(pt=>V(pt).applyMatrix4(installation.matrix).toArray())??[]
+      };
+    }).sort((a,b)=>a.center.x-b.center.x||a.center.z-b.center.z);
+    const sources=connections.map(c=>c.center);
     const wheelbase=Math.max(1.8,Math.min(4.5,p.vehicle?.wheelbase??2.8))*10;
 
     const shortRear=placement==="rear" && /^9912-gt/.test(p.id) && sources.length===2 &&
@@ -15434,10 +15442,20 @@ function assembleMotor(p,spec,outer){
     const dual=sources.length===2, cross=dual?p.audio.crossPipe:0;
     const gap=s55Stock?.44:Math.max(.72,1.95*r),join=mid+1.15,split=mid-1.15;
     const sides=dual?[-1,1]:[0];
+    const sameSide=dual && sources[0].x*sources[1].x>0;
     const compact=placement==="rear",canLen=compact?1.45:rearLength;
     const canZ=tail+canLen*.5;
     const spacing=tips==="center"?Math.max(.59,r*1.49):tips==="single"?0:Math.max(2.37,track);
     const tubeRadius=rearRadius;
+    function connectDownpipe(connection,radius){
+      if(!isExterior)return;
+      const {center,tangent}=connection;
+      // Open sleeve covers the mating rings without adding a plug into the bore.
+      const sleeve=add(new T.CylinderGeometry(radius*1.045,radius*1.045,.15,28,1,true),seam,...center.toArray());
+      sleeve.quaternion.setFromUnitVectors(V([0,1,0]),tangent);
+      const band=add(new T.TorusGeometry(radius*1.045,radius*.055,8,28),seam,...center.toArray());
+      band.quaternion.setFromUnitVectors(V([0,0,1]),tangent);
+    }
     const sensor=(x,z)=>{
       if(!isExterior)return;
       add(new T.CylinderGeometry(.082,.098,.19,6),seam,x,y+r+.058,z);
@@ -15478,21 +15496,25 @@ function assembleMotor(p,spec,outer){
         const rib=add(new T.TorusGeometry(.68,.026,8,36),seam,span*fraction,height,center);
         rib.rotation.y=Math.PI/2;rib.scale.x=1.23;
       }
-      for(const d of [-1,1]){
-        const src=sources[d<0?0:1],x=src.x;
+      for(const [i, connection] of connections.entries()){
+        const d=i===0?-1:1;
+        const src=connection.center, x=src.x;
+        const inletRadius=connection.radius??frontRadius;
         // The gearbox faces forward. Turn smoothly outboard of the flywheel, run
         // level through the side converter, then rise cleanly into the side/rear muffler.
         const lane=d*(turbo?5.36:4.86);
-        const uRad=Math.abs(lane-x)*.5, uCx=(x+lane)*.5, uCz=start+.28;
-        const uArc=[0,.25,.5,.75,1].map(f=>[uCx-d*uRad*Math.cos(f*Math.PI),src.y,uCz+Math.min(.78,uRad*.82)*Math.sin(f*Math.PI)]);
-        const preDown=!isExterior&&downPaths[i]?.length?downPaths[i].slice(0,-1):[];
+        const lead=src.clone().addScaledVector(connection.tangent,.32);
+        const uRad=Math.abs(lane-lead.x)*.5,uCx=(lead.x+lane)*.5;
+        const uArc=[.25,.5,.75,1].map(f=>[uCx-d*uRad*Math.cos(f*Math.PI),lead.y,
+          lead.z+Math.sign(connection.tangent.z||1)*Math.min(.78,uRad*.82)*Math.sin(f*Math.PI)]);
+        const inlet=[...(!isExterior?connection.history.slice(0,-1):[]),src.toArray(),lead.toArray(),...uArc];
         const route=turbo?[
-          ...preDown,src.toArray(),...uArc,
+          ...inlet,
           [lane,src.y,1.45],[lane,src.y,.66],[lane,src.y,-.74],
           [lane,(src.y+height)*.5,-1.65],[lane,height,center+.82],
           [lane-d*.56,height,center+.12],[d*(span/2-.28),height,center]
         ]:[
-          ...preDown,src.toArray(),...uArc,
+          ...inlet,
           [lane,src.y,1.45],[lane,src.y,.66],[lane,src.y,-.74],
           [lane,(src.y+height)*.5,-1.28],[lane,height,center+1.82],
           [lane,height,center+.77],[lane,height,center+.20],
@@ -15500,9 +15522,9 @@ function assembleMotor(p,spec,outer){
         ];
         const tx=d*(turbo?3.12:.58),end=start-total-.91;
         if(!isExterior){
-          tube([...route,[tx,height,center-.44],[tx,height,center-.28],[tx,height,end+.91]],r,frontPipeMat,r,true,true,false,true,0);
+          tube([...route,[tx,height,center-.44],[tx,height,end+.91]],inletRadius,frontPipeMat,r,true,false,false,true,0);
         }else{
-          tube(route,r,frontPipeMat);
+          tube(route,inletRadius,frontPipeMat,r,false,false);
           const inCollar=add(new T.TorusGeometry(r*1.12,r*.15,10,22),heatTint?burntGold:seam,d*(span/2-.06),height,center);
           inCollar.rotation.y=Math.PI/2;
           const outCollar=add(new T.TorusGeometry(tubeRadius*1.12,tubeRadius*.15,10,22),heatTint?burntGold:seam,tx,height,center-.78);
@@ -15510,7 +15532,7 @@ function assembleMotor(p,spec,outer){
           tube([[tx,height,center-.28],[tx,height,end+.91]],tubeRadius);
         }
         can(lane,src.y,-.05,r*2.9,r*2.9,1.26,false,true);
-        vBandClamp(x,src.y,start,r);
+        connectDownpipe(connection,inletRadius);
         for(const z of [-.72,.62])vBandClamp(lane,src.y,z,r);
         if(!turbo)can(lane,height,center+.77,1.55,1.17,1.96,false);
         exhaustTip(tx,height,end,turbo?.57:.49,.73,tubeRadius,!!p.audio.valveType);
@@ -15518,37 +15540,26 @@ function assembleMotor(p,spec,outer){
       return;
     }
     const frontLens=new Map();
-    for(const [i,source] of sources.entries()){
-      const d=sides[i],x=d*gap;
-      const tangent=new T.Vector3(0,0,-1).transformDirection(installation.matrix);
-      const overlap=source.clone().addScaledVector(tangent,-.08);
-      const lead=source.clone().addScaledVector(tangent,.85);
+    for(const [i,connection] of connections.entries()){
+      const {center:source,tangent}=connection;
+      const d=sides[i]??0,x=d*gap;
+      const inletRadius=connection.radius??frontRadius;
+      const lead=source.clone().addScaledVector(tangent,Math.max(.28,inletRadius*1.2));
       const z0=start-(compact?2.10:2.85);
-      // Smooth continuous mandrel S-bend from engine exit all the way to the underbody join (never reverses in Z).
-      let frontPts;
-      if(s55Stock){
-        // 1:1 F80 M3: coaxial zero-kink twin parallel 60mm pipes straight off the downpipe flanges!
-        frontPts=!isExterior&&downPaths[i]?.length
-          ?[...downPaths[i],[x,y,source.z-.65],[x,y,z0],[x,y,join]]
-          :[[source.x,y,source.z+.06],[x,y,source.z-.65],[x,y,z0],[x,y,join]];
-        if(isExterior)tube(frontPts,frontRadius,frontPipeMat,r);
-      }else{
-        const zPre=Math.min(lead.z-.45,z0+1.15);
-        const bendA=[source.x+(x-source.x)*.25,source.y+(y-source.y)*.38,lead.z+(zPre-lead.z)*.34];
-        const bendB=[source.x+(x-source.x)*.75,source.y+(y-source.y)*.86,lead.z+(zPre-lead.z)*.72];
-        frontPts=!isExterior&&downPaths[i]?.length
-          ?[...downPaths[i],lead.toArray(),bendA,bendB,[x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]]
-          :[overlap.toArray(),source.toArray(),lead.toArray(),bendA,bendB,[x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]];
-        if(isExterior)tube(frontPts,frontRadius,frontPipeMat,r,true,false);
-      }
-      if(isExterior){
-        // Sleek V-band flange sleeve + clamp collar aligned with the engine exit tangent.
-        const flange=add(new T.CylinderGeometry(frontRadius*1.03,frontRadius*1.03,.10,24),seam,...source.toArray());
-        flange.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),tangent);
-        const joint=add(new T.TorusGeometry(frontRadius*1.05,frontRadius*.075,10,28),seam,...source.toArray());
-        joint.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),tangent);
-        vBandClamp(x,y,join,r);
-      }
+      const zPre=Math.min(lead.z-.55,z0+1.15);
+      // Retain the outlet direction at the mating plane. Bend only after
+      // the lead, then straighten before the midpipe and its crossover.
+      const outerLane=sameSide&&source.x*x>0;
+      const firstSweep=sameSide?(outerLane?0:.30):.12;
+      const secondSweep=sameSide?(outerLane?.48:.83):.76;
+      const frontPts=[
+        ...(!isExterior?connection.history.slice(0,-1):[]),
+        source.toArray(),lead.toArray(),
+        [lead.x+(x-lead.x)*firstSweep,lead.y+(y-lead.y)*.61,lead.z+(zPre-lead.z)*.32],
+        [lead.x+(x-lead.x)*secondSweep,lead.y+(y-lead.y)*.96,lead.z+(zPre-lead.z)*.72],
+        [x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]
+      ];
+      connectDownpipe(connection,inletRadius);
       const length=Math.min(1.88,(z0-join)*.48),z=z0-length*.57;
       const axis=V([0,0,-1]);
       // S63 catalysts are already attached to the rear downpipes.
@@ -15557,12 +15568,12 @@ function assembleMotor(p,spec,outer){
         // Twin S55 downpipe connections. The Valvetronic version uses matched
         // catalyst stations; the stock version retains its staggered layout.
         const catZ=z0-1.05+(i?.55:-.15), catLen=1.18;
-        const catProf=[[frontRadius,-.5],[frontRadius*1.36,-.34],[frontRadius*1.36,.34],[frontRadius,.5]];
+        const catProf=[[inletRadius,-.5],[inletRadius*1.36,-.34],[inletRadius*1.36,.34],[inletRadius,.5]];
         const catGeo=new T.LatheGeometry(catProf.map(([cr,ch])=>new T.Vector2(cr,ch*catLen)),32);
         const cat=add(catGeo,steel,x,y,catZ);
         cat.quaternion.setFromUnitVectors(V([0,1,0]),axis);
-        if(!isExterior)addCatalystCore(cat,frontRadius*1.34,catLen*.82,true);
-        for(const sign of [-1,1])vBandClamp(x,y,catZ+sign*catLen*.49,frontRadius*1.01);
+        if(!isExterior)addCatalystCore(cat,inletRadius*1.34,catLen*.82,true);
+        for(const sign of [-1,1])vBandClamp(x,y,catZ+sign*catLen*.49,inletRadius*1.01);
         sensor(x,catZ+catLen*.52);
       }else if(!s63CloseCoupled){
       // Spun-metal catalytic converter seamlessly welded onto the front midpipe
@@ -15576,15 +15587,11 @@ function assembleMotor(p,spec,outer){
       }
       if(!s55Stock)flexBellows(V([x,y,join+(z0-join)*.18]),axis,r,compact?.43:.72);
       const crossTail=cross===3?[[x*.76,y,mid+.76],[x*.24,y,mid+.46],[0,y,mid+.39]]
-        :(cross===1||cross===5)?(()=>{const lift=cross===5?(d>0?.22:-.22):0;return [[x*.84,y+lift*.5,mid+.76],[d*.10,y+lift,mid],[-x*.84,y+lift*.5,mid-.76],[-x,y,split]]})()
+        :(cross===1||cross===5)?(()=>{const lift=cross===5?(d>0?.22:-.22):0;return [[x*.84,y+lift*.5,mid+.76],[d*.10,y+lift,mid],[-x*.84,y+lift*.5,mid-.76],[-x,y,split+.14],[-x,y,split]]})()
         :[[x,y,split]];
       const exitSign=cross===3?0:(cross===1||cross===5?-d:d);
-      if(!isExterior){
-        const cCurve=tube([...frontPts,...crossTail],frontRadius,frontPipeMat,r,true,false,false,false,0);
-        frontLens.set(exitSign,Math.max(frontLens.get(exitSign)||0,cCurve.getLength()));
-      }else{
-        tube([[x,y,join],...crossTail],r);
-      }
+      const frontCurve=tube([...frontPts,...crossTail],inletRadius,frontPipeMat,r,false,false);
+      frontLens.set(exitSign,Math.max(frontLens.get(exitSign)||0,frontCurve.getLength()));
     }
     if(isExterior){
       if(cross===1){
@@ -15629,7 +15636,7 @@ function assembleMotor(p,spec,outer){
     const oval=(x,z,w,h,len)=>can(x,y,tail+fitZ(z),w,h,len*factor);
     const feeds=[];
     const path=(d,points,rad=r,endRad=rad,startDist=0)=>{
-      const curve=tube(points.map(([x,z,h=0])=>[d*x,y+h,tail+fitZ(z)]),rad,steel,endRad,true,true,false,false,startDist);
+      const curve=tube(points.map(([x,z,h=0])=>[d*x,y+h,tail+fitZ(z)]),rad,steel,endRad,true,false,false,false,startDist);
       if(!isExterior)feeds.push({pt:curve.points.at(-1),dist:startDist+curve.getLength()});
     };
     const feed=(d,points)=>{
@@ -15839,7 +15846,7 @@ function assembleMotor(p,spec,outer){
     const midStart=merged?mid+.39:split;
     for(const d of lanes){
       const x=d*gap,rad=r;
-      tube([[x,y,midStart],[x,y,midEnd]],rad);
+      tube([[x,y,midStart],[x,y,midEnd]],rad,steel,rad,true,false);
       if(model.resonator!=="straight" && !(compact && model.resonator===undefined)){
         const len=Math.min(midLength,(midStart-midEnd)*.83);
         if(!d||!/e60/i.test(name))can(x,y,(midStart+midEnd)/2,d?gap*1.79:1.94,.99,len);
