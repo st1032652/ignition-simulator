@@ -4880,6 +4880,11 @@ const gt3Tunes = {
 const temerarioModel = {idle:1000,redline:10000,aspiration:"turbo",boostPressure:1.8,boostRpm:3500};
 const temerarioTorqueTargets = [[1000,220],[1500,300],[2500,430],[4000,730],
   [7000,730],[8000,700],[9000,624],[9500,590],[10000,550]];
+// Ferrari 296 GTS 3.0L 120-degree twin-turbo V6 PHEV. Torque and acoustic
+// response are fitted to the supplied idle and acceleration recording.
+const ferrari296Model = {idle:1000,redline:8500,aspiration:"turbo",boostPressure:1.55,boostRpm:3500};
+const ferrari296TorqueTargets = [[1000,220],[1500,310],[2500,450],[3500,600],
+  [5000,720],[6250,740],[7000,670],[8000,582],[8500,548]];
 const stockEngines = [
   stockEngine({
     ...g80Model,
@@ -5228,6 +5233,49 @@ const stockEngines = [
       cabinFilter:1620,cabinExhaustGain:.98,cabinIntakeGain:1.38,cabinMechanicalGain:1.12,
       eqBass:1.2,eqMid:2.6,eqTreble:-5,eqLowSplit:210,eqHighSplit:1040,highPass:38,lowPass:5500,
       exhaustLevel:.96,overrunLevel:.16,stereo:.54,blowoff:0}
+  }),
+  stockEngine({
+    ...ferrari296Model,
+    id:"ferrari-296-gts",name:"Ferrari 296 GTS · F163 3.0 V6 PHEV",layout:"v",artwork:null,
+    model:{oilBase:"rear",face:"solid",bankAngle:120,hotV:true,position:"mid"},
+    cylinders:6,cycle:4,bore:88,stroke:82,compression:9.4,boostRise:.19,response:10.4,
+    gears:[4.89,3.17,2.15,1.56,1.18,.94,.76,.61],final:3.55,
+    torque:ferrari296TorqueTargets.map(([rpm,t])=>
+      [rpm,Number((t/(1+.72*boostAt(ferrari296Model,rpm))).toFixed(3))]),
+    vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.DCT,dctVariant:0,gearboxMode:2,
+      hybrid:2,batteryKJ:26820,batteryStart:1,motorKW:122,motorTorque:315,regenKW:75,
+      regenEfficiency:.88,liftRegen:.18,
+      mass:1620,wheel:2.10,wheelbase:2.60,dragArea:.70,downforceArea:.18,
+      frontWeight:.41,cgHeight:.43,grip:11.8,rearGrip:1.06,rolling:.13,
+      driveLayout:1,frontDrive:0,engineInertia:.20,launchRpm:2600,clutchTorque:940,
+      shiftCut:.055,downshiftCut:.08,dctOverlap:.80,dctDownOverlap:.62,dctRetention:.83,
+      dctCreep:.12,dctPreselect:.055,revMatchEnabled:1,
+      thermostatTemp:88,oilStat:100,egtFull:930},
+    starter:{crankTime:.36,crankRpm:245,pitch:355,motor:.58,click:.36,compression:.84,
+      catchLevel:.96,flare:680,settle:.92,coldExtra:.32,coldIdle:390,coldHold:9,
+      coldCrankRatio:.92,coldExhaustGain:.52,coldIdleRoughness:.09,relayLead:.025,spinUp:.045,
+      sag:.12,texture:.24,chirpLevel:.20,releaseClick:.22,clinkPitch:960,catchRise:.14,
+      roughness:.50,roughTime:.24,coldTone:.34,motorResonance:960,motorGrain:.40,
+      freewheelTime:.09,freewheelGain:.36,shutdownPitch:92,shutdownDecay:.10,
+      shutdownRock:.30,shutdownTime:.38,shutdownCompression:.56,shutdownThud:.40},
+    burble:{enabled:1,lift:1,shift:1,limiter:0,style:3,threshold:.84,shiftThreshold:.66,
+      force:.16,count:1,delay:48,gap:92,spread:28,chance:.10,shiftChance:.58,
+      shiftForce:.22,shiftCrack:.15,shiftTone:.62,shiftTrain:14,shiftTail:10,shiftGap:15,shiftSpread:4},
+    audio:{order:[1,6,3,4,2,5],banks:[0,1,0,1,0,1],
+      angles:[0,120,240,360,480,600],
+      headers:[282,289,281,287,284,288],weights:[1.04,.96,1.02,.97,1.03,.95],
+      crossPipe:1,pipes:[.00405,.00425],pipeDiameter:68,
+      body:122,bodyMix:1.28,rasp:735,raspMix:.92,edge:.30,decay:88,pulseLength:.58,
+      pipeDamping:.22,pipeReflection:.47,pipeReturn:.29,exhaustFlow:.76,
+      cycleVariation:.13,idleJitter:.07,mufflerHz:6800,openOutletHz:7800,closedMufflerHz:1320,
+      valveType:2,valveDefault:0,valveRpm:.42,valveLoad:.56,valveClosed:.62,valveOpen:1.16,
+      twinTurbineModel:1,twinScroll:1,turbineLoss:.40,turbo:.90,downpipeWhistle:.16,
+      blowoff:.48,spoolBase:560,spoolSlope:1050,spoolGrain:.16,
+      intakeHz:940,intakeBass:.14,intake:1.02,inductionRush:.46,
+      mechanical:.18,gearWhine:.08,shiftSound:.28,cabinFilter:1380,
+      cabinExhaustGain:.74,cabinIntakeGain:1.15,cabinMechanicalGain:.88,
+      eqBass:.8,eqMid:1.2,eqTreble:1.1,eqLowSplit:165,eqHighSplit:1220,
+      highPass:30,lowPass:12200,exhaustLevel:1.06,overrunLevel:.16,stereo:.46}
   }),
   stockEngine({
     ...temerarioModel,
@@ -6839,6 +6887,7 @@ const stockCarLabels = {
   "e46-m3-s54": "E46 M3",
   "e92-m3-s65": "E92 M3",
   "ferrari-812-competizione": "Ferrari 812 Competizione",
+  "ferrari-296-gts": "Ferrari 296 GTS",
   "lamborghini-temerario": "Lamborghini Temerario",
   "porsche-911-rsr19": "Porsche 911 RSR-19"
 };
