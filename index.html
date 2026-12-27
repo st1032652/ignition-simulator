@@ -14668,6 +14668,7 @@ function assembleMotor(p,spec,outer){
   }
   const exhaustExit=(i,[x,y,z])=>{
     const d=x>0?1:-1;
+    if(s54Headers)return [d*(i?2.31:1.55),-.72,-front-2.55];
     if(rearBoxer)return [x,turbos?y:y+.24,-front-.57];
     if(family==="S63")return [d*1.12,-1.62,-front-2.05];
     if(family==="S55"){
@@ -14984,7 +14985,17 @@ function assembleMotor(p,spec,outer){
         [endX-.06,outletY+.24,endZ+.78],
         [endX,outletY,endZ+.34],
         [endX,outletY,endZ]
-      ]):bankHeaders?(()=>{
+      ]):s54Headers?(()=>{
+        // Leave the two 3-into-1 collectors axially and straighten before
+        // the detachable joint, including on the shorter rear header.
+        const a=V(x,startY,outletZ),b=V(endX,outletY,endZ);
+        const reach=(a.z-b.z)*.34;
+        const points=new T.CubicBezierCurve3(a,a.clone().add(V(0,0,-reach)),
+          b.clone().add(V(0,0,reach)),b).getPoints(12);
+        points[1]=a.clone().add(V(0,0,-.16));
+        points[points.length-2]=b.clone().add(V(0,0,.16));
+        return points.map(point=>point.toArray());
+      })():bankHeaders?(()=>{
         // Follow the short, rearward connection without doubling back
         // through the collector or forming a loop beside the block.
         const a=V(x,startY,outletZ),b=V(endX,outletY,endZ);
