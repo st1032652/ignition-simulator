@@ -12096,6 +12096,7 @@ $("applyShiftReference").addEventListener("click", () => {
     $("emSlow").setAttribute("aria-pressed",String(inspectSlow));
   };
   let renderer = null, scene = null, camera = null, engineRoot = null;
+  let shadowLight = null, shadowGround = null;
   let installation, supportFrame;
   let modelFrame = null, mountFrame = null, mountRoll = 0, mountPhase = 0, focusEngine = true;
   let flowEmitters=[], flowCloud=null, flowParticles=[], flowAttributes=null;
@@ -12226,6 +12227,8 @@ $("applyShiftReference").addEventListener("click", () => {
     if (renderer || typeof THREE === "undefined") return Boolean(renderer);
     try {
       renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = .76; renderer.outputEncoding=THREE.sRGBEncoding;
       scene = new THREE.Scene();
@@ -12257,6 +12260,12 @@ $("applyShiftReference").addEventListener("click", () => {
       scene.add(new THREE.AmbientLight(0xdbe4f0, 0.55));
       const keyLight = new THREE.DirectionalLight(0xffffff, 1.95);
       keyLight.position.set(6, 9, 7);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.bias = -0.00015;
+      keyLight.shadow.normalBias = 0.025;
+      keyLight.shadow.radius = 3;
+      shadowLight = keyLight;
       scene.add(keyLight);
 
       const rimLight = new THREE.DirectionalLight(0xffeacf, 1.4);
@@ -12273,6 +12282,15 @@ $("applyShiftReference").addEventListener("click", () => {
 
       modelFrame = new THREE.Group();
       scene.add(modelFrame);
+      if (THREE.ShadowMaterial) {
+        shadowGround = new THREE.Mesh(
+          new THREE.PlaneGeometry(1, 1),
+          new THREE.ShadowMaterial({ color: 0x05070b, opacity: 0.34 })
+        );
+        shadowGround.rotation.x = -Math.PI / 2;
+        shadowGround.renderOrder = 1;
+        scene.add(shadowGround);
+      }
       engineRoot = new THREE.Group();
       mountFrame = new THREE.Group();
       installation=new THREE.Group();supportFrame=new THREE.Group();
@@ -16556,6 +16574,11 @@ function assembleMotor(p,spec,outer){
     const bounds=new T.Box3(), meshBox=new T.Box3();
     const targets=[];
     (focusEngine?engineRoot:modelFrame).traverse(o=>{
+      const materials=o.material?(Array.isArray(o.material)?o.material:[o.material]):[];
+      const shadowable=(o.isMesh||o.isInstancedMesh)&&!o.userData.flow&&!o.userData.gas&&!o.userData.gasGate;
+      const opaque=materials.length>0&&materials.every(m=>m&&!m.transparent&&(m.opacity??1)>=.98&&m.depthWrite!==false);
+      o.castShadow=shadowable&&opaque;
+      o.receiveShadow=shadowable&&opaque;
       if(!o.geometry || !o.visible || o.userData.flow || (focusEngine && o.userData.exhaust))return;
       if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
       meshBox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
@@ -16565,6 +16588,25 @@ function assembleMotor(p,spec,outer){
     if(!focusEngine)for(const port of flowEmitters)
       bounds.expandByPoint(new T.Vector3(port.x,port.y,port.z-1.8));
     if(bounds.isEmpty())return;
+    const boundsCenter=bounds.getCenter(new T.Vector3());
+    const boundsSize=bounds.getSize(new T.Vector3());
+    const shadowExtent=Math.max(boundsSize.x,boundsSize.y,boundsSize.z,2)*1.35;
+    if(shadowLight){
+      shadowLight.position.set(boundsCenter.x+shadowExtent,boundsCenter.y+shadowExtent*1.5,boundsCenter.z+shadowExtent);
+      shadowLight.target.position.copy(boundsCenter);
+      shadowLight.target.updateMatrixWorld();
+      const shadowCamera=shadowLight.shadow.camera;
+      shadowCamera.left=shadowCamera.bottom=-shadowExtent*1.6;
+      shadowCamera.right=shadowCamera.top=shadowExtent*1.6;
+      shadowCamera.near=.1;
+      shadowCamera.far=shadowExtent*5;
+      shadowCamera.updateProjectionMatrix();
+    }
+    if(shadowGround){
+      shadowGround.position.set(boundsCenter.x,bounds.min.y-Math.max(.02,boundsSize.y*.006),boundsCenter.z);
+      shadowGround.scale.set(Math.max(4,boundsSize.x*2.8),Math.max(4,boundsSize.z*2.8),1);
+      shadowGround.updateMatrix();
+    }
     modelCenter=bounds.getCenter(new T.Vector3());
     const {width,height}=canvas.getBoundingClientRect();
     const aspect=Math.max(.3,width/Math.max(1,height));
