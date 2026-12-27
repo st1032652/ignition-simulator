@@ -2445,6 +2445,7 @@ class MotorSynth {
       bank.collectorLoad = bank.scavenge = 0;
       bank.radiation = 0;
       bank.s54Silencer = 0;
+      bank.s54TailLow = bank.s54TailBand = 0;
       bank.s54EdgeFast = bank.s54EdgeSlow = 0;
       bank.s54Body = bank.s54Damping = bank.v12Warm = bank.v12Low = 0;
       bank.canMode = this.acousticMode(Math.max(84, Math.min(190, config.body * bodyScale * .88)), 112);
@@ -3790,6 +3791,18 @@ class MotorSynth {
           bank.s54Silencer += (exhaust - bank.s54Silencer) * this.outAlpha;
           const s54Open = .16 + .38 * Math.max(0, Math.min(1, (rpm - 2600) / 4200)) * (.4 + .6 * load);
           exhaust = s54Open * exhaust + (1 - s54Open) * bank.s54Silencer;
+          // Highlight the six-cylinder firing order in the existing exhaust
+          // pressure. The filter tracks RPM and produces no tone on its own.
+          const lowSpeed = Math.max(0, Math.min(1, (3700 - rpm) / 950));
+          const g = Math.PI * (rpm / 20) / this.rate;
+          const band = (bank.s54TailBand + g * (exhaust - bank.s54TailLow)) /
+            (1 + g * (.88 + g));
+          const low = bank.s54TailLow + g * band;
+          bank.s54TailBand = 2 * band - bank.s54TailBand;
+          bank.s54TailLow = 2 * low - bank.s54TailLow;
+          const offIdle = Math.max(0, Math.min(1, (rpm - (config.idleRpm ?? 800)) / 750));
+          const blend = lowSpeed * lowSpeed * (3 - 2 * lowSpeed) * (.28 + .72 * offIdle);
+          exhaust += (1.78 * band - .82 * exhaust) * blend;
         } else if (config.v12Na) {
           // Low-velocity exhaust gas at idle & low-RPM decel naturally softens fixed header-comb teeth,
           // opening 100% wide as throttle or RPM climbs into the F140HB singing band.
