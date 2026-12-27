@@ -16700,8 +16700,7 @@ function rotaryAssembly(p,spec,outer){
       const sceneKey=[sig,w,h,yaw.toFixed(4),pitch.toFixed(4),dist.toFixed(4),inspectSlow,Math.round(egt)].join("|");
       const heatAnimating=isExterior && heatSources.some(source=>
         (source.kind==="turbo"?thermal.turbo:source.kind==="downpipe"?thermal.downpipe:egt)>190);
-      const isTouch = matchMedia("(hover:none) and (pointer:coarse)").matches;
-      const minFrameMs = avgRenderMs > 18 ? 31 : isTouch ? 15.5 : 0;
+      const minFrameMs = avgRenderMs > 18 ? 31 : avgRenderMs > 11 ? 15.5 : 0;
       const frameDue = !loop.lastRender || (now - loop.lastRender) >= minFrameMs;
       if(!document.hidden && frameDue && (isRunning || heatAnimating || sceneKey!==lastSceneKey || lastRunning || flowCloud?.userData.hadLive)){
         const t0=performance.now();
