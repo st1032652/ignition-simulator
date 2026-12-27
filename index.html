@@ -2445,6 +2445,7 @@ class MotorSynth {
       bank.collectorLoad = bank.scavenge = 0;
       bank.radiation = 0;
       bank.s85SilencerLow = bank.s85SilencerBand = 0;
+      bank.s85BankLow = bank.s85BankBand = 0;
       bank.s54Silencer = 0;
       bank.s54EdgeFast = bank.s54EdgeSlow = 0;
       bank.s54Body = bank.s54Damping = bank.v12Warm = bank.v12Low = 0;
@@ -2486,7 +2487,6 @@ class MotorSynth {
     this.collectorDecay = Math.exp(-1 / (this.rate * .0145));
     this.scavengeAlpha = 1 - this.decay(135);
     this.outAlpha=1-this.decay(config.mufflerHz??8400);
-    this.s85SilencerG = Math.tan(Math.PI * 127 / this.rate);
     this.s54BodyAlpha=1-this.decay(420);
     this.s54DampingAlpha=1-this.decay(920);
     this.s54EdgeFastAlpha = 1 - this.decay(2900);
@@ -3788,17 +3788,27 @@ class MotorSynth {
         }
         const coldExhaust = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
         if (config.s85Stock) {
-          // At low flow the two silencers retain the V10 pressure pulses
-          // while damping the sharper harmonics. Filter each bank separately.
-          const g = this.s85SilencerG;
+          // Follow the V10 firing frequency at idle, then the five-cylinder
+          // bank pulses as they move into the low-frequency exhaust band.
+          const firingHz = Math.max(40, rpm / 12);
+          const g = Math.PI * firingHz / this.rate;
           const band = (bank.s85SilencerBand + g * (exhaust - bank.s85SilencerLow)) /
-            (1 + g * (1.12 + g));
+            (1 + g * (.48 + g));
           const low = bank.s85SilencerLow + g * band;
           bank.s85SilencerBand = 2 * band - bank.s85SilencerBand;
           bank.s85SilencerLow = 2 * low - bank.s85SilencerLow;
+          const half = g * .5;
+          const bankPulse = (bank.s85BankBand + half * (exhaust - bank.s85BankLow)) /
+            (1 + half * (.52 + half));
+          bank.s85BankBand = 2 * bankPulse - bank.s85BankBand;
+          bank.s85BankLow += 2 * half * bankPulse;
+          const bankMix = Math.max(0, Math.min(1, (rpm - 1550) / 750));
           const lowSpeed = Math.max(0, Math.min(1, (3650 - rpm) / 1350));
-          const blend = lowSpeed * lowSpeed * (3 - 2 * lowSpeed) * (.88 - .24 * load);
-          exhaust += (1.42 * band + .78 * low - exhaust) * blend;
+          const blend = lowSpeed * lowSpeed * (3 - 2 * lowSpeed);
+          const attack = Math.min(1, this.throttle * (.65 + load));
+          const body = (1.04 - .96 * bankMix) * band + 1.38 * bankMix * bankPulse;
+          const pulse = body * (1 - .26 * attack) + (.33 + .53 * attack) * exhaust;
+          exhaust += (pulse - exhaust) * blend;
         } else if (config.s54Stock) {
           // Stock rear silencer stays smooth at idle and opens up crisp collector harmonics above 3,000 RPM.
           bank.s54Silencer += (exhaust - bank.s54Silencer) * this.outAlpha;
