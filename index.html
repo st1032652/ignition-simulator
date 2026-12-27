@@ -2444,8 +2444,11 @@ class MotorSynth {
       bank.turbineLow = bank.turbineMid = bank.turbinePrevious = bank.scrollPrev = 0;
       bank.collectorLoad = bank.scavenge = 0;
       bank.radiation = 0;
-      bank.s85SilencerLow = bank.s85SilencerBand = 0;
-      bank.s85BankLow = bank.s85BankBand = 0;
+      if (config.s85Stock) {
+        bank.s85Tail = 0;
+        bank.s85Rear = this.acousticMode(86 * bodyScale, 66);
+        bank.s85Collector = this.acousticMode(325 * raspScale, 230);
+      }
       bank.s54Silencer = 0;
       bank.s54EdgeFast = bank.s54EdgeSlow = 0;
       bank.s54Body = bank.s54Damping = bank.v12Warm = bank.v12Low = 0;
@@ -2487,6 +2490,7 @@ class MotorSynth {
     this.collectorDecay = Math.exp(-1 / (this.rate * .0145));
     this.scavengeAlpha = 1 - this.decay(135);
     this.outAlpha=1-this.decay(config.mufflerHz??8400);
+    this.s85TailAlpha = 1 - this.decay(150);
     this.s54BodyAlpha=1-this.decay(420);
     this.s54DampingAlpha=1-this.decay(920);
     this.s54EdgeFastAlpha = 1 - this.decay(2900);
@@ -2887,7 +2891,9 @@ class MotorSynth {
       const idleInfluence = Math.max(0, 1 - rpm / ((config.idleRpm ?? 900) * 3.2));
       // Shaft RPM sets firing cadence. Combustion pressure shapes each pulse
       // without feeding back into the phase clock.
-      const idleTiming = this.fireJitter * idleInfluence ** 3;
+      const s85Low = config.s85Stock ? Math.max(0, Math.min(1, (4200 - rpm) / 1600)) : 0;
+      const s85Blend = s85Low * s85Low * (3 - 2 * s85Low);
+      const idleTiming = this.fireJitter * (idleInfluence ** 3 + s85Blend * (1.8 - load));
       const increment = Math.max(rpm, 0) * this.cyclesPerRpm * (1 + idleTiming);
       this.untilEvent -= increment;
       this.untilIntake -= increment;
@@ -2916,7 +2922,8 @@ class MotorSynth {
         this.cutFraction += targets.limiter ? .90 : Math.max(trim, this.shiftCutEnvelope, targets.launchCut ?? 0);
         const cut = this.cutFraction >= 1;
         if (cut) this.cutFraction -= 1;
-        const variation = (config.cycleVariation ?? .14) + this.coldIdleMix * (starter?.coldIdleRoughness ?? .15);
+        const variation = (config.cycleVariation ?? .14) + s85Blend * (.19 - .10 * load)
+          + this.coldIdleMix * (starter?.coldIdleRoughness ?? .15);
         const drift = this.cylinderDrift;
         drift[event] = drift[event] * .78 + (this.random() - .5) * .58;
         const jitter = 1 + ((2 * this.random() - 1) * (.48 + idleInfluence) + drift[event]) * variation;
@@ -3788,27 +3795,17 @@ class MotorSynth {
         }
         const coldExhaust = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
         if (config.s85Stock) {
-          // Follow the V10 firing frequency at idle, then the five-cylinder
-          // bank pulses as they move into the low-frequency exhaust band.
-          const firingHz = Math.max(40, rpm / 12);
-          const g = Math.PI * firingHz / this.rate;
-          const band = (bank.s85SilencerBand + g * (exhaust - bank.s85SilencerLow)) /
-            (1 + g * (.48 + g));
-          const low = bank.s85SilencerLow + g * band;
-          bank.s85SilencerBand = 2 * band - bank.s85SilencerBand;
-          bank.s85SilencerLow = 2 * low - bank.s85SilencerLow;
-          const half = g * .5;
-          const bankPulse = (bank.s85BankBand + half * (exhaust - bank.s85BankLow)) /
-            (1 + half * (.52 + half));
-          bank.s85BankBand = 2 * bankPulse - bank.s85BankBand;
-          bank.s85BankLow += 2 * half * bankPulse;
-          const bankMix = Math.max(0, Math.min(1, (rpm - 1550) / 750));
-          const lowSpeed = Math.max(0, Math.min(1, (3650 - rpm) / 1350));
-          const blend = lowSpeed * lowSpeed * (3 - 2 * lowSpeed);
-          const attack = Math.min(1, this.throttle * (.65 + load));
-          const body = (1.04 - .96 * bankMix) * band + 1.38 * bankMix * bankPulse;
-          const pulse = body * (1 - .26 * attack) + (.33 + .53 * attack) * exhaust;
-          exhaust += (pulse - exhaust) * blend;
+          // Broad silencer response on lift, short collector bark on tip-in.
+          // Both are driven by the pressure arriving through the valve and pipes.
+          const rearBody = this.excite(bank.s85Rear, exhaust);
+          const bark = this.excite(bank.s85Collector, exhaust);
+          const drive = Math.min(1, .48 * load + .48 * this.throttle + .85 * tip) *
+            (1 - .8 * this.overrun);
+          bank.s85Tail += (rearBody - bank.s85Tail) * this.s85TailAlpha;
+          const recovery = 1 + .44 * Math.min(1, Math.max(0, (rpm - 850) / 900));
+          const pulse = bank.s85Tail * (2.25 - .85 * drive) + bark * (.06 + .88 * drive)
+            + exhaust * (.13 + .40 * drive);
+          exhaust += (pulse * recovery - exhaust) * s85Blend;
         } else if (config.s54Stock) {
           // Stock rear silencer stays smooth at idle and opens up crisp collector harmonics above 3,000 RPM.
           bank.s54Silencer += (exhaust - bank.s54Silencer) * this.outAlpha;
