@@ -1713,6 +1713,23 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .engine-model-hud #emPhys{
   max-width:100%;white-space:normal;text-align:center;line-height:1.35;border-radius:12px
 }
+#fpsBadge{
+  position:fixed;
+  right:max(8px,env(safe-area-inset-right,0px));
+  bottom:max(6px,env(safe-area-inset-bottom,0px));
+  z-index:10050;
+  pointer-events:none;
+  padding:2px 6px;
+  border-radius:6px;
+  background:rgba(10,12,16,.62);
+  border:1px solid rgba(255,255,255,.14);
+  font:700 10px/1.25 var(--mono);
+  letter-spacing:.04em;
+  color:#7cf2a8;
+  font-variant-numeric:tabular-nums;
+}
+#fpsBadge[data-state="mid"]{color:#ffd26a}
+#fpsBadge[data-state="low"]{color:#ff7b6b}
 @media(max-width:750px){
   .engine-model-hud #emPhys{flex:1 1 100%;padding:3px 7px;font-size:8.5px}
   #gasKey{bottom:auto;top:42px;font-size:9.5px;padding:2px 8px}
@@ -2110,6 +2127,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </div>
   </form>
 </dialog>
+<div id="fpsBadge" aria-hidden="true">-- FPS</div>
 <script>
 const detectDeviceProfile = () => {
   const ua = navigator.userAgent || "";
@@ -10131,7 +10149,24 @@ setInterval(() => {
   for (let i = 0; i < slices; i++) step(time, dt / slices, i === slices - 1);
 }, 100);
 let lastIdleStep = -Infinity;
+const fpsBadgeEl = $("fpsBadge");
+let fpsFrames = 0, fpsWindowStart = 0;
 function animate(time) {
+  if (fpsBadgeEl && !document.hidden) {
+    if (!fpsWindowStart) fpsWindowStart = time;
+    fpsFrames++;
+    const span = time - fpsWindowStart;
+    if (span >= 350) {
+      const fps = Math.round(fpsFrames * 1000 / span);
+      fpsBadgeEl.textContent = fps + " FPS";
+      fpsBadgeEl.dataset.state = fps >= 55 ? "high" : fps >= 30 ? "mid" : "low";
+      fpsFrames = 0;
+      fpsWindowStart = time;
+    }
+  } else {
+    fpsFrames = 0;
+    fpsWindowStart = 0;
+  }
   const idle = !running && !coastAudio && motion.speed <= .003 && !startupPreview && !pedal && !brake;
   if (idle && time - lastIdleStep < 80) {
     requestAnimationFrame(animate);
