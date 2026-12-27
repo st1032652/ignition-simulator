@@ -7,11 +7,13 @@ Photoreal editorial studio product photograph for an independent racing engine s
 Photoreal motorsport engineering workshop catalog photography triptych used as one vertical CSS sprite. Single square image split into exactly THREE equally tall horizontal full-width photographs stacked flush. Straight hard transitions precisely at one-third and two-thirds of image height, NO seams made of lines or gaps, no graphic borders. Each stripe is independently composed as a wide 3:1 banner in the same black charcoal motor studio. TOP THIRD: crossplane racing V8 engine, cast silver block, two banks at 90 degrees, unbranded black intake, premium warm copper exhaust pipes, low frontal three-quarter angle. MIDDLE THIRD: turbocharged inline-six motor, arranged long in one row, one long black valve cover and a clearly visible silver turbo compressor snail housing on right, brushed metal and cooling hoses. BOTTOM THIRD: 3.0 L high-rev race V10 engine, compact narrow V, prominent silver intake trumpets and golden titanium headers in a more top-side three-quarter angle. Each subject fills much of its own stripe, visually concentrated toward the right half with dark negative space at lower left for separate UI text. Convincing real product photography with the same directional light and contrast, photoreal tactile metal, graphite environment, subtle warm copper highlights. No text, labels, logos, watermarks, lettering, people, cars, arrows, borders, margins, or overlaps between stripes.
 -->
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#101110">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23101110'/><circle cx='16' cy='16' r='9' fill='none' stroke='%23ff7842' stroke-width='3.5'/></svg>">
 <title>燃點 IGNITION｜聲浪模擬器</title>
-<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" async onerror="if(!this.dataset.f){this.dataset.f=1;var s=document.createElement('script');s.async=true;s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r147/three.min.js';s.onerror=function(){var u=document.createElement('script');u.async=true;u.src='https://unpkg.com/three@0.147.0/build/three.min.js';document.head.appendChild(u);};document.head.appendChild(s);}"></script>
 <style>
 @font-face{font-family:Michroma;src:url("assets/fonts/michroma.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap}
 :root{
@@ -142,7 +144,7 @@ footer i{width:5px;height:5px;margin-right:6px;background:#868b7c;vertical-align
 @media(min-width:1200px){.engine-hero{height:170px}.engine-option{min-height:45px}.panel-head{padding-inline:20px}.garage-body{padding:13px}.driver,.mixer{padding:15px 19px}}
 @media(max-width:1020px){.top-inner,.shell{width:calc(100% - 56px)}.main-grid{grid-template-columns:minmax(0,1.47fr) minmax(0,1fr);gap:12px}.lower{grid-template-columns:minmax(0,1.47fr) minmax(0,1fr);margin-top:12px}.telemetry{padding-left:13px;margin-right:12px}.instrument-body{grid-template-columns:minmax(0,1fr) 115px}.pedal{padding:0 6px}.driving-controls{gap:6px}}
 @media(max-width:750px){.main-grid{grid-template-columns:1fr}.lower{grid-template-columns:1fr}.garage{order:2}.mixer{border-left:0;border-top:1px solid var(--line)}.instrument-body{grid-template-columns:minmax(0,1fr) 128px;min-height:0}.telemetry{gap:9px}.gauge{max-width:365px}.engine-hero{height:160px}.engine-list{grid-template-columns:1fr 1fr}.shell{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:23px}.intro,.lower,footer{margin:0}.main-grid{display:contents}.lower{order:1}.garage{order:2}footer{order:3}.driver,.mixer{padding:12px}.scope{height:42px}}
-@media(max-width:425px){.top-inner,.shell{width:calc(100% - 28px)}.brand{gap:7px;font-size:15px}.brand-zh{margin-left:5px;font-size:10px}.top{height:58px}.top-actions{gap:8px}.audio-state{display:none}.start{padding-inline:9px}.intro{gap:6px}.description{font-size:11px;letter-spacing:0}.demo{font-size:10px;padding:7px;gap:4px;min-height:35px}.demo svg{width:15px;height:15px}h1{font-size:35px}.panel-head{padding:9px 11px;min-height:48px}.gauge-side{padding-left:4px;padding-right:1px}.instrument-body{grid-template-columns:minmax(0,1fr) 87px}.metric{padding-bottom:8px}.metric>span{font-size:11px}.metric strong{font-size:27px}.metric small{font-size:9px}.telemetry{padding-left:9px;margin:13px 8px 13px 0}.gauge-unit{font-size:8px}.rev-limit{font-size:9px}#rpm{font-size:36px}.scope{padding:0 10px;gap:7px}.driving-controls{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.pedal span{font-size:11px;gap:3px}.pedal span svg{width:13px;height:13px}.pedal.shifter b{font-size:10px}kbd{min-width:15px;min-height:18px;line-height:16px;font-size:9px}.engine-list{grid-template-columns:1fr}.engine-hero{height:148px}footer{letter-spacing:0;gap:4px}}
+@media(max-width:450px){.top-inner,.shell{width:calc(100% - 20px)}.brand{gap:7px;font-size:15px}.brand-zh{margin-left:5px;font-size:10px}.top{height:58px}.top-actions{gap:8px}.audio-state{display:none}.start{padding-inline:9px}.intro{gap:6px}.description{font-size:11px;letter-spacing:0}.demo{font-size:10px;padding:7px;gap:4px;min-height:35px}.demo svg{width:15px;height:15px}h1{font-size:35px}.panel-head{padding:9px 11px;min-height:48px}.gauge-side{padding-left:4px;padding-right:1px}.instrument-body{grid-template-columns:minmax(0,1fr) 87px}.metric{padding-bottom:8px}.metric>span{font-size:11px}.metric strong{font-size:27px}.metric small{font-size:9px}.telemetry{padding-left:9px;margin:13px 8px 13px 0}.gauge-unit{font-size:8px}.rev-limit{font-size:9px}#rpm{font-size:36px}.scope{padding:0 10px;gap:7px}.driving-controls{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.pedal span{font-size:11px;gap:3px}.pedal span svg{width:13px;height:13px}.pedal.shifter b{font-size:10px}kbd{min-width:15px;min-height:18px;line-height:16px;font-size:9px}.engine-list{grid-template-columns:1fr}.engine-hero{height:148px}footer{letter-spacing:0;gap:4px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important}}
 
 /* Engine workshop */
@@ -589,6 +591,21 @@ body{height:100dvh;display:grid;grid-template-rows:auto auto minmax(0,1fr);conta
   .instrument .driver[data-pedal-layout="vertical"] .driving-controls .shifter{min-height:40px}
   #tuningPage{padding:8px}
   #tuningPage .m-options{grid-template-columns:repeat(3,minmax(0,1fr));margin-block:4px}
+}
+/* iPhone 13 Pro Max (428x926) and newer notched / Dynamic Island devices safe-area & iOS Safari polish */
+.top-monitor{padding-top:env(safe-area-inset-top);padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+.top{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+.shell{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:max(10px,env(safe-area-inset-bottom))}
+.engine-model-view.expanded{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+.model-expanded-controls{padding-bottom:max(10px,env(safe-area-inset-bottom));padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+@media(pointer:coarse){
+  .pedal,.pedal-track,.pedal-level,.start,.shift-mode,.engine-model-btn,.shifter{
+    -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+  }
+  select,input[type="text"],input[type="search"],input[type="number"]{font-size:max(16px,1em)}
+}
+@media(max-height:500px) and (min-width:530px){
+  .instrument>.driver{padding-bottom:max(6px,env(safe-area-inset-bottom));padding-right:max(8px,env(safe-area-inset-right))}
 }
 #quickTuneDialog{overflow:auto;overscroll-behavior:contain}
 #openQuickTune[hidden]{display:none}
@@ -1332,8 +1349,11 @@ kbd{
 @media(max-width:750px){
   .panel,.builder,.garage-dialog,.f80-computer{
     background:linear-gradient(160deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.05) 45%,rgba(14,16,22,.46) 100%);
-    -webkit-backdrop-filter:blur(28px) saturate(215%);
-    backdrop-filter:blur(28px) saturate(215%);
+  }
+  .engine-model-hud > span,.engine-model-top-hud button{
+    -webkit-backdrop-filter:none;
+    backdrop-filter:none;
+    background:rgba(16,18,22,.78);
   }
   .gauge-options{flex-wrap:wrap;gap:4px 6px;padding:4px 10px}
   .gauge-options .temperature-strip{gap:6px;font-size:10px}
@@ -1345,7 +1365,7 @@ kbd{
   .engine-model-hud{inset:auto 5px 5px 5px;gap:4px}
   .engine-model-hud > span{padding:2px 6px;font-size:9px;letter-spacing:.02em}
 }
-@media(max-width:425px){
+@media(max-width:450px){
   .gauge-options .temperature-strip{width:100%;justify-content:space-between}
 }
 
@@ -4883,17 +4903,17 @@ const stockEngines = [
       blowoff:.42,intake:.86,cabinFilter:910,cabinExhaustGain:.51,eqBass:1.75,eqMid:.45,eqTreble:-1.85}
   }),
   stockEngine({
-    id:"9912-gt2rs",name:"991.2 GT2 RS · GMG / Capristo",layout:"flat",aspiration:"turbo",boostPressure:1.4,boostRpm:3000,boostRise:.20,artwork:null,
+    id:"9912-gt2rs",name:"991.2 GT2 RS · GMG / Capristo",layout:"flat",aspiration:"turbo",boostPressure:1.55,boostRpm:2500,boostRise:.20,artwork:null,
     model:{oilBase:"shallow",face:"drilled"},
-    idle:850,redline:7200,bore:102,stroke:77.5,compression:9.5,response:7.8,
-    gears:[3.75,2.381,1.7,1.344,1.114,.957,.844],final:4.188,
-    torque:[[850,160],[1800,340],[2500,600],[3000,750],[4500,750],[6000,615],[6800,530],[7200,470]]
-      .map(([rpm,t])=>[rpm,Number((t/(1+.72*boostAt({idle:850,boostRpm:3000,boostPressure:1.4,aspiration:"turbo"},rpm))).toFixed(3))]),
+    idle:850,redline:7200,bore:102,stroke:77.5,compression:9.0,response:8.2,
+    gears:[3.91,2.29,1.58,1.18,.94,.79,.62],final:3.44,
+    torque:[[850,185],[1800,420],[2500,750],[4500,750],[5500,738],[6500,722],[7000,702],[7200,672]]
+      .map(([rpm,t])=>[rpm,Number((t/(1+.72*boostAt({idle:850,boostRpm:2500,boostPressure:1.55,aspiration:"turbo"},rpm))).toFixed(3))]),
     vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.PDK,dctVariant:5,gearboxMode:2,gaugeStyle:6,
-      mass:1470,wheel:2.20,wheelbase:2.453,dragArea:.78,frontWeight:.39,cgHeight:.44,
-      driveLayout:1,frontDrive:0,grip:12.2,rearGrip:1.04,downforceArea:.68,
-      launchRpm:4000,engineInertia:.23,thermostatTemp:88,oilStat:101,egtFull:910,clutchTime:.059,shiftCut:.092,downshiftCut:.128,
-      shiftTorqueCut:.70,autoUp:.959,driveProfiles:Object.keys(gt3Tunes),driveTunes:gt3Tunes},
+      mass:1470,wheel:2.28,wheelbase:2.453,dragArea:.78,frontWeight:.39,cgHeight:.44,
+      driveLayout:1,frontDrive:0,grip:12.4,rearGrip:1.06,downforceArea:.68,
+      launchRpm:4000,engineInertia:.22,thermostatTemp:88,oilStat:101,egtFull:910,clutchTime:.048,shiftCut:.072,downshiftCut:.108,
+      shiftTorqueCut:.70,autoUp:.962,driveProfiles:Object.keys(gt3Tunes),driveTunes:gt3Tunes},
     starter:{crankTime:.52,crankRpm:268,pitch:505,flare:1060,settle:1.15,coldExtra:.48,coldIdle:440,coldHold:10},
     burble:{style:3,shiftThreshold:.66,threshold:.68,force:.42,shiftForce:.62,count:2,wotFlame:1,
       delay:62,gap:90,spread:30,chance:.48,shiftChance:.95},
@@ -10044,11 +10064,17 @@ let lastCarId;
 try { lastCarId = localStorage.getItem("ignition.lastCar"); } catch {}
 const savedCar = engines.findIndex(car => car.id === lastCarId);
 const openingCar = savedCar >= 0 ? savedCar : engines.findIndex(car => car.id === "f80-m3-competition");
-if(openingCar>0) {
-  selectEngine(openingCar);
-} else {
-  updateEnginePanel();
-  paintUi();
+try {
+  if(openingCar>0) {
+    selectEngine(openingCar);
+  } else {
+    updateEnginePanel();
+    paintUi();
+  }
+} catch {
+  try { localStorage.removeItem("ignition.lastCar"); } catch {}
+  const fallbackCar = Math.max(0, engines.findIndex(car => car.id === "f80-m3-competition"));
+  selectEngine(fallbackCar);
 }
 requestAnimationFrame(animate);
 
@@ -16674,10 +16700,15 @@ function rotaryAssembly(p,spec,outer){
       const sceneKey=[sig,w,h,yaw.toFixed(4),pitch.toFixed(4),dist.toFixed(4),inspectSlow,Math.round(egt)].join("|");
       const heatAnimating=isExterior && heatSources.some(source=>
         (source.kind==="turbo"?thermal.turbo:source.kind==="downpipe"?thermal.downpipe:egt)>190);
-      if(isRunning || heatAnimating || sceneKey!==lastSceneKey || lastRunning || flowCloud?.userData.hadLive){
+      const isTouch = matchMedia("(hover:none) and (pointer:coarse)").matches;
+      const minFrameMs = avgRenderMs > 18 ? 31 : isTouch ? 15.5 : 0;
+      const frameDue = !loop.lastRender || (now - loop.lastRender) >= minFrameMs;
+      if(!document.hidden && frameDue && (isRunning || heatAnimating || sceneKey!==lastSceneKey || lastRunning || flowCloud?.userData.hadLive)){
         const t0=performance.now();
-        if(!renderWithHeatHaze(now,thermal,w,h))renderer.render(scene, camera);
+        const useHaze = avgRenderMs < 14;
+        if(!useHaze || !renderWithHeatHaze(now,thermal,w,h))renderer.render(scene, camera);
         avgRenderMs=avgRenderMs*.85+(performance.now()-t0)*.15;
+        loop.lastRender=now;
         lastSceneKey=sceneKey;
       }
       lastRunning=isRunning;
