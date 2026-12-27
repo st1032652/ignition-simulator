@@ -1357,14 +1357,15 @@ kbd{
 #tach,#scope{transform:translateZ(0)}
 .engine-model-hud{
   position:absolute;
-  inset:auto 10px 10px 10px;
+  inset:46px 10px auto 10px;
   display:flex;
-  justify-content:space-between;
+  justify-content:center;
   align-items:center;
   flex-wrap:wrap;
   gap:6px;
   pointer-events:none;
 }
+#emLayoutBadge{display:none!important}
 .engine-model-hud > span{
   padding:4px 10px;
   border-radius:9999px;
@@ -1395,9 +1396,10 @@ kbd{
   .gauge-side:has(.engine-model-view:not([hidden])){min-height:clamp(168px,22dvh,265px)}
   .engine-model-top-hud{inset:6px 6px auto 6px}
   .engine-model-hint{display:none}
-  .engine-model-hud{inset:auto 5px 5px 5px;gap:4px}
-  .engine-model-hud > span{padding:2px 6px;font-size:9px;letter-spacing:.02em}
+  .engine-model-hud{inset:40px 6px auto 6px;gap:5px;justify-content:center}
+  .engine-model-hud > span{padding:2px 7px;font-size:9.5px;letter-spacing:.02em}
 }
+#engineModelView.expanded .engine-model-hud{top:calc(max(10px,env(safe-area-inset-top)) + 40px)!important;bottom:auto!important}
 @media(max-width:450px){
   .gauge-options .temperature-strip{width:100%;justify-content:space-between}
 }
