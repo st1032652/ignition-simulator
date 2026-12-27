@@ -3231,12 +3231,12 @@ class MotorSynth {
           // stainless-steel gas shear (pulse-modulated broadband rip + edge flutter) above 2,600 RPM.
           bank.s54Body += (reflected - bank.s54Body) * this.s54BodyAlpha;
           bank.s54Damping += (bank.s54Body - bank.s54Damping) * this.s54DampingAlpha;
-          const raspWindow = Math.max(0, Math.min(1, (rpm - 2400) / 3200)) * (.30 + .70 * load);
+          const raspWindow = Math.max(0, Math.min(1, (rpm - 2400) / 3200)) * (.17 + .83 * load);
           const ripMid = this.air - this.exhaustAirHigh;
           const ripUpper = this.flowNoise - this.air;
           const tearNoise = ripMid * 1.45 + ripUpper * .62;
           const pulseFront = Math.abs(transmitted) + 1.65 * Math.abs(edge);
-          const tearBurst = tearNoise * pulseFront * (.45 + 2.85 * raspWindow) * (1 - .60 * this.overrun);
+          const tearBurst = tearNoise * pulseFront * (.32 + 2.98 * raspWindow) * (1 - .60 * this.overrun);
           const turbulent = this.exhaustTurbulence * Math.abs(transmitted) *
             (.22 + .50 * charge + .45 * raspWindow) * (1 - .55 * this.overrun);
           const roughEdge = edge * (1 + .38 * this.exhaustTurbulence + .28 * ripMid);
@@ -4946,7 +4946,7 @@ const stockEngines = [
       filterHz:6800,inductionRush:.62,mechanical:.22,gearWhine:.08,shiftSound:.24,
       exhaustFlow:.74,exhaustLevel:1.18,stereo:.44,
       cabinFilter:1220,cabinExhaustGain:.88,cabinIntakeGain:1.38,cabinMechanicalGain:1.15,
-      highPass:38,eqLowSplit:190,eqHighSplit:1750,eqBass:.4,eqMid:2.0,eqTreble:-1.6}
+      highPass:32,eqLowSplit:145,eqHighSplit:1450,eqBass:2.4,eqMid:.8,eqTreble:-3.2,lowPass:7400}
   }),
   // BMW 2009 E92 technical data and the S65 training manual anchor the
   // vehicle and engine. The intake/exhaust transfer parameters are estimates.
