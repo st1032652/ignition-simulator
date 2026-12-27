@@ -3089,9 +3089,9 @@ class MotorSynth {
           this.deposit(bank.events, transit + blowSpread - offset, v12Port * (.17 - .13 * highRev));
           // High-Mach 6-into-1 collector merge harmonic reflection (+30 deg CA half-interval):
           // physically generates the signature Ferrari F140HB 12th-order soaring scream above 4,500 RPM under load.
-          const merge12 = Math.max(0, Math.min(1, (rpm - 4200) / 4800)) * (.25 + .75 * Math.min(1, charge)) * (1 - .90 * this.overrun);
+          const merge12 = Math.max(0, Math.min(1, (rpm - 4200) / 4800)) * (.25 + .75 * Math.min(1, charge)) * (1 - .90 * this.overrun) * (config.f140Natural ? .12 : .32);
           if (merge12 > .02) {
-            this.deposit(bank.events, transit + 30 * samplesPerDeg - offset, v12Port * (.32 * merge12));
+            this.deposit(bank.events, transit + 30 * samplesPerDeg - offset, v12Port * merge12);
           }
         } else if (config.vEngine) {
           // True V-engine crank-angle blowdown + crank-angle collector back-pressure collision.
@@ -3283,7 +3283,9 @@ class MotorSynth {
           // Each turbine smooths the pressure front and retains a small residual
           // of the incoming pulse. Flow changes with manifold charge.
           const rotor = this.twinSpeed[side];
-          const response = this.turbineAlpha * (.77 - .17 * rotor + .24 * Math.min(1, charge));
+          const response = this.turbineAlpha * (config.temerarioNatural
+            ? .91 - .12 * rotor + .18 * Math.min(1, charge)
+            : .77 - .17 * rotor + .24 * Math.min(1, charge));
           bank.turbineLow += (wave - bank.turbineLow) * response;
           bank.turbineMid += (bank.turbineLow - bank.turbineMid) * response;
           const impulse = bank.turbineLow - bank.turbinePrevious;
@@ -3291,7 +3293,8 @@ class MotorSynth {
           if (config.f90HotV) {
             const frontShare = .24 + .19 * pistonSpeed;
             wave = frontShare * wave + (1 - frontShare) * bank.turbineMid + .24 * impulse;
-          } else wave = .18 * wave + .82 * bank.turbineMid + .24 * impulse;
+          } else if(config.temerarioNatural) wave = .30 * wave + .70 * bank.turbineMid + .14 * impulse;
+          else wave = .18 * wave + .82 * bank.turbineMid + .24 * impulse;
         } else if (config.aspiration === "turbo") {
           bank.filtered += (wave - bank.filtered) * this.turbineAlpha;
           if (config.twinScroll) {
@@ -3341,7 +3344,7 @@ class MotorSynth {
         // Physical Burgers/Riemann nonlinear wave-steepening in hot exhaust gas:
         // high-pressure wave crests propagate slightly faster than low-pressure troughs (c_eff = c0 + k*p),
         // generating organic brassy exhaust harmonics under load without synthetic clipping fuzz.
-        const v12Steep = config.v12Na ? (1 + 1.85 * Math.max(0, Math.min(1, (rpm - 3500) / 5200)) * (1 - .8 * this.overrun)) : 1;
+        const v12Steep = config.v12Na ? (1 + 1.85 * (config.f140Natural ? .62 : 1) * Math.max(0, Math.min(1, (rpm - 3500) / 5200)) * (1 - .8 * this.overrun)) : 1;
         const pSteep = Math.max(-.55, Math.min(.55, bank.wall * (.55 * v12Steep))) * (.24 + .76 * Math.min(1.15, charge)) * (config.vEngine ? 1 : .42);
         const steepWay = Math.max(2, oneWay * (1 - pSteep * (config.v12Na ? .034 : .022)));
         const direct = this.delayed(bank.delay, steepWay);
@@ -3446,13 +3449,13 @@ class MotorSynth {
           const f1Zone = Math.max(0, Math.min(1, (rpm - 4800) / 4200)) * (1 - .85 * this.overrun);
           const subChest = this.excite(bank.v12Chest, reflected);
           bank.v12Warm += (reflected - bank.v12Warm) * this.v12WarmAlpha;
-          const pressureFront = transmitted * (1.32 + .42 * charge + .38 * f1Zone + .45 * tip);
+          const pressureFront = transmitted * (1.32 + .42 * charge + (config.f140Natural ? .22 : .38) * f1Zone + (config.f140Natural ? .30 : .45) * tip);
           const warmBody = (bank.v12Warm * (1.32 - .48 * highRev) + subChest * (2.3 * lowGate * lowGate * (1 - .82 * this.overrun) + .35 * (1 - .65 * this.overrun))) * (config.bodyMix ?? 1);
-          const v12Air = (this.air - this.exhaustAirHigh) * 1.48 + this.exhaustTurbulence * .96 + (this.flowNoise - this.air) * .68;
+          const v12Air = (this.air - this.exhaustAirHigh) * (config.f140Natural ? 1.08 : 1.48) + this.exhaustTurbulence * .96 + (this.flowNoise - this.air) * (config.f140Natural ? .48 : .68);
           const frontMag = Math.abs(transmitted) + 1.55 * Math.abs(edge);
-          const v12Shear = v12Air * frontMag * (.42 + 2.55 * highRev + .95 * f1Zone) * (.44 + .56 * Math.min(1.2, charge)) * (1 - .22 * this.overrun);
+          const v12Shear = v12Air * frontMag * (.42 + (config.f140Natural ? 1.65 : 2.55) * highRev + (config.f140Natural ? .58 : .95) * f1Zone) * (.44 + .56 * Math.min(1.2, charge)) * (1 - .22 * this.overrun);
           const decelBreath = this.overrun * (this.exhaustTurbulence * 1.35 + (this.air - this.exhaustAirHigh) * .75) * (Math.abs(transmitted) * 1.65 + .018 * rpmNormal);
-          const brassEdge = edge * (.82 + .78 * highRev + .85 * f1Zone + .75 * tip) * (1 - .32 * this.overrun);
+          const brassEdge = edge * (config.f140Natural ? .76 + .52 * highRev + .48 * f1Zone + .46 * tip : .82 + .78 * highRev + .85 * f1Zone + .75 * tip) * (1 - .32 * this.overrun);
           bank.fundamental = (pressureFront + warmBody) * balance;
           bank.formant = (ring * (.48 + .58 * highRev) * overrunDamp + brassEdge + v12Shear + decelBreath) * (config.raspMix ?? 1) * balance;
           continue;
@@ -5224,14 +5227,14 @@ const stockEngines = [
       headers:[508,534,496,542,512,528,518,546,502,538,514,530],
       weights:[1.08,.92,1.04,.94,1.06,.93,1.05,.91,1.07,.93,1.03,.95],
       vEngine:1,bankResonance:1,crossPipe:1,pipes:[.00315,.00328],pipeDiameter:68,
-      body:158,bodyMix:1.03,rasp:940,raspMix:.94,edge:.30,decay:132,pulseLength:.40,
+      body:158,bodyMix:1.10,rasp:940,raspMix:.82,edge:.30,decay:132,pulseLength:.40,
       titaniumWall:.20,pipeDamping:.16,pipeReflection:.48,pipeReturn:.30,exhaustFlow:.57,
       mufflerHz:11200,openOutletHz:9200,closedMufflerHz:2400,
       valveType:2,valveDefault:0,valveRpm:.40,valveLoad:.54,valveClosed:.68,valveOpen:1.18,
       itb:1,intakeHz:1220,intake:1.30,runnerLength:218,filterHz:12600,inductionRush:.72,
       mechanical:.24,gearWhine:.10,shiftSound:.38,cycleVariation:.15,idleJitter:.08,
       cabinFilter:1620,cabinExhaustGain:.98,cabinIntakeGain:1.38,cabinMechanicalGain:1.12,
-      eqBass:.8,eqMid:2.4,eqTreble:-2.2,eqLowSplit:200,eqHighSplit:1150,highPass:32,lowPass:9200,
+      eqBass:.8,eqMid:1.4,eqTreble:-2.8,eqLowSplit:200,eqHighSplit:1150,highPass:32,lowPass:9200,
       exhaustLevel:.96,overrunLevel:.16,stereo:.54,blowoff:0}
   }),
   stockEngine({
@@ -5309,16 +5312,16 @@ const stockEngines = [
       angles:[0,90,180,270,360,450,540,630],
       headers:[390,390,392,391,391,392,390,391],weights:[1.04,.96,1.02,.97,1.03,.95,1.01,.98],
       crossPipe:1,pipes:[.00435,.00455],pipeDiameter:69,
-      body:132,bodyMix:1.34,rasp:790,raspMix:.90,edge:.30,decay:82,pulseLength:.54,
-      titaniumWall:.08,pipeDamping:.22,pipeReflection:.48,pipeReturn:.29,exhaustFlow:.78,
+      body:132,bodyMix:1.42,rasp:740,raspMix:.80,edge:.24,decay:82,pulseLength:.54,
+      titaniumWall:.08,pipeDamping:.25,pipeReflection:.44,pipeReturn:.27,exhaustFlow:.60,
       cycleVariation:.12,idleJitter:.07,mufflerHz:7200,openOutletHz:8400,closedMufflerHz:1450,
       valveType:2,valveDefault:0,valveRpm:.40,valveLoad:.52,valveClosed:.62,valveOpen:1.16,
-      twinTurbineModel:1,twinScroll:1,turbineLoss:.42,turbo:.92,downpipeWhistle:.06,
-      blowoff:.32,spoolBase:620,spoolSlope:980,spoolGrain:.06,
+      twinTurbineModel:1,twinScroll:1,turbineLoss:.42,turbo:.92,downpipeWhistle:.02,
+      blowoff:.24,spoolBase:620,spoolSlope:980,spoolGrain:.06,
       intakeHz:900,intakeBass:.22,intake:.98,inductionRush:.12,
-      mechanical:.20,gearWhine:.08,shiftSound:.26,cabinFilter:1550,
+      mechanical:.20,gearWhine:.04,shiftSound:.26,cabinFilter:1550,
       cabinExhaustGain:.72,cabinIntakeGain:1.12,cabinMechanicalGain:.86,
-      eqBass:1.4,eqMid:1.2,eqTreble:1.1,eqLowSplit:170,eqHighSplit:1250,
+      eqBass:1.4,eqMid:.7,eqTreble:.4,eqLowSplit:170,eqHighSplit:1250,
       highPass:30,lowPass:12500,exhaustLevel:1.06,overrunLevel:.18,stereo:.48}
   }),
   // Porsche 911 RSR-19 (GTE-Pro): 4.2L (4,194 cc) mid-mounted NA Flat-6, 9,400 rpm redline, 6-speed pneumatic sequential dog-box, unmuffled titanium race exhaust.
@@ -5452,6 +5455,8 @@ function getAudioConfig(engine) {
     s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
     s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
     v12Na: engine.layout === "v" && engine.cylinders === 12 && engine.aspiration === "na",
+    f140Natural: engine.id === "ferrari-812-competizione",
+    temerarioNatural: engine.id === "lamborghini-temerario",
     f90HotV: (engine.id === "f90-m5-s63" || engine.id === "f10-m5-s63tu") && engine.layout === "v" && engine.cylinders === 8 &&
       engine.aspiration === "turbo" && !!engine.audio.twinTurbineModel,
     formula: engine.vehicle.gearboxType === Gearbox.F1,
