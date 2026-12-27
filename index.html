@@ -4875,6 +4875,11 @@ const gt3Tunes = {
   comfort:{...roadMap,...gt3Launch,name:"Normal"},
   sport:{...sportMap,...gt3Launch,name:"PDK Sport",popCount:1}
 };
+// Temerario 4.0L twin-turbo flat-plane V8 HPEV. Torque and acoustic response
+// are estimates fitted against the supplied idle and rev recording.
+const temerarioModel = {idle:1000,redline:10000,aspiration:"turbo",boostPressure:1.8,boostRpm:3500};
+const temerarioTorqueTargets = [[1000,220],[1500,300],[2500,430],[4000,730],
+  [7000,730],[8000,700],[9000,624],[9500,590],[10000,550]];
 const stockEngines = [
   stockEngine({
     ...g80Model,
@@ -5223,6 +5228,50 @@ const stockEngines = [
       cabinFilter:1620,cabinExhaustGain:.98,cabinIntakeGain:1.38,cabinMechanicalGain:1.12,
       eqBass:1.2,eqMid:2.6,eqTreble:-5,eqLowSplit:210,eqHighSplit:1040,highPass:38,lowPass:5500,
       exhaustLevel:.96,overrunLevel:.16,stereo:.54,blowoff:0}
+  }),
+  stockEngine({
+    ...temerarioModel,
+    id:"lamborghini-temerario",name:"Lamborghini Temerario · 4.0 V8 HPEV",layout:"v",artwork:null,
+    model:{oilBase:"rear",face:"solid",roll:-12,hotV:true,bankAngle:90,
+      position:"mid",exhaustMaterial:"titanium",tips:"pair",rearCan:"shared"},
+    cylinders:8,cycle:4,bore:90,stroke:78.5,compression:9.5,boostRise:.18,response:11.2,
+    gears:[4.89,3.17,2.15,1.56,1.18,.94,.76,.61],final:3.55,
+    torque:temerarioTorqueTargets.map(([rpm,t])=>
+      [rpm,Number((t/(1+.72*boostAt(temerarioModel,rpm))).toFixed(3))]),
+    vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.DCT,dctVariant:0,gearboxMode:1,
+      hybrid:2,batteryKJ:13680,batteryStart:1,motorKW:110,motorTorque:300,regenKW:85,
+      regenEfficiency:.86,liftRegen:.14,
+      mass:1715,wheel:2.16,wheelbase:2.658,dragArea:.68,downforceArea:.24,
+      frontWeight:.44,cgHeight:.44,grip:12.4,rearGrip:1.05,rolling:.13,
+      driveLayout:2,frontDrive:.36,driveLayoutOptions:[1],engineInertia:.20,
+      launchRpm:3000,clutchTorque:1050,shiftCut:.075,downshiftCut:.095,
+      dctOverlap:.79,dctDownOverlap:.62,dctRetention:.82,dctCreep:.12,dctPreselect:.055,
+      revMatchEnabled:1,thermostatTemp:90,oilStat:102,egtFull:930},
+    starter:{crankTime:.38,crankRpm:250,pitch:365,motor:.56,click:.42,compression:.84,
+      catchLevel:.98,flare:760,settle:.95,coldExtra:.28,coldIdle:320,coldHold:8,
+      coldCrankRatio:.92,coldExhaustGain:.50,coldIdleRoughness:.08,relayLead:.024,spinUp:.05,
+      sag:.10,texture:.25,chirpLevel:.18,releaseClick:.24,clinkPitch:980,catchRise:.14,
+      roughness:.46,roughTime:.23,coldTone:.34,motorResonance:980,motorGrain:.42,
+      freewheelTime:.09,freewheelGain:.36,shutdownPitch:95,shutdownDecay:.09,
+      shutdownRock:.30,shutdownTime:.38,shutdownCompression:.56,shutdownThud:.40},
+    burble:{enabled:1,lift:1,shift:1,limiter:0,style:3,threshold:.82,shiftThreshold:.66,
+      force:.18,count:1,delay:45,gap:90,spread:28,chance:.12,shiftChance:.60,
+      shiftForce:.24,shiftCrack:.17,shiftTone:.60,shiftTrain:14,shiftTail:10,shiftGap:15,shiftSpread:4},
+    audio:{order:[1,5,4,8,2,6,3,7],banks:[0,1,0,1,0,1,0,1],
+      angles:[0,90,180,270,360,450,540,630],
+      headers:[390,390,392,391,391,392,390,391],weights:[1.04,.96,1.02,.97,1.03,.95,1.01,.98],
+      crossPipe:1,pipes:[.00435,.00455],pipeDiameter:69,
+      body:132,bodyMix:1.34,rasp:790,raspMix:.90,edge:.30,decay:82,pulseLength:.54,
+      titaniumWall:.08,pipeDamping:.22,pipeReflection:.48,pipeReturn:.29,exhaustFlow:.78,
+      cycleVariation:.12,idleJitter:.07,mufflerHz:7200,openOutletHz:8400,closedMufflerHz:1450,
+      valveType:2,valveDefault:0,valveRpm:.40,valveLoad:.52,valveClosed:.62,valveOpen:1.16,
+      twinTurbineModel:1,twinScroll:1,turbineLoss:.42,turbo:.92,downpipeWhistle:.13,
+      blowoff:.52,spoolBase:600,spoolSlope:1150,spoolGrain:.17,
+      intakeHz:980,intakeBass:.16,intake:.98,inductionRush:.50,
+      mechanical:.20,gearWhine:.08,shiftSound:.26,cabinFilter:1550,
+      cabinExhaustGain:.72,cabinIntakeGain:1.12,cabinMechanicalGain:.86,
+      eqBass:1.4,eqMid:1.2,eqTreble:1.1,eqLowSplit:170,eqHighSplit:1250,
+      highPass:30,lowPass:12500,exhaustLevel:1.06,overrunLevel:.18,stereo:.48}
   }),
   // Porsche 911 RSR-19 (GTE-Pro): 4.2L (4,194 cc) mid-mounted NA Flat-6, 9,400 rpm redline, 6-speed pneumatic sequential dog-box, unmuffled titanium race exhaust.
   stockEngine({
@@ -6790,6 +6839,7 @@ const stockCarLabels = {
   "e46-m3-s54": "E46 M3",
   "e92-m3-s65": "E92 M3",
   "ferrari-812-competizione": "Ferrari 812 Competizione",
+  "lamborghini-temerario": "Lamborghini Temerario",
   "porsche-911-rsr19": "Porsche 911 RSR-19"
 };
 function carLabel(car) {
