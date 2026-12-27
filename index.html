@@ -9009,7 +9009,7 @@ function clusterPainter() {
 }
 
 function draw812Gauge() {
-  const p=clusterPainter(), {c,arc,line,text,disc,pointer,point,metal}=p;
+  const p=clusterPainter(), {c,arc,line,text,pointer,point,metal}=p;
   const white="#f3f7ff", red="#ff4933", amber="#ffa343";
   const speed=Math.round(Math.abs(motion.speed)*3.6);
   const rpm=motion.dialRpm??motion.rpm;
@@ -9039,10 +9039,15 @@ function draw812Gauge() {
     const lcd=c.createRadialGradient(x+138,216,0,x+166,222,245);
     lcd.addColorStop(0,"#1b2840");lcd.addColorStop(.57,"#0d1523");lcd.addColorStop(1,"#06090e");
     c.fillStyle=lcd;c.fillRect(x,138,400,300);
+    // The lip casts shade inside the display recess.
+    c.strokeStyle="#010205";c.lineWidth=13;c.stroke(window);
+    const screenShade=c.createLinearGradient(0,163,0,215);
+    screenShade.addColorStop(0,"#020306dd");screenShade.addColorStop(1,"#02030600");
+    c.fillStyle=screenShade;c.fillRect(x,159,400,56);
     line([x+15,382],[x+385,382],"#713b38",2);
     c.restore();
   }
-  text(clock,42,188,22,white,"left");
+  text(clock,44,198,22,white,"left");
   text("km/h",336,247,30,white,"right");
   text(speed,336,316,114,white,"right");
   text("TRIP",40,411,18,"#bac8de","left");
@@ -9052,7 +9057,7 @@ function draw812Gauge() {
   c.fill(new Path2D("M830 166 H1016 L995 199 H830 Z"));
   c.fillStyle="#0a1120";c.font="bold italic 21px Arial,sans-serif";
   c.textAlign="center";c.fillText(mode,932,179,135);
-  text(Math.round(engine.vehicle.ambientTemp)+" °C",1160,180,22,white,"right");
+  text(Math.round(engine.vehicle.ambientTemp)+" °C",1157,199,22,white,"right");
   function temperature(x,value,label,max,hot){
     const end=135+270*clamp((value-40)/(max-40),0,1);
     arc(x,291,68,135,405,"#435069",7);
@@ -9076,31 +9081,48 @@ function draw812Gauge() {
   }
   text(Math.floor(totalMetres()/1000)+" km",1162,411,21,white,"right");
 
-  disc(600,238,219);
-  const rim=c.createRadialGradient(600,238,187,600,238,221);
-  rim.addColorStop(0,"#111010");rim.addColorStop(.38,"#343331");
-  rim.addColorStop(.47,"#716958");rim.addColorStop(.59,"#201f20");
-  rim.addColorStop(.82,"#0b0c0d");rim.addColorStop(1,"#343437");
-  arc(600,238,204,0,360,rim,34);
-  arc(600,238,217,207,307,"#b3b6bb55",3);
-  arc(600,238,217,22,118,"#6a66605c",2);
+  function dialCircle(x,y,r,fill) {
+    c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle=fill;c.fill();
+  }
 
+  // The raised rim sits forward of the mounting base. The rearward face
+  // appears lower inside the opening, exposing more bevel at the top.
+  const podShadow=c.createRadialGradient(611,245,192,611,245,253);
+  podShadow.addColorStop(0,"#000");podShadow.addColorStop(.52,"#000d");podShadow.addColorStop(1,"#0000");
+  dialCircle(611,245,253,podShadow);
+  dialCircle(603,246,223,metal(603,246,223,[[0,"#151517"],[.62,"#0a0a0b"],[.9,"#343234"],[1,"#0a0a0c"]]));
+  arc(603,246,222,12,167,"#0a090b",5);
+  dialCircle(600,220,219,metal(600,220,219,[[0,"#99958a"],[.12,"#514f4c"],[.28,"#1b1c1e"],[.58,"#111215"],[.82,"#2e2d2c"],[1,"#57534d"]]));
+  dialCircle(600,220,211,metal(600,220,211,[[0,"#474643"],[.25,"#131316"],[.55,"#17181a"],[.81,"#383636"],[1,"#8a8174"]]));
+  arc(600,220,217,195,278,"#ddd4ba8c",2.6);
+  arc(600,220,214,284,329,"#a39e9660",2);
+  arc(600,220,216,25,134,"#070709",2.5);
+
+  // The inner wall changes from lit on the lower slope to shaded beneath the visor.
+  dialCircle(600,225,202,metal(600,225,202,[[0,"#181715"],[.24,"#292622"],[.51,"#100f10"],[.84,"#645740"],[1,"#1c1711"]]));
+  c.save();
+  c.translate(0,5);
+  dialCircle(600,238,186,"#090908");
+  arc(600,238,185,190,351,"#090808",5);
+  arc(600,238,184,17,157,"#c1a779a6",2);
   const gold=c.createLinearGradient(560,53,647,423);
   gold.addColorStop(0,"#3c2d15");gold.addColorStop(.31,"#806019");
   gold.addColorStop(.68,"#c29a36");gold.addColorStop(1,"#eec55a");
-  c.beginPath();c.arc(600,238,188,0,tau);c.fillStyle=gold;c.fill();
+  dialCircle(600,238,181,gold);
   const hub=c.createRadialGradient(584,220,25,600,238,120);
   hub.addColorStop(0,"#b28b33");hub.addColorStop(.76,"#997328");hub.addColorStop(1,"#644814");
   c.beginPath();c.arc(600,238,120,0,tau);c.fillStyle=hub;c.fill();
-  arc(600,238,190,0,360,"#c9c1ac72",1.5);
+  const faceShade=c.createLinearGradient(0,57,0,195);
+  faceShade.addColorStop(0,"#100b07bf");faceShade.addColorStop(.58,"#17100b3d");faceShade.addColorStop(1,"#17100b00");
+  dialCircle(600,238,181,faceShade);
   for(const radius of [107,112,117])arc(600,238,radius,92,359,"#f3df9dbb",1.4);
-  if(engine.redline/1000<limit)arc(600,238,183,angle(engine.redline/1000),360,"#cf3a25",7);
+  if(engine.redline/1000<limit)arc(600,238,176,angle(engine.redline/1000),360,"#cf3a25",7);
   for(let i=0;i<=limit*5;i++){
     const a=angle(i/5), major=i%5===0;
-    line(point(600,238,186,a),point(600,238,major?170:179,a),
+    line(point(600,238,178,a),point(600,238,major?163:171,a),
       i*200>=engine.redline?red:"#fff3d2",major?2.5:1.35);
     if(major){
-      const [x,y]=point(600,238,148,a);
+      const [x,y]=point(600,238,143,a);
       c.save();c.translate(x,y);c.scale(1.13,1);
       c.font="600 32px Arial,sans-serif";c.textAlign="center";
       c.shadowColor="#241400";c.shadowBlur=3;
@@ -9116,14 +9138,20 @@ function draw812Gauge() {
   c.strokeStyle="#f0cb7e98";c.lineWidth=2;c.stroke(gearWindow);
   text(gear||"N",677,301,57,rpm>=engine.redline*.96?red:"#ff883e");
   text(shiftMode?"AUTO":"MAN",673,337,15,amber);
-  pointer(600,238,185,angle(clamp(rpm/1000,0,limit)),"#d21f19");
-  // A restrained reflection on the glass leaves the illuminated numerals readable.
-  c.save();
-  c.beginPath();c.arc(600,238,191,0,tau);c.clip();
-  const glass=c.createLinearGradient(510,53,644,366);
-  glass.addColorStop(0,"#d3dcff40");glass.addColorStop(.28,"#c0d1ff18");
-  glass.addColorStop(.48,"#cedaff00");glass.addColorStop(1,"#cedaff00");
-  c.fillStyle=glass;c.fillRect(409,47,382,382);
+  const needleAngle=angle(clamp(rpm/1000,0,limit));
+  const [tipX,tipY]=point(600,238,170,needleAngle);
+  // Offset the cast shadow from the pivot, with the greatest gap at the tip.
+  line([602,242],[tipX+9,tipY+11],"#24160945",10);
+  line([602,241],[tipX+8,tipY+10],"#110b0773",4);
+  pointer(600,238,176,needleAngle,"#d21f19");
+  // Specular light sits on the glass in front of the pointer and dial.
+  c.save();c.beginPath();c.arc(600,238,181,0,tau);c.clip();
+  const glass=c.createLinearGradient(470,111,553,258);
+  glass.addColorStop(0,"#d2e0ff00");glass.addColorStop(.23,"#d2e0ff21");
+  glass.addColorStop(.65,"#d2e0ff00");
+  c.fillStyle=glass;
+  c.fill(new Path2D("M409 82 Q580 35 773 114 Q636 93 427 240 Z"));
+  c.restore();
   c.restore();
   p.done();
 }
