@@ -9019,30 +9019,44 @@ function draw812Gauge() {
   const now=new Date();
   const clock=[now.getHours(),now.getMinutes()].map(n=>String(n).padStart(2,"0")).join(":");
 
-  // Recessed screens behind the central bezel.
-  for(const x of [18,782]){
-    c.beginPath();
-    c.roundRect(x,156,400,284,22);
-    c.fillStyle=metal(x+200,300,200,[[0,"#10182c"],[.34,"#213257"],[.67,"#091020"],[1,"#02050a"]]);
-    c.fill();
-    c.strokeStyle="#545c6c";c.lineWidth=3;c.stroke();
-    line([x+15,382],[x+385,382],"#9c3935",2);
+  // A single moulded shroud surrounds the two recessed displays and the tachometer.
+  const shroud=new Path2D("M19 173 Q45 111 166 95 L370 73 Q434 9 600 8 Q764 9 830 73 L1034 95 Q1155 111 1181 173 L1195 404 Q1194 452 1152 458 H48 Q6 452 5 404 Z");
+  c.fillStyle=metal(600,226,235,[[0,"#3b3d40"],[.13,"#242629"],[.37,"#101113"],[.8,"#08090b"],[1,"#2b2d30"]]);
+  c.fill(shroud);
+  c.strokeStyle="#44484e";c.lineWidth=2;c.stroke(shroud);
+
+  for(const [x,leftTop,rightTop] of [[20,177,163],[782,163,177]]){
+    const window=new Path2D();
+    window.moveTo(x+5,leftTop);
+    window.lineTo(x+398,rightTop);
+    window.lineTo(x+387,432);
+    window.lineTo(x+23,432);
+    window.quadraticCurveTo(x+12,432,x+12,419);
+    window.closePath();
+    c.fillStyle="#050608";c.fill(window);
+    c.strokeStyle="#454a51";c.lineWidth=3;c.stroke(window);
+    c.save();c.clip(window);
+    const lcd=c.createRadialGradient(x+138,216,0,x+166,222,245);
+    lcd.addColorStop(0,"#1b2840");lcd.addColorStop(.57,"#0d1523");lcd.addColorStop(1,"#06090e");
+    c.fillStyle=lcd;c.fillRect(x,138,400,300);
+    line([x+15,382],[x+385,382],"#713b38",2);
+    c.restore();
   }
-  text(clock,38,183,22,white,"left");
-  text("km/h",336,234,30,white,"right");
-  text(speed,336,313,122,white,"right");
+  text(clock,42,188,22,white,"left");
+  text("km/h",336,247,30,white,"right");
+  text(speed,336,316,114,white,"right");
   text("TRIP",40,411,18,"#bac8de","left");
   text((motion.distance/1000).toFixed(1)+" km",334,411,23,white,"right");
 
-  c.fillStyle=white;
-  c.fill(new Path2D("M830 159 H1025 L1000 197 H830 Z"));
+  c.fillStyle=mode==="RACE"?"#e9c350":white;
+  c.fill(new Path2D("M830 166 H1016 L995 199 H830 Z"));
   c.fillStyle="#0a1120";c.font="bold italic 21px Arial,sans-serif";
   c.textAlign="center";c.fillText(mode,932,179,135);
   text(Math.round(engine.vehicle.ambientTemp)+" °C",1160,180,22,white,"right");
   function temperature(x,value,label,max,hot){
     const end=135+270*clamp((value-40)/(max-40),0,1);
     arc(x,291,68,135,405,"#435069",7);
-    arc(x,291,68,135,end,white,7);
+    if(end>135)arc(x,291,68,135,end,white,7);
     arc(x,291,68,135+270*(hot-40)/(max-40),405,red,6);
     for(let i=0;i<=12;i++){
       const a=135+22.5*i;
@@ -9062,32 +9076,55 @@ function draw812Gauge() {
   }
   text(Math.floor(totalMetres()/1000)+" km",1162,411,21,white,"right");
 
-  disc(600,238,218,"chrome");
-  const gold=c.createRadialGradient(625,270,14,600,238,194);
-  gold.addColorStop(0,"#ffdd58");gold.addColorStop(.62,"#dfab20");
-  gold.addColorStop(.88,"#765210");gold.addColorStop(1,"#231907");
-  c.beginPath();c.arc(600,238,191,0,tau);c.fillStyle=gold;c.fill();
-  for(const radius of [112,117,122])arc(600,238,radius,90,360,"#fff2a8",1.7);
-  arc(600,238,185,angle(engine.redline/1000),360,"#c82616",14);
+  disc(600,238,219);
+  const rim=c.createRadialGradient(600,238,187,600,238,221);
+  rim.addColorStop(0,"#111010");rim.addColorStop(.38,"#343331");
+  rim.addColorStop(.47,"#716958");rim.addColorStop(.59,"#201f20");
+  rim.addColorStop(.82,"#0b0c0d");rim.addColorStop(1,"#343437");
+  arc(600,238,204,0,360,rim,34);
+  arc(600,238,217,207,307,"#b3b6bb55",3);
+  arc(600,238,217,22,118,"#6a66605c",2);
+
+  const gold=c.createLinearGradient(560,53,647,423);
+  gold.addColorStop(0,"#3c2d15");gold.addColorStop(.31,"#806019");
+  gold.addColorStop(.68,"#c29a36");gold.addColorStop(1,"#eec55a");
+  c.beginPath();c.arc(600,238,188,0,tau);c.fillStyle=gold;c.fill();
+  const hub=c.createRadialGradient(584,220,25,600,238,120);
+  hub.addColorStop(0,"#b28b33");hub.addColorStop(.76,"#997328");hub.addColorStop(1,"#644814");
+  c.beginPath();c.arc(600,238,120,0,tau);c.fillStyle=hub;c.fill();
+  arc(600,238,190,0,360,"#c9c1ac72",1.5);
+  for(const radius of [107,112,117])arc(600,238,radius,92,359,"#f3df9dbb",1.4);
+  if(engine.redline/1000<limit)arc(600,238,183,angle(engine.redline/1000),360,"#cf3a25",7);
   for(let i=0;i<=limit*5;i++){
     const a=angle(i/5), major=i%5===0;
-    line(point(600,238,196,a),point(600,238,major?177:188,a),white,major?3:1.6);
+    line(point(600,238,186,a),point(600,238,major?170:179,a),
+      i*200>=engine.redline?red:"#fff3d2",major?2.5:1.35);
     if(major){
-      const [x,y]=point(600,238,149,a);
-      c.save();c.translate(x,y);c.scale(1.2,1);
-      c.font="bold italic 32px Arial,sans-serif";c.textAlign="center";
-      c.shadowColor="#241400";c.shadowBlur=5;
+      const [x,y]=point(600,238,148,a);
+      c.save();c.translate(x,y);c.scale(1.13,1);
+      c.font="600 32px Arial,sans-serif";c.textAlign="center";
+      c.shadowColor="#241400";c.shadowBlur=3;
       c.fillStyle=i*200>=engine.redline?"#ff7052":"#fffce5";
-      c.fillText(i/5,0,0);c.restore();
+      c.textBaseline="middle";c.fillText(i/5,0,0);c.restore();
     }
   }
-  text("812",535,238,26,"#33240c");
+
   text("RPM",671,225,16,"#32240c");text("×1000",671,243,14,"#32240c");
-  c.fillStyle="#170f0c";
-  c.fill(new Path2D("M630 261 H747 Q733 333 675 365 L622 339 V269 Q622 261 630 261Z"));
+  const gearWindow=new Path2D("M636 263 H724 Q738 263 737 275 L730 318 Q724 337 681 359 Q677 361 673 358 L632 337 Q627 334 627 325 V274 Q627 263 636 263Z");
+  c.fillStyle=metal(680,306,53,[[0,"#25171a"],[.49,"#100c10"],[1,"#301616"]]);
+  c.fill(gearWindow);
+  c.strokeStyle="#f0cb7e98";c.lineWidth=2;c.stroke(gearWindow);
   text(gear||"N",677,301,57,rpm>=engine.redline*.96?red:"#ff883e");
   text(shiftMode?"AUTO":"MAN",673,337,15,amber);
-  pointer(600,238,193,angle(clamp(rpm/1000,0,limit)),"#d21f19");
+  pointer(600,238,185,angle(clamp(rpm/1000,0,limit)),"#d21f19");
+  // A restrained reflection on the glass leaves the illuminated numerals readable.
+  c.save();
+  c.beginPath();c.arc(600,238,191,0,tau);c.clip();
+  const glass=c.createLinearGradient(510,53,644,366);
+  glass.addColorStop(0,"#d3dcff40");glass.addColorStop(.28,"#c0d1ff18");
+  glass.addColorStop(.48,"#cedaff00");glass.addColorStop(1,"#cedaff00");
+  c.fillStyle=glass;c.fillRect(409,47,382,382);
+  c.restore();
   p.done();
 }
 
