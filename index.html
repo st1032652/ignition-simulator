@@ -15625,6 +15625,7 @@ function assembleMotor(p,spec,outer){
     const tipRadius=clamp(sizes.modelTipDiameter/200,.175,.8);
     const low=new T.Box3().setFromObject(installation,true).min.y;
     const s55Stock=engineArchitecture(p).family==="S55" && (!kit || kit==="f80" || kit==="tuned");
+    const s54Twin=p.id==="e46-m3-s54" && sources.length===2 && placement==="front";
     const y=s55Stock?sources[0].y:Math.min(-1.94,low-.45), mid=start-total*.49,tail=start-total;
     const dual=sources.length===2, cross=dual?p.audio.crossPipe:0;
     const gap=s55Stock?.44:Math.max(.72,1.95*r),join=mid+1.15,split=mid-1.15;
@@ -15732,19 +15733,29 @@ function assembleMotor(p,spec,outer){
       const d=sides[i]??0,x=d*gap;
       const inletRadius=connection.radius??frontRadius;
       const lead=source.clone().addScaledVector(tangent,Math.max(.28,inletRadius*1.2));
-      const z0=start-(compact?2.10:2.85);
+      const z0=start-(s54Twin?5.35:compact?2.10:2.85);
       const zPre=Math.min(lead.z-.55,z0+1.15);
       // Retain the outlet direction at the mating plane. Bend only after
       // the lead, then straighten before the midpipe and its crossover.
       const outerLane=sameSide&&source.x*x>0;
       const firstSweep=sameSide?(outerLane?0:.30):.12;
       const secondSweep=sameSide?(outerLane?.48:.83):.76;
-      const frontPts=[
-        ...(!isExterior?connection.history.slice(0,-1):[]),
+      const approach=s54Twin?new T.CubicBezierCurve3(
+        source,source.clone().addScaledVector(tangent,1.35),
+        V([x,y,z0+1.55]),V([x,y,z0])
+      ).getPoints(16).map(point=>point.toArray()):[
         source.toArray(),lead.toArray(),
         [lead.x+(x-lead.x)*firstSweep,lead.y+(y-lead.y)*.61,lead.z+(zPre-lead.z)*.32],
         [lead.x+(x-lead.x)*secondSweep,lead.y+(y-lead.y)*.96,lead.z+(zPre-lead.z)*.72],
-        [x,y,zPre],[x,y,Math.min(zPre-.35,z0)],[x,y,join]
+        [x,y,zPre],[x,y,Math.min(zPre-.35,z0)]
+      ];
+      if(s54Twin){
+        // Keep the first and last mesh rings square to the mating pipes.
+        approach[1]=source.clone().addScaledVector(tangent,.25).toArray();
+        approach[approach.length-2]=[x,y,z0+.28];
+      }
+      const frontPts=[
+        ...(!isExterior?connection.history.slice(0,-1):[]),...approach,[x,y,join]
       ];
       connectDownpipe(connection,inletRadius);
       const length=Math.min(1.88,(z0-join)*.48),z=z0-length*.57;
