@@ -595,9 +595,27 @@ body{height:100dvh;display:grid;grid-template-rows:auto auto minmax(0,1fr);conta
 /* iPhone 13 Pro Max (428x926) and newer notched / Dynamic Island devices safe-area & iOS Safari polish */
 .top-monitor{padding-top:env(safe-area-inset-top);padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
 .top{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
-.shell{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:max(10px,env(safe-area-inset-bottom))}
+.shell{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:max(8px,env(safe-area-inset-bottom))}
 .engine-model-view.expanded{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 .model-expanded-controls{padding-bottom:max(10px,env(safe-area-inset-bottom));padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+@media(max-width:450px){
+  .top-inner,.shell{width:calc(100% - 12px)}
+}
+@media(max-width:750px) and (min-height:680px){
+  .main-grid:not([hidden]),.instrument{height:100%}
+  .instrument-body{flex:1 1 auto}
+  .instrument>.driver[data-pedal-layout="vertical"]{
+    flex:1 1 auto;min-height:0;
+    grid-template-rows:minmax(0,1fr) auto auto;
+    padding-block:10px;row-gap:10px;
+  }
+  .instrument>.driver[data-pedal-layout="vertical"] .pedal-level{
+    height:100%;min-height:clamp(210px,31dvh,320px);
+  }
+  .instrument>.driver[data-pedal-layout="vertical"] .ignition-controls{
+    align-self:center;min-height:76px;
+  }
+}
 @media(pointer:coarse){
   .pedal,.pedal-track,.pedal-level,.start,.shift-mode,.engine-model-btn,.shifter{
     -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
@@ -800,6 +818,21 @@ body{height:auto;min-height:100dvh;display:block;container-type:normal}
  .primary-pages{gap:3px}
  .primary-pages button{padding-inline:8px;min-height:42px}
  .instrument .telemetry .metric:last-child{flex:1;justify-content:flex-end}
+}
+@media(max-width:750px) and (min-height:680px){
+ body{display:flex;flex-direction:column;min-height:100dvh}
+ .shell{flex:1 1 auto;display:flex;flex-direction:column;width:calc(100% - 10px);padding-bottom:max(6px,env(safe-area-inset-bottom))}
+ .main-grid:not([hidden]){flex:1 1 auto;display:flex;flex-direction:column}
+ .instrument{flex:1 1 auto;display:flex;flex-direction:column}
+ .instrument-body{flex:0 1 auto}
+ .instrument > .driver[data-pedal-layout="vertical"]{
+  flex:1 1 auto;padding:10px 8px;gap:8px;
+  grid-template-rows:minmax(0,1fr) auto auto;
+ }
+ .instrument .driver[data-pedal-layout="vertical"] .pedal-level{
+  height:100%;min-height:clamp(220px,34dvh,360px);
+ }
+ .instrument .driver[data-pedal-layout="vertical"] .ignition-controls{align-self:center;min-height:76px}
 }
 /* Keep pedal buttons visible on every screen. */
 .instrument > .driver[data-pedal-layout="vertical"]{
