@@ -13,6 +13,7 @@ Photoreal motorsport engineering workshop catalog photography triptych used as o
 <title>燃點 IGNITION｜聲浪模擬器</title>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" defer></script>
 <style>
+@font-face{font-family:Michroma;src:url("assets/fonts/michroma.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap}
 :root{
   color-scheme:dark;--bg:#101110;--panel:#191a18;--panel-deep:#151614;--line:#2c2e2a;--muted:#a1a39b;--dim:#797d74;--text:#f0f1ec;--accent:#ff7842;--orange-dark:#2e211b;
   font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif;
@@ -4841,7 +4842,9 @@ const stockEngines = [
       dctVariant:4,revMatchEnabled:1},
     burble:{...f80Preset.burble},
     audio:{...f80Preset.audio,crossPipe:2,pipes:[.0042,.0042],
-      midStageMs:3.2,midStageMix:.12}
+      midStageMs:3.2,midStageMix:.12,rearStageMs:6.2,rearStageMix:.075,
+      highPass:65,eqBass:.25,eqMid:1.8,eqTreble:2.4,eqHighSplit:1300,
+      raspMix:1.16,openOutletHz:7600}
   })] : []),
   stockEngine({
     ...b58Model,id:"g20-m340i-valvetronic",name:"G20 M340i xDrive · B58 Valvetronic",
@@ -8502,6 +8505,8 @@ function drawF90Gauge(maximum){
   c.restore();
 }
 const gaugeSelector = $("gaugeTheme");
+// Canvas text needs an explicit font load because the face is not used by DOM text.
+document.fonts?.load("32px Michroma").catch(() => {});
 try {
   let saved = localStorage.getItem("ignition:gauge-theme");
   if (saved === "gt3rs-track") {
@@ -9047,17 +9052,19 @@ function draw812Gauge() {
     line([x+15,382],[x+385,382],"#713b38",2);
     c.restore();
   }
-  text(clock,44,198,22,white,"left");
-  text("km/h",336,247,30,white,"right");
-  text(speed,336,316,114,white,"right");
+  text(clock,44,198,20,white,"left","Michroma");
+  text("km/h",336,247,24,white,"right","Michroma");
+  c.font="92px Michroma,Arial,sans-serif";
+  c.fillStyle=white;c.textAlign="right";c.textBaseline="middle";
+  c.fillText(speed,336,316,278);
   text("TRIP",40,411,18,"#bac8de","left");
   text((motion.distance/1000).toFixed(1)+" km",334,411,23,white,"right");
 
   c.fillStyle=mode==="RACE"?"#e9c350":white;
   c.fill(new Path2D("M830 166 H1016 L995 199 H830 Z"));
-  c.fillStyle="#0a1120";c.font="bold italic 21px Arial,sans-serif";
-  c.textAlign="center";c.fillText(mode,932,179,135);
-  text(Math.round(engine.vehicle.ambientTemp)+" °C",1157,199,22,white,"right");
+  c.fillStyle="#0a1120";c.font="18px Michroma,Arial,sans-serif";
+  c.textAlign="center";c.fillText(mode,917,183,154);
+  text(Math.round(engine.vehicle.ambientTemp)+" °C",1157,199,20,white,"right","Michroma");
   function temperature(x,value,label,max,hot){
     const end=135+270*clamp((value-40)/(max-40),0,1);
     arc(x,291,68,135,405,"#435069",7);
@@ -9067,7 +9074,7 @@ function draw812Gauge() {
       const a=135+22.5*i;
       line(point(x,291,74,a),point(x,291,i%3?66:59,a),white,1.6);
     }
-    text(Math.round(value),x,286,32,value>=hot?red:white);
+    text(Math.round(value),x,286,27,value>=hot?red:white,"center","Michroma");
     text("°C",x,313,17,white);
     text(label,x,353,16,"#d5e2f8");
   }
@@ -9123,11 +9130,12 @@ function draw812Gauge() {
       i*200>=engine.redline?red:"#fff3d2",major?2.5:1.35);
     if(major){
       const [x,y]=point(600,238,143,a);
-      c.save();c.translate(x,y);c.scale(1.13,1);
-      c.font="600 32px Arial,sans-serif";c.textAlign="center";
+      c.save();c.translate(x,y);c.scale(1.15,.94);
+      c.font="30px Michroma,Arial,sans-serif";c.textAlign="center";
       c.shadowColor="#241400";c.shadowBlur=3;
       c.fillStyle=i*200>=engine.redline?"#ff7052":"#fffce5";
-      c.textBaseline="middle";c.fillText(i/5,0,0);c.restore();
+      c.textBaseline="middle";c.strokeStyle=c.fillStyle;c.lineWidth=.85;
+      c.strokeText(i/5,0,0);c.fillText(i/5,0,0);c.restore();
     }
   }
 
@@ -9136,7 +9144,7 @@ function draw812Gauge() {
   c.fillStyle=metal(680,306,53,[[0,"#25171a"],[.49,"#100c10"],[1,"#301616"]]);
   c.fill(gearWindow);
   c.strokeStyle="#f0cb7e98";c.lineWidth=2;c.stroke(gearWindow);
-  text(gear||"N",677,301,57,rpm>=engine.redline*.96?red:"#ff883e");
+  text(gear||"N",677,301,47,rpm>=engine.redline*.96?red:"#ff883e","center","Michroma");
   text(shiftMode?"AUTO":"MAN",673,337,15,amber);
   const needleAngle=angle(clamp(rpm/1000,0,limit));
   const [tipX,tipY]=point(600,238,170,needleAngle);
