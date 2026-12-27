@@ -1721,14 +1721,24 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   bottom:max(6px,env(safe-area-inset-bottom,0px));
   z-index:10050;
   pointer-events:none;
-  padding:2px 6px;
-  border-radius:6px;
-  background:rgba(10,12,16,.62);
-  border:1px solid rgba(255,255,255,.14);
+  padding:3px 7px;
+  border-radius:7px;
+  background:rgba(10,12,16,.68);
+  border:1px solid rgba(255,255,255,.16);
   font:700 10px/1.25 var(--mono);
   letter-spacing:.04em;
   color:#7cf2a8;
   font-variant-numeric:tabular-nums;
+  -webkit-tap-highlight-color:transparent;
+}
+html[data-gpu-tier="ultra"] #fpsBadge,
+html[data-gpu-tier="high"] #fpsBadge{
+  pointer-events:auto;
+  cursor:pointer;
+}
+html[data-gpu-tier="ultra"] #fpsBadge:active,
+html[data-gpu-tier="high"] #fpsBadge:active{
+  transform:scale(.95);
 }
 #fpsBadge[data-state="mid"]{color:#ffd26a}
 #fpsBadge[data-state="low"]{color:#ff7b6b}
@@ -2129,7 +2139,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </div>
   </form>
 </dialog>
-<div id="fpsBadge" aria-hidden="true">-- FPS</div>
+<button type="button" id="fpsBadge" title="點擊切換 120Hz / 60Hz">-- FPS</button>
 <script>
 const detectDeviceProfile = () => {
   const ua = navigator.userAgent || "";
@@ -10152,6 +10162,27 @@ setInterval(() => {
 }, 100);
 let lastIdleStep = -Infinity;
 const fpsBadgeEl = $("fpsBadge");
+const canToggle120 = () => ["ultra", "high"].includes(window.__deviceProfile?.tier);
+let savedFpsCap = null;
+try { savedFpsCap = Number(localStorage.getItem("ignition.fpsCap")); } catch {}
+window.__fpsCap = (savedFpsCap === 120 || savedFpsCap === 60)
+  ? savedFpsCap
+  : (window.__deviceProfile?.tier === "ultra" ? 120 : 60);
+let lastMeasuredFps = 0;
+const paintFpsBadge = () => {
+  if (!fpsBadgeEl) return;
+  const fpsTxt = lastMeasuredFps > 0 ? `${lastMeasuredFps} FPS` : "-- FPS";
+  fpsBadgeEl.textContent = canToggle120() ? `${fpsTxt} · ${window.__fpsCap}Hz` : fpsTxt;
+};
+if (fpsBadgeEl) {
+  paintFpsBadge();
+  fpsBadgeEl.addEventListener("click", () => {
+    if (!canToggle120()) return;
+    window.__fpsCap = window.__fpsCap === 120 ? 60 : 120;
+    try { localStorage.setItem("ignition.fpsCap", String(window.__fpsCap)); } catch {}
+    paintFpsBadge();
+  });
+}
 let fpsFrames = 0, fpsWindowStart = 0;
 function animate(time) {
   if (fpsBadgeEl && !document.hidden) {
@@ -10159,9 +10190,9 @@ function animate(time) {
     fpsFrames++;
     const span = time - fpsWindowStart;
     if (span >= 350) {
-      const fps = Math.round(fpsFrames * 1000 / span);
-      fpsBadgeEl.textContent = fps + " FPS";
-      fpsBadgeEl.dataset.state = fps >= 55 ? "high" : fps >= 30 ? "mid" : "low";
+      lastMeasuredFps = Math.round(fpsFrames * 1000 / span);
+      paintFpsBadge();
+      fpsBadgeEl.dataset.state = lastMeasuredFps >= 55 ? "high" : lastMeasuredFps >= 30 ? "mid" : "low";
       fpsFrames = 0;
       fpsWindowStart = time;
     }
@@ -16831,12 +16862,14 @@ function rotaryAssembly(p,spec,outer){
       const heatAnimating=isExterior && heatSources.some(source=>
         (source.kind==="turbo"?thermal.turbo:source.kind==="downpipe"?thermal.downpipe:egt)>190);
       const devProf = window.__deviceProfile;
-      const baseMs = devProf?.baseFrameMs ?? 0;
-      const minFrameMs = avgRenderMs > 18 ? 31 : Math.max(baseMs, avgRenderMs > 11 ? 15.5 : 0);
+      const capHz = window.__fpsCap;
+      const minFrameMs = capHz === 120 ? 0
+        : capHz === 60 ? (avgRenderMs > 22 ? 31 : 15.8)
+        : (avgRenderMs > 18 ? 31 : Math.max(devProf?.baseFrameMs ?? 0, avgRenderMs > 11 ? 15.5 : 0));
       const frameDue = !loop.lastRender || (now - loop.lastRender) >= minFrameMs;
       if(!document.hidden && frameDue && (isRunning || heatAnimating || sceneKey!==lastSceneKey || lastRunning || flowCloud?.userData.hadLive)){
         const t0=performance.now();
-        const useHaze = avgRenderMs < (devProf?.hazeBudgetMs ?? 14);
+        const useHaze = avgRenderMs < (capHz === 120 ? 18 : (devProf?.hazeBudgetMs ?? 14));
         if(!useHaze || !renderWithHeatHaze(now,thermal,w,h))renderer.render(scene, camera);
         avgRenderMs=avgRenderMs*.85+(performance.now()-t0)*.15;
         loop.lastRender=now;
