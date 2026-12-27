@@ -2446,8 +2446,6 @@ class MotorSynth {
       bank.radiation = 0;
       if (config.s85Stock) {
         bank.s85Tail = 0;
-        bank.s85Rear = this.acousticMode(86 * bodyScale, 66);
-        bank.s85Collector = this.acousticMode(325 * raspScale, 230);
       }
       bank.s54Silencer = 0;
       bank.s54EdgeFast = bank.s54EdgeSlow = 0;
@@ -3795,17 +3793,12 @@ class MotorSynth {
         }
         const coldExhaust = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
         if (config.s85Stock) {
-          // Broad silencer response on lift, short collector bark on tip-in.
-          // Both are driven by the pressure arriving through the valve and pipes.
-          const rearBody = this.excite(bank.s85Rear, exhaust);
-          const bark = this.excite(bank.s85Collector, exhaust);
-          const drive = Math.min(1, .48 * load + .48 * this.throttle + .85 * tip) *
-            (1 - .8 * this.overrun);
-          bank.s85Tail += (rearBody - bank.s85Tail) * this.s85TailAlpha;
-          const recovery = 1 + .44 * Math.min(1, Math.max(0, (rpm - 850) / 900));
-          const pulse = bank.s85Tail * (2.25 - .85 * drive) + bark * (.06 + .88 * drive)
-            + exhaust * (.13 + .40 * drive);
-          exhaust += (pulse * recovery - exhaust) * s85Blend;
+          // Low-pass the real pressure pulse with a cutoff that follows gas
+          // speed. This adds low-rpm body without a fixed-pitch resonator.
+          const cutoff = 260 + .17 * rpm + 340 * load;
+          const alpha = 1 - Math.exp(-2 * Math.PI * cutoff / this.rate);
+          bank.s85Tail += (exhaust - bank.s85Tail) * alpha;
+          exhaust += (bank.s85Tail - exhaust) * s85Blend * .68;
         } else if (config.s54Stock) {
           // Stock rear silencer stays smooth at idle and opens up crisp collector harmonics above 3,000 RPM.
           bank.s54Silencer += (exhaust - bank.s54Silencer) * this.outAlpha;
