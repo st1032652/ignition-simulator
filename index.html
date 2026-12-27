@@ -2262,7 +2262,9 @@ class MotorSynth {
     this.s54BlockLow = this.s54BlockMid = this.s54IntakePressure = 0;
     this.s54BlockLowAlpha = 1 - this.decay(125);
     this.s54BlockMidAlpha = 1 - this.decay(430);
+    this.s54IntakeFast = 0;
     this.s54IntakeAlpha = 1 - this.decay(370);
+    this.s54IntakeFastAlpha = 1 - this.decay(1050);
     this.blockPressure = 0;
     this.blockRelease = this.decay(330);
     this.blockMode = this.motorMode(165, 125);
@@ -2300,6 +2302,7 @@ class MotorSynth {
       bank.collectorLoad = bank.scavenge = 0;
       bank.radiation = 0;
       bank.s54Silencer = 0;
+      bank.s54EdgeFast = bank.s54EdgeSlow = 0;
       bank.s54Body = bank.s54Damping = bank.v12Warm = bank.v12Low = 0;
       bank.canMode = this.acousticMode(Math.max(84, Math.min(190, config.body * bodyScale * .88)), 112);
       bank.canPressure = bank.canOpf = bank.openBody = bank.canDamping = bank.canLining = 0;
@@ -2341,6 +2344,8 @@ class MotorSynth {
     this.outAlpha=1-this.decay(config.mufflerHz??8400);
     this.s54BodyAlpha=1-this.decay(420);
     this.s54DampingAlpha=1-this.decay(920);
+    this.s54EdgeFastAlpha = 1 - this.decay(2900);
+    this.s54EdgeSlowAlpha = 1 - this.decay(830);
     this.v12WarmAlpha=1-this.decay(950);
     this.v12LowAlpha=1-this.decay(480);
     this.openOutletAlpha = 1 - this.decay(config.openOutletHz ?? 6200);
@@ -3227,8 +3232,8 @@ class MotorSynth {
           continue;
         }
         if (config.s54Stock) {
-          // Stock S54: warm smooth inline-6 at idle, transitioning into raw tearing
-          // stainless-steel gas shear (pulse-modulated broadband rip + edge flutter) above 2,600 RPM.
+          // The S54's metallic edge follows the exhaust pulses as load rises.
+          // Two damped filters keep it broad without adding a fixed ringing note.
           bank.s54Body += (reflected - bank.s54Body) * this.s54BodyAlpha;
           bank.s54Damping += (bank.s54Body - bank.s54Damping) * this.s54DampingAlpha;
           const raspWindow = Math.max(0, Math.min(1, (rpm - 2400) / 3200)) * (.17 + .83 * load);
@@ -3236,13 +3241,17 @@ class MotorSynth {
           const ripUpper = this.flowNoise - this.air;
           const tearNoise = ripMid * 1.45 + ripUpper * .62;
           const pulseFront = Math.abs(transmitted) + 1.65 * Math.abs(edge);
-          const tearBurst = tearNoise * pulseFront * (.32 + 2.98 * raspWindow) * (1 - .60 * this.overrun);
+          const tearBurst = tearNoise * pulseFront * (.26 + 1.6 * raspWindow) * (1 - .60 * this.overrun);
+          bank.s54EdgeFast += (edge - bank.s54EdgeFast) * this.s54EdgeFastAlpha;
+          bank.s54EdgeSlow += (edge - bank.s54EdgeSlow) * this.s54EdgeSlowAlpha;
+          const steelRasp = (bank.s54EdgeFast - bank.s54EdgeSlow) * 2.45 * raspWindow *
+            (1 - .65 * this.overrun);
           const turbulent = this.exhaustTurbulence * Math.abs(transmitted) *
             (.22 + .50 * charge + .45 * raspWindow) * (1 - .55 * this.overrun);
           const roughEdge = edge * (1 + .38 * this.exhaustTurbulence + .28 * ripMid);
           bank.fundamental = (1.12 * transmitted + (.95 - .22 * raspWindow) * bank.s54Body +
             (.62 - .24 * raspWindow) * bank.s54Damping) * balance;
-          bank.formant = ((.16 + .48 * raspWindow) * roughEdge + turbulent * .45 + tearBurst) * balance;
+          bank.formant = ((.16 + .48 * raspWindow) * roughEdge + turbulent * .38 + tearBurst + steelRasp) * balance;
           continue;
         }
         const chest = this.excite(bank.chamber, reflected);
@@ -3484,7 +3493,11 @@ class MotorSynth {
         const draw = this.s54IntakePressure;
         const turbulence = (this.flowNoise - .35 * this.air) *
           (.18 + .55 * Math.min(1.3, draw));
-        airbox = .32 * draw + .38 * turbulence;
+        this.s54IntakeFast += (suction - this.s54IntakeFast) * this.s54IntakeFastAlpha;
+        const throttleDraw = this.throttle * (.4 + .6 * load);
+        const runnerPulse = this.s54IntakeFast - draw;
+        airbox = (.32 + .48 * throttleDraw) * draw + (.22 + .82 * throttleDraw) * runnerPulse +
+          .26 * turbulence;
       } else {
         airbox = this.excite(this.airbox, suction);
         runner = this.excite(this.runner, suction);
@@ -3524,7 +3537,8 @@ class MotorSynth {
       // At low gas flow, short valve-train transients remain audible outside
       // the car. Keep this separate from cabin pickup and exhaust-only solo.
       const mechanicalLeak = config.f90HotV ? .38 + 1.7 * idleInfluence ** 2 + .55 * pistonSpeed * pistonSpeed : .27;
-      const outsideFront = bite*.65+intake * (.24 * frontDetail) +
+      const exteriorIntakeGain = config.s54Stock ? .24 + .34 * this.throttle * load : .24;
+      const outsideFront = bite*.65+intake * (exteriorIntakeGain * frontDetail) +
         mechanical * mechanicalLeak + gearbox * .16;
       const insideFront = bite + this.intakeCabin * cabinIntakeGain *
         (.95 + .55 * Math.min(1, charge) + .25 * this.raceWet) +
