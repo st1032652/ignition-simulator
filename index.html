@@ -5194,7 +5194,7 @@ const stockEngines = [
   // Ferrari 812 Competizione (Type F152M): F140HB 6.5L 65° NA V12, 830 PS @ 9,250 rpm, 692 Nm @ 7,000 rpm, 9,500 rpm redline.
   stockEngine({
     id:"ferrari-812-competizione",name:"Ferrari 812 Competizione · F140HB 6.5 V12",layout:"v",artwork:null,
-    model:{oilBase:"rear",face:"spoke",bankAngle:65,exhaustMaterial:"titanium",tips:"pair",rearCan:"shared"},
+    model:{oilBase:"rear",face:"spoke",bankAngle:65,exhaustMaterial:"heatTitanium",tips:"pair",rearCan:"shared"},
     cylinders:12,cycle:4,bore:94,stroke:78,compression:13.5,idle:820,redline:9500,response:11.2,
     gears:[...gearboxTypes[Gearbox.F1DCT].gears],final:gearboxTypes[Gearbox.F1DCT].final,
     torque:[[820,280],[2000,455],[3500,560],[5000,625],[6000,668],[7000,692],[8000,672],[8800,648],[9250,630],[9500,602]],
@@ -12714,7 +12714,8 @@ function assembleMotor(p,spec,outer){
   const heatPipeScratch=new T.Color();
   let lastHeatKey="";
   updateModelHeat=(temp,thermal={})=>{
-    const tHot=thermal.turbo??temp, tPipe=thermal.downpipe??temp*.78, tCat=thermal.catalyst??temp*.76;
+    // Match the engine downpipe to the hot end of the underbody pipe gradient.
+    const tHot=thermal.turbo??temp, tPipe=Math.max(thermal.downpipe??temp*.78,temp*.84), tCat=thermal.catalyst??temp*.76;
     const hKey=Math.round(temp/4)+"|"+Math.round(tHot/4)+"|"+Math.round(tPipe/4)+"|"+Math.round(tCat/6);
     if(hKey===lastHeatKey)return;
     lastHeatKey=hKey;
@@ -15449,7 +15450,8 @@ function assembleMotor(p,spec,outer){
         const colors=new T.BufferAttribute(new Float32Array(position.count*3),3);
         geometry.setAttribute("color",colors);
         const c=new T.Color(),frontColor=new T.Color(),rearColor=new T.Color();
-        const frontBase=frontSteel, rearBase=isTi?0xa9a49a:frontBase;
+        // A titanium engine outlet and its underbody pipe share one finish at the joint.
+        const frontBase=isTi?0xa9a49a:frontSteel, rearBase=isTi?0xa9a49a:frontBase;
         let previous=-1;
         exhaustThermalSurfaces.push({update(temp,thermal={}){
           const front=Math.max(thermal.downpipe??temp*.78,temp*.84), mid=thermal.midpipe??temp*.3, tail=thermal.tail??24;
@@ -15715,9 +15717,9 @@ function assembleMotor(p,spec,outer){
       if(!isExterior)return;
       const {center,tangent}=connection;
       // Open sleeve covers the mating rings without adding a plug into the bore.
-      const sleeve=add(new T.CylinderGeometry(radius*1.045,radius*1.045,.15,28,1,true),seam,...center.toArray());
+      const sleeve=add(new T.CylinderGeometry(radius*1.045,radius*1.045,.15,28,1,true),isTi?brushedTi:seam,...center.toArray());
       sleeve.quaternion.setFromUnitVectors(V([0,1,0]),tangent);
-      const band=add(new T.TorusGeometry(radius*1.045,radius*.055,8,28),seam,...center.toArray());
+      const band=add(new T.TorusGeometry(radius*1.045,radius*.055,8,28),heatTint?burntGold:seam,...center.toArray());
       band.quaternion.setFromUnitVectors(V([0,0,1]),tangent);
     }
     const sensor=(x,z)=>{
