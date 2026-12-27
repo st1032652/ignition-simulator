@@ -14233,13 +14233,40 @@ function assembleMotor(p,spec,outer){
     collector.z=-front+.02;
     return {members,normal,collector};
   }):[];
+  // Model-specific naturally aspirated groups. The port order is spatial,
+  // independent from the firing order used for the audio and gas markers.
+  const s54Headers=bankHeaders&&inline&&p.cylinders===6&&p.id==="e46-m3-s54";
+  const shapedHeaders=bankHeaders&&(s54Headers||family==="S85"||isF140);
+  const headerRadius=bankHeaders?Math.min(.185,radius*.40):Math.min(.153,radius*.27);
+  const primaryRadius=headerRadius*(s54Headers?.86:isF140?.86:family==="S85"?.94:1);
+  const collectorBore=clamp((p.audio.modelFrontDiameter??exhaustSizeDefaults(p).modelFrontDiameter)/200,.125,.6);
+  const mergeGroups=[];
+  if(shapedHeaders)for(const header of headerBanks){
+    const groups=s54Headers?[header.members.slice(0,3),header.members.slice(3)]:[header.members];
+    for(const [groupIndex, members] of groups.entries()){
+      const first=V(...members[0].point), side=Math.sign(first.x);
+      const packRadius=primaryRadius*(members.length===3?1.45:members.length===5?2.15:2.86);
+      const x=first.x+side*(s54Headers?(groupIndex?1.65:.85):isF140?1.27:1.05);
+      const y=first.y-(s54Headers?.95:isF140?1.06:.92);
+      const mouth=V(x,y,members[0].z-(s54Headers?.56:isF140?.70:.56));
+      const end=mouth.clone().add(V(0,0,-(isF140?.68:.56)));
+      const sockets=members.map((_,index)=>{
+        const a=tau*(index+.25)/members.length;
+        return V(Math.cos(a)*packRadius,Math.sin(a)*packRadius,0);
+      }).sort((a,b)=>a.y-b.y);
+      mergeGroups.push({header,members,mouth,end,sockets,packRadius});
+    }
+  }
+  const mergeByPort=new Map();
+  for(const group of mergeGroups)group.members.forEach((port,rank)=>mergeByPort.set(port,{group,rank}));
   const destinations=[];
   const downPaths=[];
-  const outlets=turbos||Math.min(2,rows.length);
+  const outlets=shapedHeaders?mergeGroups.length:turbos||Math.min(2,rows.length);
   for(let i=0;i<outlets;i++){
     const d=i?-1:1;
     const z=inline&&turbos===2?(i?-.237:.237)*length:-.12*length;
-    const pos=bankHeaders?headerBanks[i].collector.toArray():inline?[bmwI6?-1.54:1.54,deck*.52,z]:hot?[d*.56,head*(family==="S63"?.76:.52),z]:
+    const pos=shapedHeaders?mergeGroups[i].end.clone().add(V(0,-.24,.30)).toArray():
+      bankHeaders?headerBanks[i].collector.toArray():inline?[bmwI6?-1.54:1.54,deck*.52,z]:hot?[d*.56,head*(family==="S63"?.76:.52),z]:
       rearBoxer?[d*(turbos?3.32:3.05),-1.47,-front+.25]:flat?[d*1.98,-1.12,z]:[d*(head*.71+1),.65,z];
     destinations.push(pos);
   }
@@ -14260,7 +14287,6 @@ function assembleMotor(p,spec,outer){
   }
   for(const members of collectorMembers)members.sort((a,b)=>a.z-b.z);
   const completedCollectors=new Set();
-  const headerRadius=bankHeaders?Math.min(.185,radius*.40):Math.min(.153,radius*.27);
   if(outer && bankHeaders)for(const [b,header] of headerBanks.entries()){
     const {members,normal,collector}=header;
     const first=members[0],last=members.at(-1);
@@ -14276,48 +14302,11 @@ function assembleMotor(p,spec,outer){
         cyl(flange,gun,port.sign*(side+.11),deck+.16+dy,port.z,.035,.055,"x",6);
       }
     }
-    // On the S85 the merge and rear outlet share one continuous surface.
-    if(family==="S85"){
-      const bore=clamp((p.audio.modelFrontDiameter??exhaustSizeDefaults(p).modelFrontDiameter)/200,.125,.6);
-      const start=collector.clone().add(V(0,.24,1.48));
-      const joint=collector.clone().add(V(0,.24,-.30));
-      const finish=V(collector.x+Math.sign(collector.x)*.31,-.72,-front-1.10);
-      const points=[start,collector.clone().add(V(0,.24,1.05)),
-        collector.clone().add(V(0,.24,.45)),joint];
-      for(const t of [.25,.55,.80,1]){
-        const u=t*t*(3-2*t),v=joint.clone().lerp(finish,u);
-        v.z=joint.z+(finish.z-joint.z)*t;
-        points.push(v);
-      }
-      const curve=new T.CatmullRomCurve3(points,false,"centripetal");
-      const segments=80,radial=24;
-      const geo=new T.TubeGeometry(curve,segments,bore,radial,false);
-      const pos=geo.getAttribute("position");
-      for(let j=0;j<=segments;j++){
-        const c=curve.getPointAt(j/segments);
-        const f=clamp((start.z-c.z)/(start.z-joint.z),0,1);
-        const scale=Math.max(.002,Math.sin(Math.PI*.5*Math.min(1,f/.72)));
-        for(let k=0;k<=radial;k++){
-          const n=j*(radial+1)+k;
-          pos.setXYZ(n,c.x+(pos.getX(n)-c.x)*scale,c.y+(pos.getY(n)-c.y)*scale,c.z+(pos.getZ(n)-c.z)*scale);
-        }
-      }
-      pos.needsUpdate=true;
-      geo.computeVertexNormals();
-      const normals=geo.getAttribute("normal");
-      for(let j=0;j<=segments;j++){
-        const a=j*(radial+1),b=a+radial;
-        const n=V(normals.getX(a)+normals.getX(b),normals.getY(a)+normals.getY(b),normals.getZ(a)+normals.getZ(b)).normalize();
-        normals.setXYZ(a,n.x,n.y,n.z);normals.setXYZ(b,n.x,n.y,n.z);
-      }
-      normals.needsUpdate=true;
-      mesh(fixed,geo,sectionPipe,0,0,0);
-    }else{
-      // The merge cone terminates at the exact start of the downpipe.
+    if(!shapedHeaders){
+      // The generic merge cone terminates at the start of the downpipe.
       const a=collector.clone();a.y+=.24;a.z+=1.48;
       const end=collector.clone();end.y+=.24;end.z-=.30;
       const curve=new T.CatmullRomCurve3([a,collector.clone().setY(collector.y+.24),end]);
-      const collectorBore=clamp((p.audio.modelFrontDiameter??exhaustSizeDefaults(p).modelFrontDiameter)/200,.125,.6);
       const geo=new T.TubeGeometry(curve,24,collectorBore,20,false);
       const attr=geo.getAttribute("position");
       for(let j=0;j<=24;j++){
@@ -14333,13 +14322,73 @@ function assembleMotor(p,spec,outer){
       rim.quaternion.setFromUnitVectors(V(0,0,1),V(0,0,1));
     }
   }
+  if(outer)for(const {mouth,end,packRadius} of mergeGroups){
+    const chamber=group(fixed,...mouth.toArray());
+    chamber.name="集流器";
+    chamber.rotation.x=-PI/2;
+    const inletBore=packRadius+primaryRadius*1.11;
+    const depth=mouth.z-end.z;
+    const cone=new T.LatheGeometry([
+      [inletBore,.0],[inletBore,.09],[inletBore*.89,depth*.42],
+      [collectorBore*1.12,depth*.82],[collectorBore,depth-.035],[collectorBore,depth]
+    ].map(([r,y])=>new T.Vector2(r,y)),32);
+    mesh(chamber,cone,sectionPipe,0,0,0);
+    hoop(chamber,sectionPipe,0,.055,0,inletBore,.013,"y");
+    hoop(chamber,gun,0,depth,0,collectorBore,.016,"y");
+  }
   if(outer)for(const pos of destinations)
     heatSources.push({parent:root,point:V(...pos),radius:turbos?.48:.34,kind:turbos?"turbo":"header"});
   for(const port of ports){
     const bankIdx=Number(port.b>=rows.length/2);
     if(bankHeaders){
       const {members,normal,collector}=headerBanks[port.b];
-      const rank=members.indexOf(port),from=V(...port.point);
+      const from=V(...port.point);
+      const merge=mergeByPort.get(port);
+      if(merge){
+        const {group,rank}=merge,{mouth,end,sockets}=group;
+        // Carry the port row into the merge using a transported cross
+        // section. The cylinders keep their order as the bundle turns.
+        const groupStart=V(...group.members[0].point).lerp(V(...group.members.at(-1).point),.5);
+        const straight=s54Headers?0:isF140?1.42:1.28;
+        const bendStart=groupStart.clone().addScaledVector(normal,straight);
+        const approach=new T.CubicBezierCurve3(bendStart,
+          bendStart.clone().addScaledVector(normal,s54Headers?1.5:.48),mouth.clone().add(V(0,0,.85)),mouth);
+        const socket=sockets[rank];
+        const up=V(0,0,1), across=V(0,0,0), rotation=new T.Quaternion();
+        const startOffset=from.z-groupStart.z;
+        let tangent=approach.getTangent(0);
+        const path=[];
+        if(straight){
+          across.crossVectors(up,tangent).normalize();
+          for(let step=0;step<8;step++){
+            const t=step/8,v=t*t*(3-2*t);
+            path.push(groupStart.clone().addScaledVector(normal,straight*t)
+              .addScaledVector(up,startOffset*(1-v)+socket.y*v)
+              .addScaledVector(across,socket.x*v).toArray());
+          }
+        }
+        for(let step=0;step<=14;step++){
+          const t=step/14,next=approach.getTangent(t);
+          up.applyQuaternion(rotation.setFromUnitVectors(tangent,next)).normalize();
+          across.crossVectors(up,next).normalize();
+          tangent=next;
+          const fade=clamp((t-.12)/.64,0,1),u=straight?1:fade*fade*(3-2*fade);
+          const point=approach.getPoint(t)
+            .addScaledVector(up,startOffset*(1-u)+socket.y*u)
+            .addScaledVector(across,socket.x*u);
+          path.push(point.toArray());
+        }
+        const tip=path.at(-1).slice();tip[2]-=.115;
+        path.push(tip);
+        if(outer){
+          portFlange(port.point,normal.toArray(),primaryRadius,iron);
+          pipe(fixed,sectionPipe,primaryRadius,path,false);
+        }else flow(spent,primaryRadius,[
+          world(rows[port.b],port.sign*radius*.52,deck+.03,port.z),...path,end.toArray()
+        ],port,1);
+        continue;
+      }
+      const rank=members.indexOf(port);
       // Keep each primary on the exhaust face and merge in cylinder order.
       // The stations are spread along the collector instead of converging
       // at one point, which otherwise makes the runners overlap.
@@ -14783,7 +14832,7 @@ function assembleMotor(p,spec,outer){
           }
           pos.needsUpdate=true;dpGeo.computeVertexNormals();
           mesh(fixed,dpGeo,hotDownpipe,0,0,0);
-        }else if(!(family==="S85" && bankHeaders)) pipe(fixed,hotDownpipe,bore,down);
+        }else pipe(fixed,hotDownpipe,bore,down);
         if(family==="S63"){
           // Stainless catalyst shell in the hot V, aligned with the
           // turbine discharge. The smaller flex joint follows the bend.
@@ -14828,7 +14877,9 @@ function assembleMotor(p,spec,outer){
           }
         }
       }
-      const dpHead=bankHeaders
+      const dpHead=shapedHeaders
+        ?[mergeGroups[i].mouth.toArray()]
+        :bankHeaders
         ?[[x,y+.24,z+1.35],[x,y+.24,z+.75],[x,y+.24,z+.15],[x,y+.24,z-.14]]
         :family==="S63"
         ?[[x,y-.23,z-.19],[x,y-.06,z-.26],[x,y,z-.32]]
@@ -14913,7 +14964,8 @@ function assembleMotor(p,spec,outer){
   // collector joints are permitted within a small region around the port.
   function clearPipeRoutes(){
     if(!outer || !pipeRoutes.length)return;
-    const samples=pts=>new T.CatmullRomCurve3(pts.map(a=>V(...a))).getPoints(24);
+    const routeCurve=points=>new T.CatmullRomCurve3(points,false,"centripetal");
+    const samples=pts=>routeCurve(pts.map(a=>V(...a))).getPoints(24);
     for(const q of pipeRoutes){
       q.samples=samples(q.pts);
       q.bounds=new T.Box3().setFromPoints(q.samples).expandByScalar(q.rad+.04);
@@ -14940,7 +14992,7 @@ function assembleMotor(p,spec,outer){
         return ports;
       });
       function measure(points){
-        const curve=new T.CatmullRomCurve3(points),s=curve.getPoints(24);
+        const s=routeCurve(points).getPoints(24);
         let sum=0,peak=0;
         for(let k=1;k<s.length-1;k++){
           const p=s[k];let penetration=0;
@@ -14984,7 +15036,7 @@ function assembleMotor(p,spec,outer){
         }
       }
       q.pts=best.map(v=>v.toArray());
-      const path=new T.CatmullRomCurve3(best);
+      const path=routeCurve(best);
       q.o.geometry.dispose();
       q.o.geometry=new T.TubeGeometry(path,Math.max(12,n*7),q.rad,q.rad>.1?18:8,false);
       q.samples=path.getPoints(24);
