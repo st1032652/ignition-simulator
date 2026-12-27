@@ -1499,13 +1499,14 @@ input:not([type="range"]):not([type="button"]):not([type="checkbox"]):not([type=
  #driverControls.model-docked-controls .ignition-controls{grid-area:1/2/2/3!important;position:static!important;display:flex!important;flex-wrap:wrap;justify-content:center;gap:3px}
  #driverControls.model-docked-controls .driving-controls{grid-area:2/2/3/3!important;display:grid!important;grid-template-columns:1fr 1fr!important;gap:4px!important;align-self:end!important}
  #driverControls.model-docked-controls .driving-controls .shifter{min-height:34px!important;min-width:0!important;padding:3px!important}
- .instrument:has(#engineModelView:not([hidden])){padding-bottom:0!important}
-
+ .instrument:has(#engineModelView:not([hidden])){padding-bottom:0!important;flex:0 0 auto!important}
+ .shell:has(#driverControls.model-docked-controls){gap:6px!important}
+ #driverControls.model-docked-controls{margin:0 0 calc(4px + env(safe-area-inset-bottom, 0px))!important;flex:1 1 auto!important}
 }
 @media(max-width:750px){
  .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{
-   height:clamp(160px,35dvh,320px)!important;
-   min-height:0!important;max-height:35dvh!important;position:relative;
+   height:clamp(190px,38dvh,360px)!important;
+   min-height:0!important;max-height:38dvh!important;position:relative;
  }
  .instrument-body:has(.engine-model-view:not([hidden])) .gauge.is-model-hidden{
    position:absolute!important;inset:0!important;height:100%!important;aspect-ratio:auto!important;
