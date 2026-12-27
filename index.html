@@ -5240,7 +5240,7 @@ const stockEngines = [
   stockEngine({
     ...ferrari296Model,
     id:"ferrari-296-gts",name:"Ferrari 296 GTS · F163 3.0 V6 PHEV",layout:"v",artwork:null,
-    model:{oilBase:"rear",face:"solid",bankAngle:120,hotV:true,position:"mid"},
+    model:{oilBase:"rear",face:"solid",bankAngle:120,hotV:true,position:"mid",rearCan:"shared",tips:"single"},
     cylinders:6,cycle:4,bore:88,stroke:82,compression:9.4,boostRise:.19,response:10.4,
     gears:[4.89,3.17,2.15,1.56,1.18,.94,.76,.61],final:3.55,
     torque:ferrari296TorqueTargets.map(([rpm,t])=>
@@ -15767,7 +15767,8 @@ function assembleMotor(p,spec,outer){
     const shortRear=placement==="rear" && /^9912-gt/.test(p.id) && sources.length===2 &&
       !model.rearCan && !model.tips && !model.resonator && !model.exhaustKit;
     const start=shortRear?sources[0].z:Math.min(-front,...sources.map(v=>v.z));
-    const total=shortRear?start+front+2.84:placement==="rear"?9.6:placement==="mid"?Math.max(13,wheelbase*.52):wheelbase*.90+5;
+    const is296=p.id==="ferrari-296-gts";
+    const total=shortRear?start+front+2.84:placement==="rear"?9.6:is296?Math.max(7.8,wheelbase*.30):placement==="mid"?Math.max(13,wheelbase*.52):wheelbase*.90+5;
     const sizes={...exhaustSizeDefaults(p),...p.audio};
     const r=clamp(sizes.modelMidDiameter/200,.125,.6);
     const frontRadius=kit==="tuned"?clamp(sizes.modelFrontDiameter/200,.125,.6):r;
@@ -15781,7 +15782,7 @@ function assembleMotor(p,spec,outer){
     const gap=s55Stock?.44:Math.max(.72,1.95*r),join=mid+1.15,split=mid-1.15;
     const sides=dual?[-1,1]:[0];
     const sameSide=dual && sources[0].x*sources[1].x>0;
-    const compact=placement==="rear",canLen=compact?1.45:rearLength;
+    const compact=placement==="rear"||is296,canLen=compact?1.45:rearLength;
     const canZ=tail+canLen*.5;
     const spacing=tips==="center"?Math.max(.59,r*1.49):tips==="single"?0:Math.max(2.37,track);
     const tubeRadius=rearRadius;
@@ -16187,7 +16188,7 @@ function assembleMotor(p,spec,outer){
       return;
     }
     const branches=tips==="single"?[-1]:[-1,1];
-    const spread=tips==="single"?2.6:spacing;
+    const spread=tips==="single"?(is296?0:2.6):spacing;
     const rearWidth=tips==="center"?1.27:2.23;
     const rearX=d=>d*(tips==="center"?1.03:spread);
     const midEnd=compact?split-.72:split-Math.min(midLength+1.16,total*.19);
