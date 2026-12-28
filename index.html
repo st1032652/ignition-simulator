@@ -3077,8 +3077,8 @@ class MotorSynth {
           this.deposit(bank.events, transit + blowSpread - offset, stackedPort * (.13 - .07 * highRev));
         } else if (config.v12Na) {
           // 65-deg NA V12 6-into-1 equal-length header scavenging (Ferrari F140HB):
-          // Warm asymmetric breathing at low RPM / overrun, locking into razor-sharp
-          // equal-length 6-into-1 symphonic blowdown above 5,000 RPM toward 9,500 RPM.
+          // retain its 60-degree firing cadence, but let each cylinder's pressure
+          // release decay through a small, area-normalized collector pulse.
           const samplesPerDeg = this.rate / Math.max(4200, rpm * 6);
           const highRev = Math.max(0, Math.min(1, (rpm - 3200) / 5500));
           const sym = 1 - .62 * highRev;
@@ -3086,16 +3086,24 @@ class MotorSynth {
           const mergeAsym = (event & 2) ? (1 + .08 * sym) : (1 - .07 * sym);
           const decelFlutter = 1 + this.overrun * ((this.random() - .5) * .68 + ((event % 3 === 0) ? .26 : -.13));
           const scavengeBoost = 1 + (.18 + .26 * highRev) * Math.min(1.2, charge);
-          const v12Port = port * bankAsym * mergeAsym * decelFlutter * scavengeBoost;
-          const blowSpread = (14.5 - 9.2 * highRev) * samplesPerDeg;
-          this.deposit(bank.events, transit - offset, v12Port * (.48 + .28 * highRev));
-          this.deposit(bank.events, transit + blowSpread * .44 - offset, v12Port * (.35 - .15 * highRev));
-          this.deposit(bank.events, transit + blowSpread - offset, v12Port * (.17 - .13 * highRev));
-          // High-Mach 6-into-1 collector merge harmonic reflection (+30 deg CA half-interval):
-          // physically generates the signature Ferrari F140HB 12th-order soaring scream above 4,500 RPM under load.
-          const merge12 = Math.max(0, Math.min(1, (rpm - 4200) / 4800)) * (.25 + .75 * Math.min(1, charge)) * (1 - .90 * this.overrun) * (config.f140Natural ? .12 : .32);
-          if (merge12 > .02) {
-            this.deposit(bank.events, transit + 30 * samplesPerDeg - offset, v12Port * merge12);
+          const scatter = Math.max(-.12, Math.min(.12,
+            this.cylinderDrift[event] * .42 + (this.random() - .5) * .045));
+          const pressurePulse = port * bankAsym * mergeAsym * decelFlutter * scavengeBoost * (1 + scatter);
+          const spreadDeg = (11.5 + 4 * Math.min(1, charge) + 1.8 * highRev) * (1 + scatter * .10);
+          const spread = samplesPerDeg * spreadDeg;
+          const frontShare = .42 + .08 * highRev + .04 * Math.min(1, load);
+          const tailTaps = 12;
+          let tailArea = 0;
+          for (let i = 1; i <= tailTaps; ++i) {
+            const x = i / tailTaps;
+            tailArea += Math.exp(-2.7 * x) * (.76 + .24 * Math.cos(Math.PI * x));
+          }
+          this.deposit(bank.events, transit - offset, pressurePulse * frontShare);
+          for (let i = 1; i <= tailTaps; ++i) {
+            const x = i / tailTaps;
+            const weight = Math.exp(-2.7 * x) * (.76 + .24 * Math.cos(Math.PI * x)) / tailArea;
+            this.deposit(bank.events, transit + spread * x - offset,
+              pressurePulse * (1 - frontShare) * weight);
           }
         } else if (config.s85Stock) {
           // The S85 is an even-firing V10, not a cross-plane V8. Each bank
@@ -3120,6 +3128,32 @@ class MotorSynth {
           for (let i = 1; i <= tailTaps; ++i) {
             const x = i / tailTaps;
             const weight = Math.exp(-2.8 * x) * (.72 + .28 * Math.cos(Math.PI * x)) / tailArea;
+            this.deposit(bank.events, transit + spread * x - offset,
+              pressurePulse * (1 - frontShare) * weight);
+          }
+        } else if (config.temerarioNatural) {
+          // The Temerario's 90-degree flat-plane V8 fires evenly at 90-degree
+          // intervals. Keep those pulses separate through the twin-scrolls;
+          // the cross-plane collector collision below would add the wrong beat.
+          const samplesPerDeg = this.rate / Math.max(4200, rpm * 6);
+          const highRev = Math.max(0, Math.min(1, (rpm - 3300) / 6700));
+          const scatter = Math.max(-.12, Math.min(.12,
+            this.cylinderDrift[event] * .48 + (this.random() - .5) * .05));
+          const scrollBias = (event & 2) ? 1.025 : .975;
+          const pressurePulse = port * scrollBias * (1 + scatter) * (1 + .06 * Math.min(1, charge));
+          const spreadDeg = (9.5 + 4.2 * Math.min(1, charge) + 2.2 * highRev) * (1 + scatter * .10);
+          const spread = samplesPerDeg * spreadDeg;
+          const frontShare = .34 + .07 * highRev + .05 * Math.min(1, charge);
+          const tailTaps = 10;
+          let tailArea = 0;
+          for (let i = 1; i <= tailTaps; ++i) {
+            const x = i / tailTaps;
+            tailArea += Math.exp(-2.8 * x) * (.78 + .22 * Math.cos(Math.PI * x));
+          }
+          this.deposit(bank.events, transit - offset, pressurePulse * frontShare);
+          for (let i = 1; i <= tailTaps; ++i) {
+            const x = i / tailTaps;
+            const weight = Math.exp(-2.8 * x) * (.78 + .22 * Math.cos(Math.PI * x)) / tailArea;
             this.deposit(bank.events, transit + spread * x - offset,
               pressurePulse * (1 - frontShare) * weight);
           }
@@ -3323,7 +3357,7 @@ class MotorSynth {
           if (config.f90HotV) {
             const frontShare = .24 + .19 * pistonSpeed;
             wave = frontShare * wave + (1 - frontShare) * bank.turbineMid + .24 * impulse;
-          } else if(config.temerarioNatural) wave = .30 * wave + .70 * bank.turbineMid + .14 * impulse;
+          } else if(config.temerarioNatural) wave = .30 * wave + .80 * bank.turbineMid + .04 * impulse;
           else wave = .18 * wave + .82 * bank.turbineMid + .24 * impulse;
         } else if (config.aspiration === "turbo") {
           bank.filtered += (wave - bank.filtered) * this.turbineAlpha;
@@ -3480,13 +3514,13 @@ class MotorSynth {
           const f1Zone = Math.max(0, Math.min(1, (rpm - 4800) / 4200)) * (1 - .85 * this.overrun);
           const subChest = this.excite(bank.v12Chest, reflected);
           bank.v12Warm += (reflected - bank.v12Warm) * this.v12WarmAlpha;
-          const pressureFront = transmitted * (1.32 + .42 * charge + (config.f140Natural ? .22 : .38) * f1Zone + (config.f140Natural ? .30 : .45) * tip);
+          const pressureFront = transmitted * (1.32 + .42 * charge + (config.f140Natural ? .30 : .38) * f1Zone + (config.f140Natural ? .34 : .45) * tip);
           const warmBody = (bank.v12Warm * (1.32 - .48 * highRev) + subChest * (2.3 * lowGate * lowGate * (1 - .82 * this.overrun) + .35 * (1 - .65 * this.overrun))) * (config.bodyMix ?? 1);
           const v12Air = (this.air - this.exhaustAirHigh) * (config.f140Natural ? 1.08 : 1.48) + this.exhaustTurbulence * .96 + (this.flowNoise - this.air) * (config.f140Natural ? .48 : .68);
           const frontMag = Math.abs(transmitted) + 1.55 * Math.abs(edge);
-          const v12Shear = v12Air * frontMag * (.42 + (config.f140Natural ? 1.65 : 2.55) * highRev + (config.f140Natural ? .58 : .95) * f1Zone) * (.44 + .56 * Math.min(1.2, charge)) * (1 - .22 * this.overrun);
+          const v12Shear = v12Air * frontMag * (.42 + (config.f140Natural ? 1.26 : 2.55) * highRev + (config.f140Natural ? .40 : .95) * f1Zone) * (.44 + .56 * Math.min(1.2, charge)) * (1 - .22 * this.overrun);
           const decelBreath = this.overrun * (this.exhaustTurbulence * 1.35 + (this.air - this.exhaustAirHigh) * .75) * (Math.abs(transmitted) * 1.65 + .018 * rpmNormal);
-          const brassEdge = edge * (config.f140Natural ? .76 + .52 * highRev + .48 * f1Zone + .46 * tip : .82 + .78 * highRev + .85 * f1Zone + .75 * tip) * (1 - .32 * this.overrun);
+          const brassEdge = edge * (config.f140Natural ? .76 + .44 * highRev + .38 * f1Zone + .40 * tip : .82 + .78 * highRev + .85 * f1Zone + .75 * tip) * (1 - .32 * this.overrun);
           bank.fundamental = (pressureFront + warmBody) * balance;
           bank.formant = (ring * (.48 + .58 * highRev) * overrunDamp + brassEdge + v12Shear + decelBreath) * (config.raspMix ?? 1) * balance;
           continue;
@@ -3864,7 +3898,8 @@ class MotorSynth {
         const jetBand = (this.air - this.exhaustAirHigh) * 2.15 + (this.flowNoise - this.air) * .95;
         const frontSlope = Math.abs(raw) + 1.65 * Math.abs(raw - rawPrev) + .10 * gasEnergy * gasEnergy;
         const machShear = jetBand * frontSlope * gasEnergy * gasEnergy *
-          (config.exhaustFlow ?? .40) * valveFlow * (1 - .55 * this.overrun) * (config.s54Stock ? .15 : .82) * (config.exhaustShear ?? 1);
+          (config.exhaustFlow ?? .40) * valveFlow * (1 - .55 * this.overrun) *
+          (config.s54Stock ? .15 : config.temerarioNatural ? .58 : .82) * (config.exhaustShear ?? 1);
         const shaped = raw + idleFullness + machShear;
         const signal = this.hp * (this.highpass[side] + shaped - this.previous[side]);
         this.previous[side] = shaped;
