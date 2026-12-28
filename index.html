@@ -3785,8 +3785,8 @@ class MotorSynth {
       // the car. Keep this separate from cabin pickup and exhaust-only solo.
       const mechanicalLeak = config.f90HotV ? .38 + 1.7 * idleInfluence ** 2 + .55 * pistonSpeed * pistonSpeed : .27;
       const exteriorIntakeGain = config.s54Stock ? .24 + .34 * this.throttle * load : .24;
-      const outsideFront = bite*.65+intake * (exteriorIntakeGain * frontDetail) +
-        mechanical * mechanicalLeak + gearbox * .16;
+      const outsideFront = (bite*.65+intake * (exteriorIntakeGain * frontDetail) +
+        mechanical * mechanicalLeak) * (config.exteriorEngineGain ?? 1) + gearbox * .16;
       const insideFront = bite + this.intakeCabin * cabinIntakeGain *
         (.22 + .18 * Math.min(1, charge) + .10 * this.raceWet) +
         this.cabinMechanical * cabinMechanicalGain * (.18 + .12 * this.raceWet);
@@ -3969,7 +3969,7 @@ class MotorSynth {
           boomOut * .045 * (1 - .45 * this.raceWet) + shellOut * .016 * this.raceWet) * outGain;
         const insideEngine = (mountSound * cabinMechanicalGain + blockRadiation * cabinMechanicalGain * (1 + .35 * this.raceWet) +
           cabinPath.structure * cabinMechanicalGain * (.34 + .42 * Math.min(1,charge) + .35 * this.raceWet) +
-          insideFront * inGain) * (1 - .24 * this.cabinCut) * (config.cabinEngineGain ?? 1);
+          insideFront * inGain) * (1 - .24 * this.cabinCut);
         // Engine bay: strong intake/mechanical + block & near-field header pulse, while rear tailpipe arrives ~11.5 ms later & air-absorbed.
         this.bayHeaderLP[side] += (rear - this.bayHeaderLP[side]) * this.bayHeaderAlpha;
         const bayEngine = (2.15 * intake + 1.15 * mechanical + .34 * gearbox +
@@ -5429,7 +5429,7 @@ const stockEngines = [
       mechanical:.20,gearWhine:.04,shiftSound:.26,cabinFilter:1550,
       cabinExhaustGain:.72,cabinIntakeGain:1.12,cabinMechanicalGain:.86,
       eqBass:1.4,eqMid:.7,eqTreble:.4,eqLowSplit:170,eqHighSplit:1250,
-      highPass:30,lowPass:12500,exhaustLevel:1.06,overrunLevel:.18,stereo:.48,cabinEngineGain:1.4}
+      highPass:30,lowPass:12500,exhaustLevel:1.06,overrunLevel:.18,stereo:.48,exteriorEngineGain:4.0}
   }),
   // Porsche 911 RSR-19 (GTE-Pro): 4.2L (4,194 cc) mid-mounted NA Flat-6, 9,400 rpm redline, 6-speed pneumatic sequential dog-box, unmuffled titanium race exhaust.
   stockEngine({
