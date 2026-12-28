@@ -7046,14 +7046,19 @@ let startup = null;
 let startupPreview = null;
 let starterSample = null;
 let f8StartBuffer;
-async function prepareF8Start(profile) {
-  if (profile.id !== "ferrari-f8-tributo" || starterSample || f8StartBuffer) return;
+let f90StartBuffer;
+async function prepareBuiltinStart(profile) {
+  const url = profile.id === "ferrari-f8-tributo" ? "./f8-start-idle.wav" :
+    profile.id === "f90-m5-s63" ? "./f90-start-idle.wav" : null;
+  if (!url || starterSample || (profile.id === "ferrari-f8-tributo" ? f8StartBuffer : f90StartBuffer)) return;
   try {
-    const response = await fetch("./f8-start-idle.wav");
+    const response = await fetch(url);
     if (!response.ok) throw new Error(response.statusText);
-    f8StartBuffer = await audio.context.decodeAudioData(await response.arrayBuffer());
+    const buffer = await audio.context.decodeAudioData(await response.arrayBuffer());
+    if (profile.id === "ferrari-f8-tributo") f8StartBuffer = buffer;
+    else f90StartBuffer = buffer;
   } catch (error) {
-    console.warn("F8 啟動錄音讀取失敗，改用模擬啟動聲", error);
+    console.warn(`${profile.name} 啟動錄音讀取失敗，改用模擬啟動聲`, error);
   }
 }
 
@@ -7540,11 +7545,11 @@ function postEngineState(state) {
   motion.exhaustValve = valve;
   const rearEngine = profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
   audio.setSpatialPosition(position,rearEngine);
-  if (starterSource?.builtin && state.on) mixF8Idle(starterSource, state, profile);
+  if (starterSource?.builtin && state.on) mixBuiltinIdle(starterSource, state, profile);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
 }
 
-function mixF8Idle(clip, state, profile) {
+function mixBuiltinIdle(clip, state, profile) {
   const now = audio.context.currentTime;
   const age = now - clip.startTime;
   if (age < .8) return;
@@ -7574,7 +7579,8 @@ function beginStartup(profile, coldness, enrichment = coldness) {
   if (profile.vehicle.gearboxType === Gearbox.F1) coldness = enrichment = 0;
   postEngineState({rpm: 0, load: 0, on: true, limiter: false, ignition: 0, crank: 0});
   stopStarterSample();
-  const builtin = profile.id === "ferrari-f8-tributo" && !starterSample && f8StartBuffer;
+  const builtin = !starterSample ? (profile.id === "ferrari-f8-tributo" ? f8StartBuffer :
+    profile.id === "f90-m5-s63" ? f90StartBuffer : null) : null;
   const sample = builtin || (params.recordingMix > 0 ? starterSample : null);
   const recordingMix = builtin ? 1 : sample ? params.recordingMix : 0;
   const startTime = audio.context.currentTime;
@@ -7589,9 +7595,9 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     envelope.gain.setValueAtTime(0, now);
     envelope.gain.linearRampToValueAtTime(.8 * recordingMix, now + fade);
     if (builtin) {
-      // The final 200 ms crossfade into the audio immediately before loopStart.
       source.loop = true;
-      source.loopStart = 105762 / 32000;
+      // The F90 loop endpoints line up with the same crank phase in the recording.
+      source.loopStart = profile.id === "f90-m5-s63" ? 13.74275 : 105762 / 32000;
       source.loopEnd = sample.duration;
       const mix = audio.motorMix.gain;
       mix.cancelScheduledValues(now);
@@ -7619,8 +7625,9 @@ function beginStartup(profile, coldness, enrichment = coldness) {
   return {
     age: 0, startTime, caught: false, profile, coldness, enrichment,
     recorded: Boolean(sample), recordingMix, underDriverControl: false,
-    f8Recording: Boolean(builtin),
-    crankEnd: builtin ? .66 : sample ? sample.duration - overlap : params.relayLead + params.crankTime + params.coldExtra * coldness
+    f8Recording: profile.id === "ferrari-f8-tributo" && Boolean(builtin),
+    crankEnd: builtin ? (profile.id === "f90-m5-s63" ? .72 : .66) :
+      sample ? sample.duration - overlap : params.relayLead + params.crankTime + params.coldExtra * coldness
   };
 }
 
@@ -7709,7 +7716,7 @@ async function previewStartup(profile, coldness, onEnd, previewMode = "start") {
   clearTimeout(pauseAudioTimer);
   try {
     await audio.initialize();
-    if (previewMode === "start") await prepareF8Start(profile);
+    if (previewMode === "start") await prepareBuiltinStart(profile);
     if (startupPreview !== session) return false;
     audio.post({kind: "engine", config: getAudioConfig(profile)});
     audio.volume(100);
@@ -7870,7 +7877,7 @@ async function start() {
   $("start").disabled = true;
   try {
     await audio.initialize();
-    await prepareF8Start(engine);
+    await prepareBuiltinStart(engine);
     audio.post({kind: "engine", config: getAudioConfig(engine)});
     audio.volume(100);
     running = true;
