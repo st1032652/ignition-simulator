@@ -12503,7 +12503,9 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
   const prog0=new Float32Array(capacity), radC=new Float32Array(capacity), radS=new Float32Array(capacity);
   const hash=(x)=>{const s=Math.sin(x)*43758.5453123;return s-Math.floor(s)};
   for(let j=0;j<capacity;j++){
-    prog0[j]=hash(j*1.13+length*.37+.5);
+    // Low-discrepancy longitudinal positions prevent visible clumps and empty
+    // spans when a curved runner is viewed from a different side.
+    prog0[j]=(j*.61803398875+length*.37)%1;
     const radius=r*(.06+.74*Math.sqrt(hash(j*3.71+1.7)));
     const theta=hash(j*7.93+2.9)*Math.PI*2;
     radC[j]=radius*Math.cos(theta);
@@ -12549,11 +12551,11 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
       uCurve:{value:curveTex},uSteps:{value:steps},uLen:{value:length},
       uStartDist:{value:startDist},uEvent:{value:event},uStrokeStart:{value:strokeStart},
       uBalance:{value:balance?1:0},uFadeStart:{value:fadeStart?1:0},uFadeEnd:{value:fadeEnd?1:0},
-      uTravel:{value:0},uTravelShift:{value:0},uMergedBase:{value:.3},uPulses:{value:3}
+      uTravel:{value:0},uTravelShift:{value:0},uMergedBase:{value:.3},uResidual:{value:.24},uPulses:{value:3}
     };
     dots=new T.Points(geo,new T.ShaderMaterial({
       uniforms:gpuUniforms,
-      vertexShader:`uniform float pixel,uSteps,uLen,uStartDist,uEvent,uStrokeStart,uBalance,uFadeStart,uFadeEnd,uTravel,uTravelShift,uMergedBase,uPulses;
+      vertexShader:`uniform float pixel,uSteps,uLen,uStartDist,uEvent,uStrokeStart,uBalance,uFadeStart,uFadeEnd,uTravel,uTravelShift,uMergedBase,uResidual,uPulses;
         uniform sampler2D uCurve;
         varying float warmth,parcel;
         void main(){
@@ -12575,7 +12577,8 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
             op=uBalance>.5 ? .45 : uMergedBase+(1.-uMergedBase)*pow(max(0.,sin(upstream*uPulses*.5)),1.4);
           }else{
             float phase=mod(upstream-uStrokeStart,12.5663706);
-            op=phase<3.14159265 ? pow(max(0.,sin(phase)),.65) : 0.;
+            float pulse=phase<3.14159265 ? pow(max(0.,sin(phase)),.65) : 0.;
+            op=uResidual+(1.-uResidual)*pulse;
           }
           float fS=uFadeStart>.5 ? min(1.,progress*uLen*8.) : 1.;
           float fE=uFadeEnd>.5 ? min(1.,(1.-progress)*uLen*8.) : 1.;
@@ -12622,6 +12625,9 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
     // and intake pulse matches the piston stroke 1-to-1 and travels intact.
     const parcelTravel=balance ? Math.sin(travel*.7)*Math.min(.18,length*.14) : flowTravel;
     const mergedBase=.22+.38*density;
+    // Exhaust gas remains in the runner between firing strokes. Keep faint
+    // residual parcels so a pulse can never erase a whole visible pipe section.
+    const residualFlow=Math.min(1,.24+.16*density);
     function opening(progress) {
       const upstream=travel-(startDist+progress*length)/waveK;
       if(event<0){
@@ -12629,9 +12635,12 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
         return mergedBase+(1-mergedBase)*Math.pow(Math.max(0,Math.sin(upstream*pulsesPerRev*.5)),1.4);
       }
       const phase=((upstream-strokeStart)%cycle+cycle)%cycle;
-      return phase<Math.PI ? Math.sin(phase)**.65 : 0;
+      const pulse=phase<Math.PI ? Math.sin(phase)**.65 : 0;
+      return residualFlow+(1-residualFlow)*pulse;
     }
-    const count=Math.min(capacity,Math.ceil(length*(35+1365*density**1.35)));
+    // Keep a readable floor at idle, then scale linearly to the same full-load
+    // budget. Sparse random patches were especially obvious on short bends.
+    const count=Math.min(capacity,Math.ceil(length*(120+1280*Math.min(1,density))));
     markers.visible=length>.53&&!balance;
     dots.visible=true;
     if(markers.visible)for(let j=0;j<n;j++){
@@ -12650,6 +12659,7 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
       gpuUniforms.uTravel.value=travel;
       gpuUniforms.uTravelShift.value=travelShift;
       gpuUniforms.uMergedBase.value=mergedBase;
+      gpuUniforms.uResidual.value=residualFlow;
       gpuUniforms.uPulses.value=pulsesPerRev;
       geo.setDrawRange(0,count);
     }else{
