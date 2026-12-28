@@ -5824,6 +5824,7 @@ function newDrivetrain(ambient = 24) {
     rpm: 0, speed: 0, wheelRate: 0, distance: 0, tripSeconds: 0, acceleration: 0, axleAcceleration: 0,
     clutch: 0, clutchTorque: 0, slip: 0, throttleBody: 0, load: 0, limiter: false, traction: false, abs: false,
     tractionCut: 0, tractionHold: 0, absPressure: 1, absHold: 0,
+    launchTireSlide: 0, launchTrimHold: 0, launchClutchTrim: 0,
     gear: 0, synchronizing: 0, upshift: false,
     ratio: 0, converterLock: 0, converterMultiply: 1, overlap: 0,
     timeTo100: 0, count100: false, result100: null
@@ -6500,8 +6501,15 @@ function stepDrivetrain(state, engine, input, dt) {
   const launchTarget = clamp(profile.launchRpm ?? vehicle.launchRpm, input.idleRpm + 65, engine.redline * .94);
   const launchRamp = profile.launchRamp ?? .80;
   const launchSlip = profile.launchSlip ?? .035;
+  const launchSlipThreshold = Math.max(.095, launchSlip + .05);
   const coupled = input.power && !input.launchHold && (!input.shifting || handoff) && input.gear > 0 && input.forcedRpm === null
     && !input.manualDisengage;
+  const launchContact = launching && coupled && input.drive && input.gear === 1 && !input.shifting;
+  if (!launchContact) {
+    state.launchTireSlide = 0;
+    state.launchTrimHold = 0;
+    state.launchClutchTrim = 0;
+  }
   const intervals = Math.max(1, Math.ceil(dt / .004));
   const h = dt / intervals;
   const wheelContact = wheelRadius ** 2 * inverseWheel + inverseMass;
@@ -6587,6 +6595,7 @@ function stepDrivetrain(state, engine, input, dt) {
     state.throttleBody += (wantedThrottle - state.throttleBody) *
       (syncing || matching ? 1 - Math.exp(-h / .014) : throttleFollow);
 
+    let engineTorque = 0;
     if (!neutral || !input.power || input.forcedRpm !== null) state.airCharge = state.throttleBody;
     if (input.forcedRpm !== null) {
       crankSpeed = input.forcedRpm * radiansPerRpm;
@@ -6630,10 +6639,11 @@ function stepDrivetrain(state, engine, input, dt) {
         }
       }
       if (launching && input.gear === 1) {
-        const ratioRpm = ratio ? state.speed * ratio / wheelRadius / radiansPerRpm : 0;
+        const ratioRpm = state.wheelRate * ratio / radiansPerRpm;
         const ceiling = Math.max(launchTarget, ratioRpm + 350);
         if (mechanicalRpm > ceiling) net -= Math.min(fuelTorque, (mechanicalRpm - ceiling) * .48);
       }
+      engineTorque = net;
       crankSpeed = Math.max(0, crankSpeed + net * inverseEngine * h);
     } else {
       crankSpeed += (0 - crankSpeed) * safetyDrop;
@@ -6694,6 +6704,15 @@ function stepDrivetrain(state, engine, input, dt) {
       clutchCapacity = (Math.min(vehicle.clutchTorque, pump * pressure) * (1 - state.converterLock) +
         vehicle.clutchTorque * state.converterLock) * h;
     }
+    if (launchContact && !converter && crankSpeed > state.wheelRate * ratio) {
+      const wheelRpm = state.wheelRate * ratio / radiansPerRpm;
+      const sync = smoothStep01((wheelRpm / launchTarget - .84) / .14);
+      const reserve = vehicle.engineInertia * (mechanicalRpm - launchTarget * .92) * radiansPerRpm / .085;
+      // Keep the clutch from dragging the engine below its launch band before
+      // the wheels can support that speed. Fade the limit as they synchronize.
+      const launchCapacity = Math.max(0, engineTorque + reserve) * h;
+      clutchCapacity -= Math.max(0, clutchCapacity - launchCapacity) * (1 - sync);
+    }
     const brakingSlip = clamp((state.speed - state.wheelRate * wheelRadius) / Math.max(1.8, state.speed), 0, 1);
     const absActive = absEnabled && input.brake > .08 && state.speed > 1.4 &&
       (contact.abs || brakingSlip > .09);
@@ -6710,15 +6729,30 @@ function stepDrivetrain(state, engine, input, dt) {
     const brakeGrip = contact.brakeGrip * h * (1 - .25 * clamp((brakingSlip - .12) / .58, 0, 1));
     // Use current wheel speed to judge recovery. The smoothed slip value is for display
     // and sound, and can lag behind a tire that has regained grip.
-    const positiveSlip = Math.max(0, (state.wheelRate * wheelRadius - state.speed) / Math.max(1.8, state.speed));
-    const driveGrip = contact.driving * h * (1 - .20 * clamp((positiveSlip - .075) / .36, 0, 1));
+    const slipReference = Math.max(1.8, state.speed);
+    const positiveSlip = Math.max(0, (state.wheelRate * wheelRadius - state.speed) / slipReference);
+    const peakGrip = contact.driving * h;
+    const launchTireMix = launchContact ? 1 - smoothStep01((state.speed - 9) / 5) : 0;
+    if (launchContact) {
+      // Rubber needs a little slip to build peak force, then loses grip as it spins.
+      // Recovery takes longer than breakaway while the tread settles back down.
+      const sliding = smoothStep01((positiveSlip - .075) / .16);
+      const settleTime = sliding > state.launchTireSlide ? .016 : .055;
+      state.launchTireSlide += (sliding - state.launchTireSlide) * (1 - Math.exp(-h / settleTime));
+    }
+    const slipLoss = .20 * clamp((positiveSlip - .075) / .36, 0, 1);
+    const gripLoss = slipLoss * (1 - launchTireMix) + .18 * state.launchTireSlide * launchTireMix;
+    const driveGrip = peakGrip * (1 - gripLoss);
+    // Finite longitudinal tire stiffness lets wheel speed move independently
+    // of road speed before reaching peak grip. The impulse solve stays implicit.
+    const tireCompliance = launchTireMix * .055 * slipReference / Math.max(.001, peakGrip);
     const targetSlip = launching ? launchSlip : Math.max(.075, profile.slip + .025);
     const gripRecovery = 1 - (launching ? .72 : layout === 1 ? .31 : .42) *
       clamp((positiveSlip - targetSlip) / (launching ? .09 : .14), 0, 1);
     // Let rear-drive traction control trim a spinning axle while handing torque
     // back quickly on recovery. With the aids off there is no brake intervention.
     const rearTrim = layout === 1 && assistance > 0 && input.throttle > .10;
-    if ((launching || rearTrim) && positiveSlip > targetSlip + (launching ? 0 : .035)) {
+    if (!launchContact && (launching || rearTrim) && positiveSlip > targetSlip + (launching ? 0 : .035)) {
       const allowedWheelRate = (state.speed + targetSlip * Math.max(1.8, state.speed)) / wheelRadius;
       const brakeTorque = contact.driving * wheelRadius * (launching ? .38 : .20 * assistance);
       const correction = Math.max(0, Math.min(state.wheelRate - allowedWheelRate, brakeTorque * inverseWheel * h));
@@ -6732,7 +6766,13 @@ function stepDrivetrain(state, engine, input, dt) {
     const makePath = (pathRatio, fraction) => {
       const capacity = clutchCapacity * fraction;
       const gripShare = fraction / handoffTotal;
-      const limit = pathRatio ? driveGrip * wheelRadius * gripShare * gripRecovery * (launching ? 1 : profile.gripMargin * 1.12) /
+      // The launch controller also backs off clutch pressure (or converter
+      // torque) under slip. Fuel cut alone cannot remove flywheel momentum.
+      const normalBudget = driveGrip * gripRecovery * (launching ? 1 : profile.gripMargin * 1.12);
+      const excessSlip = smoothStep01((positiveSlip - launchSlipThreshold + .009) / .12);
+      const launchBudget = peakGrip * (1.10 - state.launchClutchTrim - .40 * excessSlip);
+      const torqueBudget = normalBudget + launchTireMix * (launchBudget - normalBudget);
+      const limit = pathRatio ? torqueBudget * wheelRadius * gripShare /
         (pathRatio * efficiency * state.converterMultiply) : 0;
       const progress = launching ? clamp(input.launchElapsed / launchRamp, 0, 1) : 1;
       // Apply most of the available grip at release. Tire slip governs any further reduction.
@@ -6768,7 +6808,9 @@ function stepDrivetrain(state, engine, input, dt) {
         state.wheelRate -= resisted * inverseWheel;
       }
       const slipSpeed = state.wheelRate * wheelRadius - state.speed;
-      const resolved = clamp(contactImpulse + slipSpeed / wheelContact, -brakeGrip, driveGrip);
+      const compliance = contactImpulse * wheelContact + slipSpeed > 0 ? tireCompliance : 0;
+      const correction = (slipSpeed - compliance * contactImpulse) / (wheelContact + compliance);
+      const resolved = clamp(contactImpulse + correction, -brakeGrip, driveGrip);
       const change = Math.max(resolved - contactImpulse, -state.speed * mass);
       contactImpulse += change;
       state.wheelRate -= change * wheelRadius * inverseWheel;
@@ -6787,9 +6829,24 @@ function stepDrivetrain(state, engine, input, dt) {
     const intervened = input.throttle > .08 && Boolean(mainPath?.intervened || oldPath?.intervened);
     tractionLimited ||= intervened && ((state.wheelRate * wheelRadius - state.speed) / Math.max(1.8, state.speed)) > targetSlip + .012;
     const wheelSlip = (state.wheelRate * wheelRadius - state.speed) / Math.max(1.8, state.speed);
-    const desiredCut = input.throttle > .08 && !launching
+    let desiredCut = input.throttle > .08 && !launching
       ? assistance * .64 * clamp((wheelSlip - targetSlip) / .14, 0, 1) : 0;
-    state.tractionCut += (desiredCut - state.tractionCut) * (1 - Math.exp(-h * (desiredCut > state.tractionCut ? 38 : layout === 1 ? 19 : 11)));
+    if (launchContact) {
+      // A small gap between intervention and release prevents chatter at the
+      // threshold. Torque returns once the tires have recovered.
+      const releaseSlip = Math.min(.070, launchSlipThreshold - .030);
+      state.launchTrimHold = Math.max(0, state.launchTrimHold - h);
+      if (launchTireMix > 0 && wheelSlip > launchSlipThreshold) state.launchTrimHold = .055;
+      const trimActive = launchTireMix > 0 &&
+        (state.launchTrimHold > 0 || (state.launchClutchTrim > .10 && wheelSlip > releaseSlip));
+      if (trimActive) desiredCut = launchTireMix * clamp(.13 + (wheelSlip - releaseSlip) * 2.4, .13, .42);
+      const pressureTrim = trimActive ? .24 : 0;
+      const pressureTime = trimActive ? .024 : .085;
+      state.launchClutchTrim += (pressureTrim - state.launchClutchTrim) * (1 - Math.exp(-h / pressureTime));
+      tractionLimited ||= trimActive;
+    }
+    const cutResponse = desiredCut > state.tractionCut ? 38 : launchContact ? 15 : layout === 1 ? 19 : 11;
+    state.tractionCut += (desiredCut - state.tractionCut) * (1 - Math.exp(-h * cutResponse));
     totalClutchImpulse += impulse + priorImpulse;
     state.distance += (speedBefore + state.speed) * .5 * h;
     if (state.speed > .028 || speedBefore > .028) state.tripSeconds += h;
