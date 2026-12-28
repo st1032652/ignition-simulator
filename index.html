@@ -7009,7 +7009,7 @@ let pauseAudioTimer;
 let startup = null;
 let startupPreview = null;
 let starterSample = null;
-let f8StartBuffer, f8RevBuffer;
+let f8StartBuffer, f8RevBuffer, f8HighBuffer;
 async function prepareF8Start(profile) {
   if (profile.id !== "ferrari-f8-tributo" || starterSample) return;
   async function decode(name) {
@@ -7019,7 +7019,8 @@ async function prepareF8Start(profile) {
   }
   await Promise.all([
     f8StartBuffer || decode("./f8-ignition.wav").then(b => f8StartBuffer = b).catch(console.warn),
-    f8RevBuffer || decode("./f8-revs.wav").then(b => f8RevBuffer = b).catch(console.warn)
+    f8RevBuffer || decode("./f8-revs.wav").then(b => f8RevBuffer = b).catch(console.warn),
+    f8HighBuffer || decode("./f8-high-revs.wav").then(b => f8HighBuffer = b).catch(console.warn)
   ]);
 }
 
@@ -7027,7 +7028,7 @@ async function prepareF8Start(profile) {
 function startF8Layers(now) {
   if (!f8RevBuffer) return [];
   const boundaries = [0,24066,78709,111611,175676];
-  return boundaries.slice(0,4).map((offset,i) => {
+  const layers = boundaries.slice(0,4).map((offset,i) => {
     const source = audio.context.createBufferSource();
     const gain = audio.context.createGain();
     gain.gain.value = 0;
@@ -7042,6 +7043,22 @@ function startF8Layers(now) {
     source.start(now, source.loopStart);
     return {source, gain};
   });
+  if (f8HighBuffer) {
+    const source = audio.context.createBufferSource();
+    const gain = audio.context.createGain();
+    gain.gain.value = 0;
+    source.buffer = f8HighBuffer;
+    source.loop = true;
+    source.loopEnd = f8HighBuffer.duration;
+    source.connect(gain);
+    gain.connect(audio.stereoGain);
+    gain.connect(audio.spatialSources[0]);
+    source.onended = () => { source.disconnect(); gain.disconnect(); };
+    source.start(now);
+    // The captured high-load loop measures about 370 firing events per second.
+    layers.push({source, gain, rootRpm:5550});
+  }
+  return layers;
 }
 let starterSource = null;
 let starterFileRequest = 0;
@@ -7542,11 +7559,11 @@ function mixF8Idle(clip, state, position) {
     const v = clamp(x, 0, 1);
     return v * v * (3 - 2 * v);
   };
-  // The idle tail has a 100 Hz firing order (1500 rpm for a four-stroke V8).
+  // The recorded idle tail measures about 50 Hz, or 750 rpm on this V8.
   const rpm = state.rpm;
   const settle = smooth((age - 1.55) / 2.4);
   const follow = clip.driving ? 1 : smooth((age - 2.4) / 1.4);
-  const rate = 1 + follow * (clamp(rpm / 1500, .55, 1.42) - 1);
+  const rate = 1 + follow * (clamp(rpm / 750, .55, 1.42) - 1);
   clip.source.playbackRate.setTargetAtTime(rate, now, .08);
   const pedal = state.throttle ?? 0;
   const cabin = position === "cabin" || position === "race";
@@ -7555,8 +7572,9 @@ function mixF8Idle(clip, state, position) {
   const rev = active * Math.max(smooth((rpm - 1480) / 780), smooth((pedal - .025) / .55));
   const drive = smooth((pedal - .02) / .39) * (1 - clamp(state.overrun ?? 0, 0, 1));
   const high = smooth((rpm - 2100) / 1600);
-  const extension = smooth((rpm - 4250) / 3400);
+  const extension = smooth((rpm - 6000) / 2000);
   const model = clip.layers.length ? (cabin ? .66 : .13) + (cabin ? .22 : .54) * extension : 1;
+  const highRecorded = clip.layers.length > 4 ? smooth((rpm - 3900) / 900) : 0;
   const angle = halfPi * (state.solo ? 1 : Math.max(settle * (cabin ? .65 : .10), rev * model));
   const recorded = Math.cos(angle);
   const blend = clip.layers.length ? rev * halfPi : 0;
@@ -7570,7 +7588,13 @@ function mixF8Idle(clip, state, position) {
     const load = i < 2 ? Math.sin(drive * halfPi) : Math.cos(drive * halfPi);
     const level = i < 2 ? .88 + .62 * pedal : .63;
     layer.source.playbackRate.setTargetAtTime(clamp(rpm / 2400, .34, 3.4), now, .025);
-    layer.gain.gain.setTargetAtTime(recorded * Math.sin(blend) * band * load * level, now, tau);
+    layer.gain.gain.setTargetAtTime(recorded * Math.sin(blend) * band * load * level * (1-highRecorded), now, tau);
+  }
+  const highLayer = clip.layers[4];
+  if (highLayer) {
+    highLayer.source.playbackRate.setTargetAtTime(clamp(rpm / highLayer.rootRpm, .65, 1.45), now, .025);
+    const loadedHigh = Math.sin(drive * halfPi);
+    highLayer.gain.gain.setTargetAtTime(recorded * Math.sin(blend) * highRecorded * loadedHigh * (.9 + .2 * pedal), now, tau);
   }
 }
 
