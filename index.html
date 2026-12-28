@@ -2325,6 +2325,9 @@ class MotorSynth {
     const phases = config.banks.map((_, index) => config.angles ? config.angles[index] / cycleDegrees : index / config.banks.length);
     this.gaps = phases.map((phase, index) => (phases[index + 1] ?? (1 + phases[0])) - phase);
     this.untilEvent = phases[0];
+    this.orderPhase = this.orderPressure = this.orderTarget = 0;
+    this.orderSize = config.f8Orders ? Math.floor(config.f8Orders.length / 10) : 0;
+    this.orderBands = [1200,1900,3000,4100,5500];
     // Intake events follow crank angle, not a timer computed at the old RPM.
     const induction = phases.map((phase, index) => ({
       phase: (phase + (cycleDegrees === 720 ? 232 : 36) / cycleDegrees) % 1, index
@@ -2727,6 +2730,31 @@ class MotorSynth {
     this.freewheel = starter.freewheelTime ?? .115;
     this.freewheelSpeed = this.motorSpeed;
   }
+  // Ten pressure traces, each spanning 16 complete four-stroke cycles.
+  // Read all operating points at one crank angle, independent of audio sample rate.
+  orderSample(table, band, index, next, fraction) {
+    const base = band * this.orderSize;
+    const v = table[base + index];
+    return v + fraction * (table[base + next] - v);
+  }
+  f8Pressure(table, increment, rpm, charge, load) {
+    const size = this.orderSize;
+    this.orderPhase += increment * size / 16;
+    if (this.orderPhase >= size) this.orderPhase -= size;
+    const i = Math.floor(this.orderPhase), j = i+1 === size ? 0 : i+1;
+    const f = this.orderPhase - i;
+    const bands = this.orderBands;
+    let k = 0;
+    while (k < 3 && rpm > bands[k+1]) k++;
+    const t = Math.min(1, Math.max(0, (rpm-bands[k])/(bands[k+1]-bands[k])));
+    const mix = t*t*(3-2*t);
+    const on = this.orderSample(table,k,i,j,f)*(1-mix) + this.orderSample(table,k+1,i,j,f)*mix;
+    const off = this.orderSample(table,k+5,i,j,f)*(1-mix) + this.orderSample(table,k+6,i,j,f)*mix;
+    const air = Math.min(1, Math.max(0, 2.6*charge + .7*load)) * (1-this.overrun);
+    // Follow combustion and individual cuts within a fraction of a firing interval.
+    this.orderPressure += (this.orderTarget-this.orderPressure)*Math.min(1,increment*38);
+    return (off + (on-off)*air) * this.orderPressure;
+  }
   motorMode(hz, bandwidth) {
     const [a, b, loss] = this.resonator(hz, bandwidth);
     return {a, b, gain: Math.sqrt(loss), x1: 0, x2: 0, y1: 0, y2: 0};
@@ -2973,6 +3001,7 @@ class MotorSynth {
           * config.weights[event] * jitter * pulseGain;
         // Combustion pressure excites the mounts on every engine; opposed banks add a small rocking couple.
         const bankRock = config.vEngine || config.flatEngine ? (config.banks[event] ? -1 : 1) : 0;
+        if (this.orderSize) this.orderTarget = Math.min(1.8, pulse * (1.95 + .65*load));
         this.mountFast += pulse * (1 + .12 * bankRock) * this.mountFastAlpha;
         this.blockPressure += pulse * (1 - .85 * this.overrun);
         // Compression and combustion excite the block even on overrun.
@@ -3816,6 +3845,7 @@ class MotorSynth {
       // The crank and engine mounts radiate a low-frequency rumble outside
       // the car too; keep it in the front engine source, separate from exhaust.
       outsideFront += .20 * mountSound;
+      const orderWave = this.orderSize ? this.f8Pressure(config.f8Orders, increment, rpm, charge, load) : 0;
       let engineSample = 0, exhaustSample = 0;
       for (let side = 0; side < 2; side++) {
         const other = banks[1 - side];
@@ -3825,6 +3855,10 @@ class MotorSynth {
         const farBurst = other.burstRadiation[position];
         let exhaustPulse = (.585 + width) * (bank.fundamental + bank.formant + 17 * nearBurst)
           + (.585 - width) * (other.fundamental + other.formant + 17 * farBurst);
+        if (this.orderSize) {
+          // Replace only the periodic component. Keep pressure releases in their own bank.
+          exhaustPulse = orderWave + 17*((.585+width)*nearBurst + (.585-width)*farBurst);
+        }
         // Optional bounded reflections for a mid-pipe chamber followed by a
         // rear silencer. Times are acoustic round trips in milliseconds.
         // With both mixes at zero the previous signal path is unchanged.
@@ -5595,6 +5629,8 @@ function getAudioConfig(engine) {
     vEngine: engine.layout === "v" ? 1 : 0,
     flatEngine: engine.layout === "flat",
     v6Character: engine.layout === "v" && engine.cylinders === 6 ? 1 : 0,
+    f8Orders: engine.id === "ferrari-f8-tributo" && engine.cylinders === 8 && engine.cycle === 4
+      ? f8RevBuffer?.getChannelData(0) : undefined,
     stockS55: engine.id === "f80-m3-competition",
     s85Stock: engine.id === "e60-m5-s85" && engine.aspiration === "na",
     s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
@@ -7023,26 +7059,6 @@ async function prepareF8Start(profile) {
   ]);
 }
 
-// Each .8 s section contains 128 aligned firings at a common 2400 rpm.
-// Start together and automate every rate on the same audio clock.
-const f8Bands = [1200,1900,3000,4100,5500];
-function startF8Layers(now, output) {
-  if (!f8RevBuffer) return [];
-  return Array.from({length: 2 * f8Bands.length}, (_,i) => {
-    const source = audio.context.createBufferSource();
-    const gain = audio.context.createGain();
-    gain.gain.value = 0;
-    source.buffer = f8RevBuffer;
-    source.loop = true;
-    source.loopStart = i * .8;
-    source.loopEnd = (i+1) * .8;
-    source.connect(gain);
-    gain.connect(output);
-    source.onended = () => { source.disconnect(); gain.disconnect(); };
-    source.start(now, source.loopStart);
-    return {source, gain};
-  });
-}
 let starterSource = null;
 let starterFileRequest = 0;
 
@@ -7051,10 +7067,6 @@ function stopStarterSample() {
     const {source, envelope} = starterSource;
     const now = audio.context.currentTime;
     if (starterSource.builtin) {
-      for (const layer of starterSource.layers) {
-        layer.gain.gain.setTargetAtTime(0, now, .006);
-        layer.source.stop(now + .04);
-      }
       audio.motorMix.gain.cancelScheduledValues(now);
       audio.motorMix.gain.setTargetAtTime(1, now, .012);
     }
@@ -7530,53 +7542,23 @@ function postEngineState(state) {
   motion.exhaustValve = valve;
   const rearEngine = profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
   audio.setSpatialPosition(position,rearEngine);
-  if (starterSource?.builtin && state.on) mixF8Idle(starterSource, state, position, valve);
+  if (starterSource?.builtin && state.on) mixF8Idle(starterSource, state);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
 }
 
-function mixF8Idle(clip, state, position, valve) {
+function mixF8Idle(clip, state) {
   const now = audio.context.currentTime;
   const age = now - clip.startTime;
   if (age < .8) return;
   const rpm = state.rpm;
   const idle = 850 + 50 * (state.coldIdleMix ?? 0);
-  const pedal = clamp(state.throttle ?? 0, 0, 1);
-  const charge = clamp(state.charge ?? pedal, 0, 1);
-  const demand = (.35 * pedal + .65 * charge) * (1 - clamp(state.overrun ?? 0, 0, 1));
-  const smooth = t => {
-    const u = clamp(t, 0, 1);
-    return u*u*(3-2*u);
-  };
   const ready = clip.driving || age >= 2.6;
-  const rev = ready ? smooth((rpm - idle - 85) / 310) : 0;
-  const load = smooth((demand - .035) / .38);
-  const live = state.solo || !clip.layers.length ? 1 : smooth((rpm - 5500) / 630);
-  let lower = 0;
-  while (lower < f8Bands.length - 2 && rpm > f8Bands[lower+1]) lower++;
-  const fraction = smooth((rpm - f8Bands[lower]) / (f8Bands[lower+1] - f8Bands[lower]));
-  const cut = clamp(Math.max(state.shiftCut ?? 0, state.launchCut ?? 0,
-    state.limiter ? 1 : 0, 1 - (state.ignition ?? 1)), 0, 1);
-  const cabin = position === "cabin" || position === "race";
-  clip.output.frequency.setTargetAtTime(cabin ? 1350 : position === "front" ? 5500 : 16000, now, .04);
+  const rise = clamp((rpm - idle - 85) / 310, 0, 1);
+  const blend = state.solo ? 1 : ready ? rise * rise * (3 - 2 * rise) : 0;
   const rate = ready ? clamp(rpm / idle, .88, 1.55) : 1;
   clip.source.playbackRate.setTargetAtTime(rate, now, .018);
-  const tau = .024;
-  const halfPi = Math.PI / 2;
-  const roll = Math.sin(rev * halfPi);
-  clip.envelope.gain.setTargetAtTime(state.solo ? 0 : .8 * Math.cos(rev * halfPi), now, tau);
-  audio.motorMix.gain.setTargetAtTime(state.solo ? 1 : roll * Math.sin(live * halfPi), now, tau);
-  const level = .55 + .34 * load + .39 * charge + .18 * clamp(state.load ?? 0, 0, 1);
-  const volume = roll * Math.cos(live * halfPi) * level * (.68 + .32 * valve) * (1 - .9 * cut);
-  const speed = clamp(rpm / 2400, .34, 2.65);
-  // Linear interpolation of phase-aligned waveforms preserves the common firing pulse.
-  for (let i = 0; i < clip.layers.length; i++) {
-    const layer = clip.layers[i];
-    const band = i % f8Bands.length;
-    const weight = band === lower ? 1 - fraction : band === lower + 1 ? fraction : 0;
-    const pressure = i < f8Bands.length ? load : 1 - load;
-    layer.source.playbackRate.setTargetAtTime(speed, now, .018);
-    layer.gain.gain.setTargetAtTime(volume * weight * pressure, now, cut > .05 ? .008 : tau);
-  }
+  clip.envelope.gain.setTargetAtTime(.8 * Math.cos(blend * Math.PI / 2), now, .024);
+  audio.motorMix.gain.setTargetAtTime(Math.sin(blend * Math.PI / 2), now, .024);
 }
 
 function beginStartup(profile, coldness, enrichment = coldness) {
@@ -7622,19 +7604,10 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     source.onended = () => {
       source.disconnect();
       envelope.disconnect();
-      output?.disconnect();
       if (starterSource?.source === source) starterSource = null;
     };
     source.start(now);
-    const output = builtin ? audio.context.createBiquadFilter() : null;
-    if (output) {
-      output.type = "lowpass";
-      output.frequency.value = 16000;
-      output.Q.value = -3;
-      output.connect(audio.gain);
-    }
-    starterSource = {source, envelope, builtin: Boolean(builtin), startTime, output,
-      layers: builtin ? startF8Layers(now, output) : []};
+    starterSource = {source, envelope, builtin: Boolean(builtin), startTime};
   }
   return {
     age: 0, startTime, caught: false, profile, coldness, enrichment,
