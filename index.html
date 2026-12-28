@@ -7019,22 +7019,23 @@ async function prepareF8Start(profile) {
   }
   await Promise.all([
     f8StartBuffer || decode("./f8-start-idle.wav").then(b => f8StartBuffer = b).catch(console.warn),
-    f8RevBuffer || decode("./f8-revs.wav").then(b => f8RevBuffer = b).catch(console.warn),
+    f8RevBuffer || decode("./f8-orders.wav").then(b => f8RevBuffer = b).catch(console.warn),
   ]);
 }
 
-// Four phase-normalized loops at 2400 rpm: low/high acceleration, then low/high lift.
+// Each .8 s section contains 128 aligned firings at a common 2400 rpm.
+// Start together and automate every rate on the same audio clock.
+const f8Bands = [1200,1900,3000,4100,5500];
 function startF8Layers(now, output) {
   if (!f8RevBuffer) return [];
-  const boundaries = [0,24066,78709,111611,175676];
-  return boundaries.slice(0,4).map((offset,i) => {
+  return Array.from({length: 2 * f8Bands.length}, (_,i) => {
     const source = audio.context.createBufferSource();
     const gain = audio.context.createGain();
     gain.gain.value = 0;
     source.buffer = f8RevBuffer;
     source.loop = true;
-    source.loopStart = offset / 32000;
-    source.loopEnd = (boundaries[i+1] - 1) / 32000;
+    source.loopStart = i * .8;
+    source.loopEnd = (i+1) * .8;
     source.connect(gain);
     gain.connect(output);
     source.onended = () => { source.disconnect(); gain.disconnect(); };
@@ -7542,30 +7543,39 @@ function mixF8Idle(clip, state, position, valve) {
   const pedal = clamp(state.throttle ?? 0, 0, 1);
   const charge = clamp(state.charge ?? pedal, 0, 1);
   const demand = (.35 * pedal + .65 * charge) * (1 - clamp(state.overrun ?? 0, 0, 1));
-  // Hysteresis selects one voice even when RPM or throttle sits at a boundary.
+  const smooth = t => {
+    const u = clamp(t, 0, 1);
+    return u*u*(3-2*u);
+  };
   const ready = clip.driving || age >= 2.6;
-  clip.revving = ready && rpm > idle + (clip.revving ? 180 : 350);
-  clip.high = rpm > (clip.high ? 2670 : 3000);
-  clip.lift = demand < (clip.lift ? .16 : .065);
-  clip.upper = rpm > (clip.upper ? 4650 : 5100);
-  const live = Boolean(state.solo || (clip.revving && (clip.upper || !clip.layers.length)));
-  const selected = live || !clip.revving ? -1 : (clip.lift ? 2 : 0) + Number(clip.high);
+  const rev = ready ? smooth((rpm - idle - 85) / 310) : 0;
+  const load = smooth((demand - .035) / .38);
+  const live = state.solo || !clip.layers.length ? 1 : smooth((rpm - 5500) / 630);
+  let lower = 0;
+  while (lower < f8Bands.length - 2 && rpm > f8Bands[lower+1]) lower++;
+  const fraction = smooth((rpm - f8Bands[lower]) / (f8Bands[lower+1] - f8Bands[lower]));
   const cut = clamp(Math.max(state.shiftCut ?? 0, state.launchCut ?? 0,
     state.limiter ? 1 : 0, 1 - (state.ignition ?? 1)), 0, 1);
   const cabin = position === "cabin" || position === "race";
   clip.output.frequency.setTargetAtTime(cabin ? 1350 : position === "front" ? 5500 : 16000, now, .04);
   const rate = ready ? clamp(rpm / idle, .88, 1.55) : 1;
   clip.source.playbackRate.setTargetAtTime(rate, now, .018);
-  // Only crossfade in time. Holding a partial pedal must never hold a second pitch.
-  const tau = .016;
-  clip.envelope.gain.setTargetAtTime(!clip.revving && !live ? .8 : 0, now, tau);
-  audio.motorMix.gain.setTargetAtTime(live ? 1 : 0, now, tau);
-  const level = clip.lift ? .63 : .78 + .48 * pedal + .23 * clamp(state.load ?? 0, 0, 1);
-  const volume = level * (.68 + .32 * valve) * (1 - .9 * cut);
+  const tau = .024;
+  const halfPi = Math.PI / 2;
+  const roll = Math.sin(rev * halfPi);
+  clip.envelope.gain.setTargetAtTime(state.solo ? 0 : .8 * Math.cos(rev * halfPi), now, tau);
+  audio.motorMix.gain.setTargetAtTime(state.solo ? 1 : roll * Math.sin(live * halfPi), now, tau);
+  const level = .55 + .34 * load + .39 * charge + .18 * clamp(state.load ?? 0, 0, 1);
+  const volume = roll * Math.cos(live * halfPi) * level * (.68 + .32 * valve) * (1 - .9 * cut);
+  const speed = clamp(rpm / 2400, .34, 2.65);
+  // Linear interpolation of phase-aligned waveforms preserves the common firing pulse.
   for (let i = 0; i < clip.layers.length; i++) {
     const layer = clip.layers[i];
-    layer.source.playbackRate.setTargetAtTime(clamp(rpm / 2400, .34, 2.6), now, .018);
-    layer.gain.gain.setTargetAtTime(i === selected ? volume : 0, now, tau);
+    const band = i % f8Bands.length;
+    const weight = band === lower ? 1 - fraction : band === lower + 1 ? fraction : 0;
+    const pressure = i < f8Bands.length ? load : 1 - load;
+    layer.source.playbackRate.setTargetAtTime(speed, now, .018);
+    layer.gain.gain.setTargetAtTime(volume * weight * pressure, now, cut > .05 ? .008 : tau);
   }
 }
 
