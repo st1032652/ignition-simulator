@@ -1311,7 +1311,7 @@ kbd{
 #engineModelView.expanded .engine-model-top-hud{top:max(10px,env(safe-area-inset-top))}
 #engineModelView.expanded .engine-model-hud{bottom:max(10px,env(safe-area-inset-bottom))}
 #engineModelView .engine-model-top-hud{justify-content:flex-start}
-#engineModelView #emResetCam{margin-left:auto}
+#engineModelView #emResetCam{margin-left:6px}
 #engineModelView .engine-model-hint{margin-left:auto}
 #engineModelView .engine-model-top-hud button{min-height:32px;white-space:nowrap}
 #engineModelView #emExhaust[aria-pressed=true],#engineModelView #emSlow[aria-pressed=true]{background:#983f1d}
@@ -1380,6 +1380,24 @@ kbd{
   white-space:nowrap;
 }
 .engine-model-hud .em-rpm strong{color:#ff9b70}
+.engine-model-readout{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  min-width:0;
+  margin-left:auto;
+  padding:4px 8px;
+  border-radius:9999px;
+  background:rgba(16,18,22,.72);
+  border:1px solid rgba(255,255,255,.2);
+  box-shadow:0 0 0 1px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.22);
+  color:#eceee8;
+  font:700 9.5px/1.2 var(--mono);
+  letter-spacing:.02em;
+  white-space:nowrap;
+}
+.engine-model-readout .em-rpm strong{color:#ff9b70}
+.engine-model-readout #emHeat{min-width:0;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:750px){
   .panel,.builder,.garage-dialog,.f80-computer{
     background:linear-gradient(160deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.05) 45%,rgba(14,16,22,.46) 100%);
@@ -1398,6 +1416,7 @@ kbd{
   .engine-model-hint{display:none}
   .engine-model-hud{inset:40px 6px auto 6px;gap:5px;justify-content:center}
   .engine-model-hud > span{padding:2px 7px;font-size:9.5px;letter-spacing:.02em}
+  .engine-model-readout{max-width:clamp(112px,38vw,220px);gap:5px;padding:3px 6px;font-size:8.5px}
 }
 #engineModelView.expanded .engine-model-hud{top:calc(max(10px,env(safe-area-inset-top)) + 40px)!important;bottom:auto!important}
 @media(max-width:450px){
@@ -1658,7 +1677,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 #partBench header{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 12px}
 #partBench .benchHead{position:sticky;top:0;z-index:5;background:#15191e}
 #partBench #engineModelView{position:relative;inset:auto;height:clamp(200px,42dvh,480px);width:100%}
-#partBench :is(#emExpand,#emSlow,.em-rpm,#emBoost,#emHeat,.engine-model-hint){display:none}
+#partBench :is(#emExpand,#emSlow,.em-rpm,#emBoost,#emHeat,.engine-model-hint,.engine-model-readout){display:none}
 #partBench #installationFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));padding:14px;gap:12px}
 #partBench select{width:100%;min-height:42px;color:white;background:#252931;border:1px solid #434954;border-radius:7px}
 #gasKey{position:absolute;bottom:42px;left:50%;transform:translateX(-50%);background:#080c13dd;padding:4px 10px;border-radius:10px;white-space:nowrap;font-size:clamp(10px,1vw,13px);pointer-events:none}
@@ -1795,14 +1814,15 @@ html[data-gpu-tier="high"] #fpsBadge:active{
               <button type="button" id="emSlow" aria-pressed="false">慢動作</button>
               <button type="button" id="emExpand" aria-pressed="false">放大</button>
               <button type="button" id="emFocus" aria-pressed="true" title="切換引擎近景與全段排氣視角">全段視角</button>
-              <span class="engine-model-hint">拖曳 360° 環視 · 滾輪縮放</span>
+              <div class="engine-model-readout" aria-label="引擎即時讀數" aria-live="off">
+                <span class="em-rpm"><strong id="emRpm">0</strong> RPM</span>
+                <span id="emBoost" hidden></span>
+                <span id="emHeat" title="歧管金屬外壁的估計溫度，升降溫比排氣氣體慢">歧管外壁 24 °C</span>
+              </div>
               <button type="button" id="emResetCam">重設視角</button>
             </div>
             <div class="engine-model-hud">
               <span id="emLayoutBadge">I6</span>
-              <span class="em-rpm"><strong id="emRpm">0</strong> RPM</span>
-              <span id="emBoost">0% 油門</span>
-              <span id="emHeat" title="歧管金屬外壁的估計溫度，升降溫比排氣氣體慢">歧管外壁 24 °C</span>
               <span id="emPhys" hidden title="即時引擎子系統物理遙測：可變機油泵油壓、雙高壓油泵油軌壓、水冷中冷後進氣溫、Valvetronic 進氣揚程、電子洩壓閥開度"></span>
             </div>
           </div>
@@ -17097,9 +17117,9 @@ function rotaryAssembly(p,spec,outer){
       setText(heatEl,"heat",`歧管外壁 ${Math.round(egt)} °C`);
       setText(badgeEl,"badge",layoutLabel(p));
       setText(rpmEl,"rpm",Math.round(rpm).toLocaleString("en-US"));
-      setText(boostEl,"boost",p.aspiration === "turbo"
-        ? `${curBoost >= 0 ? "+" : ""}${curBoost.toFixed(2)} bar`
-        : `${Math.round(throttle * 100)}% 油門`);
+      const showBoost = p.aspiration === "turbo";
+      if (boostEl.hidden !== !showBoost) boostEl.hidden = !showBoost;
+      if (showBoost) setText(boostEl,"boost",`${curBoost >= 0 ? "+" : ""}${curBoost.toFixed(2)} bar`);
       if (physEl) {
         const showPhys = cachedFam === "S55" || cachedFam === "S58" || cachedFam === "B58";
         if (physEl.hidden !== !showPhys) physEl.hidden = !showPhys;
