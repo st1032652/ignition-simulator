@@ -5370,7 +5370,7 @@ const stockEngines = [
       gaugeStyle:10,mass:1435,wheel:2.16,wheelbase:2.65,dragArea:.67,downforceArea:.28,
       frontWeight:.415,cgHeight:.44,grip:12,rearGrip:1.07,driveLayout:1,frontDrive:0,
       launchRpm:3500,engineInertia:.16,clutchTorque:940,shiftCut:.045,downshiftCut:.07,autoUp:.975},
-    starter:{crankTime:.61,crankRpm:245,flare:840,catchRise:.32,settle:1.04,coldIdle:610,coldHold:9},
+    starter:{crankTime:.61,crankRpm:245,flare:1400,catchRise:.40,settle:1.42,coldIdle:50,coldHold:9},
     burble:{threshold:.5,force:.22,chance:.15,shiftChance:.64,shiftForce:.29},
     audio:{order:[1,5,3,7,4,8,2,6],banks:[0,1,0,1,0,1,0,1],
       headers:[315,289,277,311,310,282,291,317],weights:[1,.98,1.03,.97,1.01,.99,1.02,.98],
@@ -7009,7 +7009,7 @@ let pauseAudioTimer;
 let startup = null;
 let startupPreview = null;
 let starterSample = null;
-let f8StartBuffer, f8RevBuffer, f8HighBuffer;
+let f8StartBuffer, f8RevBuffer;
 async function prepareF8Start(profile) {
   if (profile.id !== "ferrari-f8-tributo" || starterSample) return;
   async function decode(name) {
@@ -7018,9 +7018,8 @@ async function prepareF8Start(profile) {
     return audio.context.decodeAudioData(await response.arrayBuffer());
   }
   await Promise.all([
-    f8StartBuffer || decode("./f8-ignition.wav").then(b => f8StartBuffer = b).catch(console.warn),
+    f8StartBuffer || decode("./f8-start-idle.wav").then(b => f8StartBuffer = b).catch(console.warn),
     f8RevBuffer || decode("./f8-revs.wav").then(b => f8RevBuffer = b).catch(console.warn),
-    f8HighBuffer || decode("./f8-high-revs.wav").then(b => f8HighBuffer = b).catch(console.warn)
   ]);
 }
 
@@ -7028,7 +7027,7 @@ async function prepareF8Start(profile) {
 function startF8Layers(now) {
   if (!f8RevBuffer) return [];
   const boundaries = [0,24066,78709,111611,175676];
-  const layers = boundaries.slice(0,4).map((offset,i) => {
+  return boundaries.slice(0,4).map((offset,i) => {
     const source = audio.context.createBufferSource();
     const gain = audio.context.createGain();
     gain.gain.value = 0;
@@ -7043,22 +7042,6 @@ function startF8Layers(now) {
     source.start(now, source.loopStart);
     return {source, gain};
   });
-  if (f8HighBuffer) {
-    const source = audio.context.createBufferSource();
-    const gain = audio.context.createGain();
-    gain.gain.value = 0;
-    source.buffer = f8HighBuffer;
-    source.loop = true;
-    source.loopEnd = f8HighBuffer.duration;
-    source.connect(gain);
-    gain.connect(audio.stereoGain);
-    gain.connect(audio.spatialSources[0]);
-    source.onended = () => { source.disconnect(); gain.disconnect(); };
-    source.start(now);
-    // The captured high-load loop measures about 370 firing events per second.
-    layers.push({source, gain, rootRpm:5550});
-  }
-  return layers;
 }
 let starterSource = null;
 let starterFileRequest = 0;
@@ -7559,23 +7542,22 @@ function mixF8Idle(clip, state, position) {
     const v = clamp(x, 0, 1);
     return v * v * (3 - 2 * v);
   };
-  // The recorded idle tail measures about 50 Hz, or 750 rpm on this V8.
+  // Preserve the recorded flare at its native speed until the driver takes over.
   const rpm = state.rpm;
-  const settle = smooth((age - 1.55) / 2.4);
-  const follow = clip.driving ? 1 : smooth((age - 2.4) / 1.4);
-  const rate = 1 + follow * (clamp(rpm / 750, .55, 1.42) - 1);
-  clip.source.playbackRate.setTargetAtTime(rate, now, .08);
-  const pedal = state.throttle ?? 0;
-  const cabin = position === "cabin" || position === "race";
+  const pedal = clamp(state.throttle ?? 0, 0, 1);
   const halfPi = Math.PI / 2;
-  const active = clip.driving ? 1 : settle;
-  const rev = active * Math.max(smooth((rpm - 1480) / 780), smooth((pedal - .025) / .55));
+  const follow = clip.driving ? 1 : smooth((age - 2.6) / .8);
+  const idle = 850 + 50 * (state.coldIdleMix ?? 0);
+  const rise = smooth((rpm - idle - 40) / 820);
+  const rev = follow * Math.max(rise, smooth((pedal - .04) / .68));
+  const rate = 1 + follow * (clamp(rpm / idle, .88, 1.38) - 1);
+  clip.source.playbackRate.setTargetAtTime(rate, now, .09);
+  const cabin = position === "cabin" || position === "race";
   const drive = smooth((pedal - .02) / .39) * (1 - clamp(state.overrun ?? 0, 0, 1));
   const high = smooth((rpm - 2100) / 1600);
-  const extension = smooth((rpm - 6000) / 2000);
-  const model = clip.layers.length ? (cabin ? .66 : .13) + (cabin ? .22 : .54) * extension : 1;
-  const highRecorded = clip.layers.length > 4 ? smooth((rpm - 3900) / 900) : 0;
-  const angle = halfPi * (state.solo ? 1 : Math.max(settle * (cabin ? .65 : .10), rev * model));
+  // Keep the same recorded load and coast paths through redline.
+  const model = clip.layers.length ? (cabin ? .46 : .12) : 1;
+  const angle = halfPi * (state.solo ? 1 : rev * model);
   const recorded = Math.cos(angle);
   const blend = clip.layers.length ? rev * halfPi : 0;
   // Smooth every path on the same audio clock, including quick throttle reversals.
@@ -7588,14 +7570,9 @@ function mixF8Idle(clip, state, position) {
     const load = i < 2 ? Math.sin(drive * halfPi) : Math.cos(drive * halfPi);
     const level = i < 2 ? .88 + .62 * pedal : .63;
     layer.source.playbackRate.setTargetAtTime(clamp(rpm / 2400, .34, 3.4), now, .025);
-    layer.gain.gain.setTargetAtTime(recorded * Math.sin(blend) * band * load * level * (1-highRecorded), now, tau);
+    layer.gain.gain.setTargetAtTime(recorded * Math.sin(blend) * band * load * level, now, tau);
   }
-  const highLayer = clip.layers[4];
-  if (highLayer) {
-    highLayer.source.playbackRate.setTargetAtTime(clamp(rpm / highLayer.rootRpm, .65, 1.45), now, .025);
-    const loadedHigh = Math.sin(drive * halfPi);
-    highLayer.gain.gain.setTargetAtTime(recorded * Math.sin(blend) * highRecorded * loadedHigh * (.9 + .2 * pedal), now, tau);
-  }
+
 }
 
 function beginStartup(profile, coldness, enrichment = coldness) {
@@ -7619,9 +7596,9 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     envelope.gain.setValueAtTime(0, now);
     envelope.gain.linearRampToValueAtTime(.8 * recordingMix, now + fade);
     if (builtin) {
-      // The final 360 ms crossfade into the audio immediately before loopStart.
+      // The final 200 ms crossfade into the audio immediately before loopStart.
       source.loop = true;
-      source.loopStart = 4.08;
+      source.loopStart = 105762 / 32000;
       source.loopEnd = sample.duration;
       const mix = audio.motorMix.gain;
       mix.cancelScheduledValues(now);
@@ -7644,6 +7621,7 @@ function beginStartup(profile, coldness, enrichment = coldness) {
   return {
     age: 0, startTime, caught: false, profile, coldness, enrichment,
     recorded: Boolean(sample), recordingMix, underDriverControl: false,
+    f8Recording: Boolean(builtin),
     crankEnd: builtin ? .66 : sample ? sample.duration - overlap : params.relayLead + params.crankTime + params.coldExtra * coldness
   };
 }
@@ -7681,7 +7659,8 @@ function advanceStartup(sequence, dt, currentColdness = sequence.coldness, exhau
   const idleFloor = Math.min(profile.redline, profile.idle + params.coldIdle * warmup);
   const peak = Math.min(profile.redline, idleFloor + params.flare);
   const ramp = clamp(sinceCatch / params.catchRise, 0, 1);
-  const recovery = clamp((sinceCatch - params.catchRise) / (params.settle * (1 + .85 * sequence.enrichment)), 0, 1);
+  const settleTime = params.settle * (sequence.f8Recording ? 1 : 1 + .85 * sequence.enrichment);
+  const recovery = clamp((sinceCatch - params.catchRise) / settleTime, 0, 1);
   const rise = ramp * ramp * (3 - 2 * ramp);
   const decay = (1 - recovery) ** 3 * (1 + 3 * recovery);
   const idleRpm = ramp < 1
