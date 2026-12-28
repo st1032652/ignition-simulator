@@ -12744,11 +12744,13 @@ function assembleMotor(p,spec,outer){
     new T.MeshStandardMaterial({color:coverColor,metalness:coverMetal,roughness:coverRough});
   const isTiExhaust=kit.exhaustKit==="gtr" || ["titanium","heatTitanium"].includes(kit.exhaustMaterial);
   const headerSteel=isTiExhaust?0xa9a49a:(family==="S63"?0x777b7e:0x818588);
+  const exhaustBaseColor=isF140?0xc6c2be:headerSteel;
   const headerRough=isTiExhaust?.32:.52;
-  const hotExhaust=isF140?metal(0xc6c2be,.86,.23):
+  const hotExhaust=isF140?metal(exhaustBaseColor,.86,.23):
     new T.MeshStandardMaterial({color:new T.Color(headerSteel).convertSRGBToLinear(),metalness:.76,roughness:headerRough});
   const hotTurbine=metal(0x645e59,.78,.44);
-  const hotDownpipe=new T.MeshStandardMaterial({color:new T.Color(headerSteel).convertSRGBToLinear(),metalness:.76,roughness:headerRough});
+  const hotDownpipe=isF140?metal(exhaustBaseColor,.86,.23):
+    new T.MeshStandardMaterial({color:new T.Color(exhaustBaseColor).convertSRGBToLinear(),metalness:.76,roughness:headerRough});
   const sleeve=metal(0x56606a,.63,.32);
   sleeve.side=T.DoubleSide;
   const cold=0x56cdff,boosted=0x6af59f,spent=0xff873d;
@@ -12878,23 +12880,23 @@ function assembleMotor(p,spec,outer){
     const k=Math.max(0,Math.min(1,(temp-550)/360));
     const glow=k*k*(3-2*k);
     const rCol=1, gCol=.02+.32*glow*glow, bCol=.001+.055*glow*glow*glow;
-    const exhaustBase=isF140?0xc6c2be:headerSteel;
-    hotExhaust.color.copy(exhaustMetalColor(exhaustBase,temp,heatPipeScratch,
+    const pipeK=clamp((tPipe-540)/360,0,1);
+    const pipeGlow=pipeK*pipeK*(3-2*pipeK);
+    const pipeR=1, pipeG=.02+.32*pipeGlow*pipeGlow, pipeB=.001+.055*pipeGlow*pipeGlow*pipeGlow;
+    hotExhaust.color.copy(exhaustMetalColor(exhaustBaseColor,tPipe,heatPipeScratch,
       isTiExhaust&&kit.exhaustMaterial==="heatTitanium"));
-    hotExhaust.emissiveIntensity=1.35*Math.pow(k,2.7);
-    hotExhaust.emissive.setRGB(rCol,gCol,bCol);
+    hotExhaust.emissiveIntensity=1.28*Math.pow(pipeK,2.7);
+    hotExhaust.emissive.setRGB(pipeR,pipeG,pipeB);
     const turbineK=clamp((tHot-550)/360,0,1);
     const turbineTint=clamp((tHot-320)/460,0,1);
     hotTurbine.color.set(0x645e59).convertSRGBToLinear()
       .lerp(heatPatinaColor,turbineTint*.30);
     hotTurbine.emissiveIntensity=1.15*Math.pow(turbineK,2.7);
     hotTurbine.emissive.setRGB(rCol,gCol*.88,bCol*.7);
-    hotDownpipe.color.copy(exhaustMetalColor(headerSteel,tPipe,heatPipeScratch,
+    hotDownpipe.color.copy(exhaustMetalColor(exhaustBaseColor,tPipe,heatPipeScratch,
       isTiExhaust&&kit.exhaustMaterial==="heatTitanium"));
-    const dpK=clamp((tPipe-540)/360,0,1);
-    const dpGlow=dpK*dpK*(3-2*dpK);
-    hotDownpipe.emissive.setRGB(1,.02+.32*dpGlow*dpGlow,.001+.055*dpGlow*dpGlow*dpGlow);
-    hotDownpipe.emissiveIntensity=1.28*Math.pow(dpK,2.7);
+    hotDownpipe.emissive.setRGB(pipeR,pipeG,pipeB);
+    hotDownpipe.emissiveIntensity=1.28*Math.pow(pipeK,2.7);
     const catK=clamp((tCat-420)/420,0,1);
     catMonolithSide.emissiveIntensity=1.25*catK*catK;
     catMonolithFace.emissiveIntensity=1.55*catK*catK;
@@ -14656,14 +14658,16 @@ function assembleMotor(p,spec,outer){
       const first=V(...members[0].point), side=Math.sign(first.x);
       const packRadius=primaryRadius*(members.length===3?1.45:members.length===5?2.15:2.86);
       const x=first.x+side*(s54Headers?(groupIndex?1.65:.85):isF140?1.27:1.05);
-      const y=first.y-(s54Headers?.95:isF140?1.06:.92);
-      const mouth=V(x,y,members[0].z-(s54Headers?.56:isF140?.70:.56));
-      const end=mouth.clone().add(V(0,0,-(isF140?.68:.56)));
+      const y=first.y-(s54Headers?.95:isF140?1.06:family==="S85"?.66:.92);
+      const mouth=V(x,y,members[0].z-(s54Headers?.56:isF140?.70:family==="S85"?.24:.56));
+      const collectorEnd=mouth.clone().add(V(0,0,-(isF140?.68:.56)));
+      const catLength=family==="S85"?.96:0;
+      const end=collectorEnd.clone().add(V(0,0,-catLength));
       const sockets=members.map((_,index)=>{
         const a=tau*(index+.25)/members.length;
         return V(Math.cos(a)*packRadius,Math.sin(a)*packRadius,0);
       }).sort((a,b)=>a.y-b.y);
-      mergeGroups.push({header,members,mouth,end,sockets,packRadius});
+      mergeGroups.push({header,members,mouth,collectorEnd,end,catLength,sockets,packRadius});
     }
   }
   const mergeByPort=new Map();
@@ -14731,19 +14735,36 @@ function assembleMotor(p,spec,outer){
       rim.quaternion.setFromUnitVectors(V(0,0,1),V(0,0,1));
     }
   }
-  if(outer)for(const {mouth,end,packRadius} of mergeGroups){
+  for(const {mouth,collectorEnd,end,catLength,packRadius} of mergeGroups){
     const chamber=group(fixed,...mouth.toArray());
     chamber.name="集流器";
     chamber.rotation.x=-PI/2;
     const inletBore=packRadius+primaryRadius*1.11;
-    const depth=mouth.z-end.z;
+    const depth=mouth.z-collectorEnd.z;
     const cone=new T.LatheGeometry([
       [inletBore,.0],[inletBore,.09],[inletBore*.89,depth*.42],
       [collectorBore*1.12,depth*.82],[collectorBore,depth-.035],[collectorBore,depth]
     ].map(([r,y])=>new T.Vector2(r,y)),32);
-    mesh(chamber,cone,sectionPipe,0,0,0);
-    hoop(chamber,sectionPipe,0,.055,0,inletBore,.013,"y");
-    hoop(chamber,gun,0,depth,0,collectorBore,.016,"y");
+    if(outer){
+      mesh(chamber,cone,sectionPipe,0,0,0);
+      hoop(chamber,sectionPipe,0,.055,0,inletBore,.013,"y");
+      hoop(chamber,gun,0,depth,0,collectorBore,.016,"y");
+    }
+    if(catLength){
+      const catalyst=group(fixed,...collectorEnd.toArray());
+      catalyst.name="S85 一體式排氣歧管觸媒";
+      catalyst.rotation.x=-PI/2;
+      const bodyRadius=Math.max(collectorBore*1.32,packRadius*.93);
+      const profile=[
+        [collectorBore*1.02,0],[collectorBore*1.08,.06],[bodyRadius*.9,catLength*.13],
+        [bodyRadius,catLength*.23],[bodyRadius,catLength*.77],[bodyRadius*.9,catLength*.87],
+        [collectorBore*1.08,catLength-.06],[collectorBore*1.02,catLength]
+      ].map(([r,h])=>new T.Vector2(r,h));
+      mesh(catalyst,new T.LatheGeometry(profile,36),outer?hotDownpipe:sectionPipe,0,0,0);
+      hoop(catalyst,gun,0,.045,0,collectorBore*1.06,.014,"y");
+      hoop(catalyst,gun,0,catLength-.045,0,collectorBore*1.06,.014,"y");
+      if(!outer)addCatalystCore(catalyst,bodyRadius*.91,catLength*.84,false);
+    }
   }
   if(outer)for(const pos of destinations)
     heatSources.push({parent:root,point:V(...pos),radius:turbos?.48:.34,kind:turbos?"turbo":"header"});
@@ -14758,7 +14779,7 @@ function assembleMotor(p,spec,outer){
         // Carry the port row into the merge using a transported cross
         // section. The cylinders keep their order as the bundle turns.
         const groupStart=V(...group.members[0].point).lerp(V(...group.members.at(-1).point),.5);
-        const straight=s54Headers?0:isF140?1.42:1.28;
+        const straight=s54Headers?0:family==="S85"?.62:isF140?1.42:1.28;
         const bendStart=groupStart.clone().addScaledVector(normal,straight);
         const approach=new T.CubicBezierCurve3(bendStart,
           bendStart.clone().addScaledVector(normal,s54Headers?1.5:.48),mouth.clone().add(V(0,0,.85)),mouth);
@@ -14787,6 +14808,9 @@ function assembleMotor(p,spec,outer){
             .addScaledVector(across,socket.x*u);
           path.push(point.toArray());
         }
+        // Anchor the first runner segment to its actual head port. Starting
+        // only from the bank-average frame leaves tilted banks visibly loose.
+        path.unshift(from.toArray());
         const tip=path.at(-1).slice();tip[2]-=.115;
         path.push(tip);
         if(outer){
@@ -14873,10 +14897,22 @@ function assembleMotor(p,spec,outer){
         box(fixed,gun,to[0],to[1]+.365,to[2]-.195,headerRadius*2.9,.065,headerRadius*2.8,.04);
       }else if(!s63 && !turbos && members.length>1 && !completedCollectors.has(i)){
         completedCollectors.add(i);
-        pipe(fixed,sectionPipe,headerRadius*1.36,[
-          [outlet[0],outlet[1],outlet[2]-spread],outlet,
-          [outlet[0],outlet[1],outlet[2]+spread]
-        ]);
+        // A straight centerline pipe only touches the runners at pin points.
+        // Enclose their ends in one tapered collector and carry its outlet
+        // through the start of the downpipe as a single physical assembly.
+        const collectorDepth=2*spread+.20;
+        const mouth=V(outlet[0],outlet[1],outlet[2]+spread+.10);
+        const end=V(outlet[0],outlet[1],outlet[2]-spread-.10);
+        const inletBore=Math.max(headerRadius*1.72,collectorBore*1.12);
+        const cone=new T.LatheGeometry([
+          [inletBore,0],[inletBore,.055],[inletBore*.94,collectorDepth*.20],
+          [collectorBore*1.14,collectorDepth*.76],[collectorBore,collectorDepth-.035],
+          [collectorBore,collectorDepth]
+        ].map(([r,h])=>new T.Vector2(r,h)),36);
+        cone.rotateX(-PI/2);
+        mesh(fixed,cone,sectionPipe,...mouth.toArray());
+        const outletWeld=mesh(fixed,new T.TorusGeometry(collectorBore*1.04,.022,8,28),gun,...end.toArray());
+        outletWeld.quaternion.setFromUnitVectors(V(0,0,1),V(0,0,-1));
       }
       if(s63){
         const key=i+":"+scroll;
@@ -14891,6 +14927,7 @@ function assembleMotor(p,spec,outer){
   const exhaustExit=(i,[x,y,z])=>{
     const d=x>0?1:-1;
     if(s54Headers)return [d*(i?2.31:1.55),-.72,-front-2.55];
+    if(family==="S85")return [x+d*.18,-1.08,-front-2.10];
     if(rearBoxer)return [x,turbos?y:y+.24,-front-.57];
     if(family==="S63")return [d*1.12,-1.62,-front-2.05];
     if(family==="S55"){
@@ -15207,7 +15244,12 @@ function assembleMotor(p,spec,outer){
         [endX-.06,outletY+.24,endZ+.78],
         [endX,outletY,endZ+.34],
         [endX,outletY,endZ]
-      ]):s54Headers?(()=>{
+      ]):family==="S85"?[
+        [x,startY,outletZ],
+        [x+d*.10,startY-.18,outletZ-.38],
+        [endX,outletY+.18,endZ+.42],
+        [endX,outletY,endZ]
+      ]:s54Headers?(()=>{
         // Leave the two 3-into-1 collectors axially and straighten before
         // the detachable joint, including on the shorter rear header.
         const a=V(x,startY,outletZ),b=V(endX,outletY,endZ);
@@ -15238,6 +15280,17 @@ function assembleMotor(p,spec,outer){
       const downCurve=new T.CatmullRomCurve3(down.map(a=>V(...a)),false,"centripetal");
       if(outer){
         heatSources.push({parent:root,point:V(...down[Math.min(2,down.length-1)]),radius:bore*1.7,kind:"downpipe"});
+        // A shared slip collar bridges the header/catalyst outlet into the
+        // first downpipe section on every engine family.
+        const jointCenter=downCurve.getPointAt(0),jointAxis=downCurve.getTangentAt(0).normalize();
+        const jointRadius=bore*1.08,jointLength=.26;
+        const joint=mesh(fixed,new T.CylinderGeometry(jointRadius,jointRadius,jointLength,32,1,true),hotDownpipe,...jointCenter.toArray());
+        joint.quaternion.setFromUnitVectors(V(0,1,0),jointAxis);
+        for(const offset of [-jointLength*.34,jointLength*.34]){
+          const bead=mesh(fixed,new T.TorusGeometry(jointRadius,.012,8,28),gun,
+            ...jointCenter.clone().addScaledVector(jointAxis,offset).toArray());
+          bead.quaternion.setFromUnitVectors(V(0,0,1),jointAxis);
+        }
         if(family==="S63"){
           // Taper cleanly from the S63 turbine discharge nozzle (.185) up to the downpipe bore so it never engulfs the housing.
           const dpCurve=downCurve;
@@ -15300,7 +15353,7 @@ function assembleMotor(p,spec,outer){
         }
       }
       const dpHead=shapedHeaders
-        ?[mergeGroups[i].mouth.toArray()]
+        ?[mergeGroups[i].mouth.toArray(),mergeGroups[i].collectorEnd.toArray(),mergeGroups[i].end.toArray()]
         :bankHeaders
         ?[[x,y+.24,z+1.35],[x,y+.24,z+.75],[x,y+.24,z+.15],[x,y+.24,z-.14]]
         :family==="S63"
@@ -15543,9 +15596,11 @@ function assembleMotor(p,spec,outer){
     const kit=p.model?.exhaustKit;
     const isTi=kit==="gtr" || ["titanium","heatTitanium"].includes(p.model?.exhaustMaterial);
     const heatTint=isTi && p.model?.exhaustMaterial==="heatTitanium";
-    const s63=engineArchitecture(p).family==="S63";
+    const architecture=engineArchitecture(p);
+    const s63=architecture.family==="S63",f140=architecture.family==="F140HB";
     const frontSteel=s63?0x777b7e:0x818588;
-    const steel=new T.MeshStandardMaterial({color:new T.Color(isTi?0xa9a49a:frontSteel).convertSRGBToLinear(),metalness:.76,roughness:isTi?.32:.52});
+    const frontBase=f140?0xc6c2be:isTi?0xa9a49a:frontSteel;
+    const steel=new T.MeshStandardMaterial({color:new T.Color(frontBase).convertSRGBToLinear(),metalness:f140 ? .86 : .76,roughness:f140 ? .23 : isTi ? .32 : .52});
     const frontPipeMat=downpipeMat && isExterior ? downpipeMat : steel;
     const brushedTi=new T.MeshStandardMaterial({color:isTi?0xb0aaa0:0x9b9d9e,metalness:.78,roughness:.38});
     const seam=new T.MeshStandardMaterial({color:isTi?0x827564:0x777a7c,metalness:.78,roughness:.42});
@@ -15607,7 +15662,7 @@ function assembleMotor(p,spec,outer){
         geometry.setAttribute("color",colors);
         const c=new T.Color(),frontColor=new T.Color(),rearColor=new T.Color();
         // A titanium engine outlet and its underbody pipe share one finish at the joint.
-        const frontBase=isTi?0xa9a49a:frontSteel, rearBase=isTi?0xa9a49a:frontBase;
+        const rearBase=frontBase;
         let previous=-1;
         exhaustThermalSurfaces.push({update(temp,thermal={}){
           const front=Math.max(thermal.downpipe??temp*.78,temp*.84), mid=thermal.midpipe??temp*.3, tail=thermal.tail??24;
