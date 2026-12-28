@@ -7013,7 +7013,7 @@ let f8StartBuffer;
 async function prepareF8Start(profile) {
   if (profile.id !== "ferrari-f8-tributo" || starterSample || f8StartBuffer) return;
   try {
-    const response = await fetch("./f8-start.wav");
+    const response = await fetch("./f8-ignition.wav");
     if (!response.ok) throw new Error(response.statusText);
     f8StartBuffer = await audio.context.decodeAudioData(await response.arrayBuffer());
   } catch (error) {
@@ -7414,8 +7414,8 @@ function selectEngine(index) {
   if (!engines[index] || engine === engines[index]) return;
   clearControls();
   stopStartupPreview();
+  stopStarterSample();
   if (startup) {
-    stopStarterSample();
     startup = null;
     setAudioStatus("音訊已啟用");
   }
@@ -7503,7 +7503,32 @@ function postEngineState(state) {
   motion.exhaustValve = valve;
   const rearEngine = profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
   audio.setSpatialPosition(position,rearEngine);
+  if (starterSource?.builtin && state.on) mixF8Idle(starterSource, state, position);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
+}
+
+function mixF8Idle(clip, state, position) {
+  const now = audio.context.currentTime;
+  const age = now - clip.startTime;
+  if (age < .8) return;
+  const smooth = x => {
+    const v = clamp(x, 0, 1);
+    return v * v * (3 - 2 * v);
+  };
+  // The idle tail has a 100 Hz firing order (1500 rpm for a four-stroke V8).
+  const rpm = state.rpm;
+  const settle = smooth((age - 1.55) / 2.4);
+  const follow = clip.driving ? 1 : smooth((age - 2.4) / 1.4);
+  const rate = 1 + follow * (clamp(rpm / 1500, .55, 1.42) - 1);
+  clip.source.playbackRate.setTargetAtTime(rate, now, .08);
+  const demand = Math.max(smooth((rpm - 1520) / 600), smooth((state.throttle ?? 0) / .32));
+  const live = clip.driving ? demand : settle * demand;
+  const cabin = position === "cabin" || position === "race";
+  const angle = Math.PI / 2 * (state.solo ? 1 : live + (1 - live) * settle * (cabin ? .92 : .44));
+  // Complementary power curves keep the two independent sources from dipping at midpoint.
+  const tau = live > .5 ? .065 : .13;
+  clip.envelope.gain.setTargetAtTime(.8 * Math.cos(angle), now, tau);
+  audio.motorMix.gain.setTargetAtTime(Math.sin(angle), now, tau);
 }
 
 function beginStartup(profile, coldness, enrichment = coldness) {
@@ -7526,17 +7551,18 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     const fade = Math.min(.008, sample.duration / 3);
     envelope.gain.setValueAtTime(0, now);
     envelope.gain.linearRampToValueAtTime(.8 * recordingMix, now + fade);
-    // The F8 clip includes first fire and flare. Run the model in sync underneath.
-    const blendStart = now + sample.duration - (builtin ? .98 : overlap * .65);
     if (builtin) {
+      // The final 360 ms crossfade into the audio immediately before loopStart.
+      source.loop = true;
+      source.loopStart = 4.08;
+      source.loopEnd = sample.duration;
       const mix = audio.motorMix.gain;
       mix.cancelScheduledValues(now);
       mix.setValueAtTime(0, now);
-      mix.setValueAtTime(0, blendStart);
-      mix.linearRampToValueAtTime(1, now + sample.duration);
+    } else {
+      envelope.gain.setValueAtTime(.8 * recordingMix, now + sample.duration - overlap * .65);
+      envelope.gain.linearRampToValueAtTime(0, now + sample.duration);
     }
-    envelope.gain.setValueAtTime(.8 * recordingMix, blendStart);
-    envelope.gain.linearRampToValueAtTime(0, now + sample.duration);
     source.connect(envelope);
     envelope.connect(audio.stereoGain);
     envelope.connect(audio.spatialSources[0]);
@@ -7546,7 +7572,7 @@ function beginStartup(profile, coldness, enrichment = coldness) {
       if (starterSource?.source === source) starterSource = null;
     };
     source.start(now);
-    starterSource = {source, envelope, builtin: Boolean(builtin)};
+    starterSource = {source, envelope, builtin: Boolean(builtin), startTime};
   }
   return {
     age: 0, startTime, caught: false, profile, coldness, enrichment,
@@ -10287,7 +10313,7 @@ function step(time, dt, renderFrame = true) {
   const wantedPedal = requestedPedal.size ? 1 : pedalLevels.gasLevel;
   const wantedBrake = requestedBrake.size ? 1 : pedalLevels.brakeLevel;
   if (startup && startingFrame.ready && (gear !== 0 || wantedPedal > 0)) {
-    if (starterSource?.builtin) stopStarterSample();
+    if (starterSource?.builtin) starterSource.driving = true;
     startup.underDriverControl = true;
   }
   const followStarter = startingFrame && (!startingFrame.ready ||
