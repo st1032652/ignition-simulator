@@ -2377,10 +2377,13 @@ class MotorSynth {
     this.exhaustAirLowAlpha = 1 - this.decay(85);
     this.exhaustAirHighAlpha = 1 - this.decay(480);
     this.exhaustPressure = [0, 0];
+    this.intakeCabinPre = 0;
     this.intakeCabin = 0;
-    this.intakeCabinAlpha = 1 - this.decay(config.s65NaV8 ? 1650 : 1100);
+    // A firewall, airbox and cabin lining form a deeper two-pole intake
+    // barrier. One shared cutoff avoids a fixed, piercing cabin intake note.
+    this.intakeCabinAlpha = 1 - this.decay(620);
     this.cabinMechanical = 0;
-    this.cabinMechanicalAlpha = 1 - this.decay(730);
+    this.cabinMechanicalAlpha = 1 - this.decay(520);
     this.pressureAlpha = 1 - this.decay(210);
     this.manifoldFill = 1 - Math.exp(-1 / (this.rate * (config.formula ? .012 : .065)));
     this.manifoldEmpty = 1 - Math.exp(-1 / (this.rate * (config.formula ? .018 : .14)));
@@ -2518,7 +2521,7 @@ class MotorSynth {
     this.openOutletAlpha = 1 - this.decay(config.openOutletHz ?? 6200);
     this.closedMufflerAlpha = 1 - this.decay(config.closedMufflerHz || 1450);
     this.opfAlpha = 1 - this.decay(config.opfHz ?? 1450);
-    this.intakeLP=this.intakeLow=this.intakeHigh=this.frontWet=0;
+    this.intakeLP=this.intakeLow=this.intakeHigh=this.frontWet=this.intakeCabinPre=this.intakeCabin=0;
     this.spool=this.gate=this.blow=this.alsTimer=this.bovAge=0;
     this.turbineCoast=0;
     this.whistleX=this.whistleY=this.whistleHaloX=this.whistleHaloY=this.whistleEnv=0;
@@ -3751,7 +3754,8 @@ class MotorSynth {
       this.intakeLow+=(this.intakeLP-this.intakeLow)*this.intakeLowAlpha;
       this.intakeHigh+=(this.intakeLP-this.intakeHigh)*this.intakeHighAlpha;
       const intake=this.intakeLow*inBass+(this.intakeHigh-this.intakeLow)*inMid+(this.intakeLP-this.intakeHigh)*inTreble;
-      this.intakeCabin += (intake - this.intakeCabin) * this.intakeCabinAlpha;
+      this.intakeCabinPre += (intake - this.intakeCabinPre) * this.intakeCabinAlpha;
+      this.intakeCabin += (this.intakeCabinPre - this.intakeCabin) * this.intakeCabinAlpha;
       const tickInput = this.tickEnvelope * (hiss + .34);
       this.tickEnvelope *= this.tickDecay;
       const valveTick = config.s54Stock ? tickInput * .42 : this.excite(this.tickFilter, tickInput);
@@ -3779,8 +3783,8 @@ class MotorSynth {
       const outsideFront = bite*.65+intake * (exteriorIntakeGain * frontDetail) +
         mechanical * mechanicalLeak + gearbox * .16;
       const insideFront = bite + this.intakeCabin * cabinIntakeGain *
-        (.52 + .38 * Math.min(1, charge) + .25 * this.raceWet) +
-        this.cabinMechanical * cabinMechanicalGain * (.62 + .38 * this.raceWet);
+        (.22 + .18 * Math.min(1, charge) + .10 * this.raceWet) +
+        this.cabinMechanical * cabinMechanicalGain * (.18 + .12 * this.raceWet);
       this.blockPressure *= this.blockRelease;
       const blockVibration = this.excite(this.blockMode, this.blockPressure);
       let blockRadiation = 0;
