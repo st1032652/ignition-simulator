@@ -2971,8 +2971,9 @@ class MotorSynth {
         const pressure = note + (motored - note) * this.overrun;
         const pulse = ((cut ? .057 * (config.cutGain ?? .68) : pressure) * this.ignition + roughStart)
           * config.weights[event] * jitter * pulseGain;
-        // Opposing V8 banks rock the mounts in opposite directions.
-        if (config.f90Cabin) this.mountFast += (config.banks[event] ? -1 : 1) * pulse * this.mountFastAlpha;
+        // Combustion pressure excites the mounts on every engine; opposed banks add a small rocking couple.
+        const bankRock = config.vEngine || config.flatEngine ? (config.banks[event] ? -1 : 1) : 0;
+        this.mountFast += pulse * (1 + .12 * bankRock) * this.mountFastAlpha;
         this.blockPressure += pulse * (1 - .85 * this.overrun);
         // Compression and combustion excite the block even on overrun.
         if (!config.s54Stock) for (const mode of this.engineRadiation) mode.impulse += pulse;
@@ -3785,8 +3786,8 @@ class MotorSynth {
       // the car. Keep this separate from cabin pickup and exhaust-only solo.
       const mechanicalLeak = config.f90HotV ? .38 + 1.7 * idleInfluence ** 2 + .55 * pistonSpeed * pistonSpeed : .27;
       const exteriorIntakeGain = config.s54Stock ? .24 + .34 * this.throttle * load : .24;
-      const outsideFront = (bite*.65+intake * (exteriorIntakeGain * frontDetail) +
-        mechanical * mechanicalLeak) * (config.exteriorEngineGain ?? 1) + gearbox * .16;
+      const outsideFront = bite*.65+intake * (exteriorIntakeGain * frontDetail) +
+        mechanical * mechanicalLeak + gearbox * .16;
       const insideFront = bite + this.intakeCabin * cabinIntakeGain *
         (.22 + .18 * Math.min(1, charge) + .10 * this.raceWet) +
         this.cabinMechanical * cabinMechanicalGain * (.18 + .12 * this.raceWet);
@@ -3808,13 +3809,10 @@ class MotorSynth {
       // Short, dense pulses at high firing rates need less gain per event.
       const density = rpm * config.banks.length * this.cyclesPerRpm * this.rate;
       const level = (config.f90HotV ? 1.76 + .35 * Math.min(1, charge) : 1.83) / Math.sqrt(1 + density * .0078);
-      let mountSound = 0;
-      if (config.f90Cabin) {
-        this.mountFast *= 1 - this.mountFastAlpha;
-        this.mountBody += (this.mountFast - this.mountBody) * this.mountFastAlpha;
-        this.mountSlow += (this.mountBody - this.mountSlow) * this.mountSlowAlpha;
-        mountSound = (this.mountBody - this.mountSlow) * this.rate * .006 * Math.min(1, 4900 / Math.max(1, rpm));
-      }
+      this.mountFast *= 1 - this.mountFastAlpha;
+      this.mountBody += (this.mountFast - this.mountBody) * this.mountFastAlpha;
+      this.mountSlow += (this.mountBody - this.mountSlow) * this.mountSlowAlpha;
+      const mountSound = (this.mountBody - this.mountSlow) * this.rate * .006 * Math.min(1, 4900 / Math.max(1, rpm));
       let engineSample = 0, exhaustSample = 0;
       for (let side = 0; side < 2; side++) {
         const other = banks[1 - side];
@@ -3955,8 +3953,10 @@ class MotorSynth {
         const inGain=side?inRight:inLeft;
         const outGain=side?outRight:outLeft;
         const rear=tone.ceiling*outGain;
-        // Cabin playback keeps the rear exhaust's firing pulse present under
-        // the filtered engine and intake sounds instead of burying it in them.
+        // Cabin pickups use seat-relative bank paths; the exterior mic pan is
+        // not part of the sound inside the car.
+        // Keep the rear exhaust's firing pulse present under the filtered
+        // engine and intake sounds instead of burying it in them.
         const roadLeak = config.valveType === 2 ? .44 + .18 * this.exhaustValve : .46;
         const rearLeak = roadLeak + this.raceWet * (.72 - roadLeak);
         const bm = this.cabinBoom[side];
@@ -3965,11 +3965,11 @@ class MotorSynth {
         const rs = this.raceShell[side];
         const shellOut = rs.a * rs.y1 + rs.b * rs.y2 + rs.g * (cabinPath.wall * .55 + blockRadiation + gearbox * 1.4);
         rs.y2 = rs.y1; rs.y1 = shellOut;
-        const insideRear = (cabinPath.lining * cabinExhaustGain * rearLeak +
-          boomOut * .045 * (1 - .45 * this.raceWet) + shellOut * .016 * this.raceWet) * outGain;
+        const insideRear = cabinPath.lining * cabinExhaustGain * rearLeak +
+          boomOut * .045 * (1 - .45 * this.raceWet) + shellOut * .016 * this.raceWet;
         const insideEngine = (mountSound * cabinMechanicalGain + blockRadiation * cabinMechanicalGain * (1 + .35 * this.raceWet) +
           cabinPath.structure * cabinMechanicalGain * (.34 + .42 * Math.min(1,charge) + .35 * this.raceWet) +
-          insideFront * inGain) * (1 - .24 * this.cabinCut);
+          insideFront) * (1 - .24 * this.cabinCut);
         // Engine bay: strong intake/mechanical + block & near-field header pulse, while rear tailpipe arrives ~11.5 ms later & air-absorbed.
         this.bayHeaderLP[side] += (rear - this.bayHeaderLP[side]) * this.bayHeaderAlpha;
         const bayEngine = (2.15 * intake + 1.15 * mechanical + .34 * gearbox +
@@ -4264,7 +4264,6 @@ class EngineAudio {
   setSpatial(enabled) {
     this.spatialEnabled = Boolean(enabled);
     if (!this.stereoGain) return;
-    const now = this.context.currentTime;
     clearTimeout(this.spatialDisconnectTimer);
     if (this.spatialEnabled && !this.spatialConnected) {
       this.spatialSources.forEach((source,i) => this.spatialChannels.connect(source,i+2));
@@ -4276,8 +4275,18 @@ class EngineAudio {
         this.spatialConnected = false;
       }, 180);
     }
-    this.stereoGain.gain.setTargetAtTime(this.spatialEnabled ? .12 : 1, now, .035);
-    this.spatialGain.gain.setTargetAtTime(this.spatialEnabled ? .88 : 0, now, .035);
+    this.updateSpatialBalance();
+  }
+
+  updateSpatialBalance() {
+    if (!this.stereoGain) return;
+    const now = this.context.currentTime;
+    const cabin = this.listeningPosition === "cabin" || this.listeningPosition === "race";
+    // Cabin stereo already carries the seat-relative engine and exhaust paths.
+    // Keep HRTF as a small depth cue so it cannot become a colored side tone.
+    const directMix = cabin ? .8 : .12;
+    this.stereoGain.gain.setTargetAtTime(this.spatialEnabled ? directMix : 1, now, .035);
+    this.spatialGain.gain.setTargetAtTime(this.spatialEnabled ? 1 - directMix : 0, now, .035);
   }
 
   setSpatialPosition(position = "exhaust", rearEngine = false) {
@@ -4286,10 +4295,11 @@ class EngineAudio {
     this.rearEngine = rearEngine;
     if (!this.spatialSources) return;
     const cabin = position === "cabin" || position === "race";
+    this.updateSpatialBalance();
     // The listener looks down the negative Z axis. Sources are relative to that seat or mic.
     const engineZ = cabin && rearEngine ? .9 : -1.35;
     const exhaustZ = cabin || position === "front" ? 2.1 : -.45;
-    const positions = [[-.32,.12,engineZ],[.3,-.38,exhaustZ]];
+    const positions = cabin ? [[0,.06,engineZ],[0,-.08,exhaustZ]] : [[-.32,.12,engineZ],[.3,-.38,exhaustZ]];
     const now = this.context.currentTime;
     this.spatialSources.forEach((source,index) => {
       const [x,y,z] = positions[index];
@@ -5429,7 +5439,7 @@ const stockEngines = [
       mechanical:.20,gearWhine:.04,shiftSound:.26,cabinFilter:1550,
       cabinExhaustGain:.72,cabinIntakeGain:1.12,cabinMechanicalGain:.86,
       eqBass:1.4,eqMid:.7,eqTreble:.4,eqLowSplit:170,eqHighSplit:1250,
-      highPass:30,lowPass:12500,exhaustLevel:1.06,overrunLevel:.18,stereo:.48,exteriorEngineGain:4.0}
+      highPass:30,lowPass:12500,exhaustLevel:1.06,overrunLevel:.18,stereo:.48}
   }),
   // Porsche 911 RSR-19 (GTE-Pro): 4.2L (4,194 cc) mid-mounted NA Flat-6, 9,400 rpm redline, 6-speed pneumatic sequential dog-box, unmuffled titanium race exhaust.
   stockEngine({
@@ -5556,6 +5566,7 @@ function getAudioConfig(engine) {
     exhaustBoreTip:Math.max(1.5,(engine.audio.modelTipDiameter??90)-2*(engine.audio.modelWallThickness??1.5)),
     bankResonance: engine.audio.bankResonance ?? (engine.layout === "v" ? 1 : 0),
     vEngine: engine.layout === "v" ? 1 : 0,
+    flatEngine: engine.layout === "flat",
     v6Character: engine.layout === "v" && engine.cylinders === 6 ? 1 : 0,
     stockS55: engine.id === "f80-m3-competition",
     s85Stock: engine.id === "e60-m5-s85" && engine.aspiration === "na",
@@ -5564,7 +5575,6 @@ function getAudioConfig(engine) {
     v12Na: engine.layout === "v" && engine.cylinders === 12 && engine.aspiration === "na",
     f140Natural: engine.id === "ferrari-812-competizione",
     temerarioNatural: engine.id === "lamborghini-temerario",
-    f90Cabin: engine.id === "f90-m5-s63",
     f90HotV: (engine.id === "f90-m5-s63" || engine.id === "f10-m5-s63tu") && engine.layout === "v" && engine.cylinders === 8 &&
       engine.aspiration === "turbo" && !!engine.audio.twinTurbineModel,
     formula: engine.vehicle.gearboxType === Gearbox.F1,
