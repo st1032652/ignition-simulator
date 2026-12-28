@@ -2325,13 +2325,6 @@ class MotorSynth {
     const phases = config.banks.map((_, index) => config.angles ? config.angles[index] / cycleDegrees : index / config.banks.length);
     this.gaps = phases.map((phase, index) => (phases[index + 1] ?? (1 + phases[0])) - phase);
     this.untilEvent = phases[0];
-    this.orderPhase = this.orderPressure = this.orderTarget = 0;
-    this.orderDelay = this.orderDelayTarget = 0;
-    this.orderCountdown = 3;
-    this.orderSkip = 0;
-    this.orderFade = 0;
-    this.orderSize = config.f8Orders ? Math.floor(config.f8Orders.length / 10) : 0;
-    this.orderBands = [1200,1900,3000,4100,5500];
     // Intake events follow crank angle, not a timer computed at the old RPM.
     const induction = phases.map((phase, index) => ({
       phase: (phase + (cycleDegrees === 720 ? 232 : 36) / cycleDegrees) % 1, index
@@ -2734,58 +2727,6 @@ class MotorSynth {
     this.freewheel = starter.freewheelTime ?? .115;
     this.freewheelSpeed = this.motorSpeed;
   }
-  // Ten pressure traces, each spanning 16 complete four-stroke cycles.
-  // Read all operating points at one crank angle, independent of audio sample rate.
-  orderSample(table, band, index, next, fraction) {
-    const base = band * this.orderSize;
-    const v = table[base + index];
-    return v + fraction * (table[base + next] - v);
-  }
-  orderTrace(table, phase, k, mix, air) {
-    const size = this.orderSize;
-    if (phase >= size) phase -= size;
-    if (phase < 0) phase += size;
-    const i = Math.floor(phase), j = i+1 === size ? 0 : i+1;
-    const f = phase - i;
-    const on = this.orderSample(table,k,i,j,f)*(1-mix) + this.orderSample(table,k+1,i,j,f)*mix;
-    const off = this.orderSample(table,k+5,i,j,f)*(1-mix) + this.orderSample(table,k+6,i,j,f)*mix;
-    return off + (on-off)*air;
-  }
-  f8Pressure(table, increment, rpm, charge, load) {
-    const size = this.orderSize;
-    const cycle = size / 16;
-    this.orderPhase += increment * cycle;
-    if (this.orderPhase >= size) this.orderPhase -= size;
-    // Move only by whole 720-degree cycles so no cylinders change firing phase.
-    // Vary the run length to avoid a repeating accent at a held throttle.
-    this.orderCountdown -= increment;
-    if (this.orderCountdown <= 0) {
-      this.orderSkip = (2 + Math.floor(this.random()*12)) * cycle;
-      this.orderCountdown += 2 + Math.floor(this.random()*4);
-      this.orderFade = 1;
-    }
-    this.orderDelay += (this.orderDelayTarget-this.orderDelay)*Math.min(1,increment*20);
-    const phase = this.orderPhase - this.orderDelay * increment * cycle;
-    const bands = this.orderBands;
-    let k = 0;
-    while (k < 3 && rpm > bands[k+1]) k++;
-    const t = Math.min(1, Math.max(0, (rpm-bands[k])/(bands[k+1]-bands[k])));
-    const mix = t*t*(3-2*t);
-    const air = Math.min(1, Math.max(0, 2.6*charge + .7*load)) * (1-this.overrun);
-    // Follow combustion and individual cuts within a fraction of a firing interval.
-    this.orderPressure += (this.orderTarget-this.orderPressure)*Math.min(1,increment*38);
-    let wave = this.orderTrace(table, phase, k, mix, air);
-    if (this.orderFade > 0) {
-      this.orderFade = Math.max(0, this.orderFade - increment);
-      const u = 1 - this.orderFade;
-      const w = u*u*(3-2*u);
-      const next = this.orderTrace(table, phase + this.orderSkip, k, mix, air);
-      // Correlated pulses need less compensation than independent recordings.
-      wave = (wave + (next-wave)*w) * (1 + .42*w*(1-w));
-      if (!this.orderFade) this.orderPhase = (this.orderPhase + this.orderSkip) % size;
-    }
-    return wave * this.orderPressure;
-  }
   motorMode(hz, bandwidth) {
     const [a, b, loss] = this.resonator(hz, bandwidth);
     return {a, b, gain: Math.sqrt(loss), x1: 0, x2: 0, y1: 0, y2: 0};
@@ -3032,7 +2973,6 @@ class MotorSynth {
           * config.weights[event] * jitter * pulseGain;
         // Combustion pressure excites the mounts on every engine; opposed banks add a small rocking couple.
         const bankRock = config.vEngine || config.flatEngine ? (config.banks[event] ? -1 : 1) : 0;
-        if (this.orderSize) this.orderTarget = Math.min(1.8, pulse * (1.95 + .65*load));
         this.mountFast += pulse * (1 + .12 * bankRock) * this.mountFastAlpha;
         this.blockPressure += pulse * (1 - .85 * this.overrun);
         // Compression and combustion excite the block even on overrun.
@@ -3052,7 +2992,6 @@ class MotorSynth {
           .00105 * idleInfluence * idleInfluence + .00048 * this.overrun) *
           Math.max(.12, config.cycleVariation ?? .14);
         const transit = Math.max(2, (this.headerDelay[event] + (crossedHeader ? this.rate * .00029 : 0)) * Math.sqrt(this.delayScale) + flameJitter);
-        if (this.orderSize) this.orderDelayTarget = Math.max(2, transit + this.rate * .00032 * drift[event]);
         const returnDrive = Math.max(-3, Math.min(3, bank.returnPressure * 3));
         const returnSquared = returnDrive * returnDrive;
         const backPressure = 1 - .18 * returnDrive * (27 + returnSquared) / (27 + 9 * returnSquared);
@@ -3877,7 +3816,6 @@ class MotorSynth {
       // The crank and engine mounts radiate a low-frequency rumble outside
       // the car too; keep it in the front engine source, separate from exhaust.
       outsideFront += .20 * mountSound;
-      const orderWave = this.orderSize ? this.f8Pressure(config.f8Orders, increment, rpm, charge, load) : 0;
       let engineSample = 0, exhaustSample = 0;
       for (let side = 0; side < 2; side++) {
         const other = banks[1 - side];
@@ -3887,10 +3825,6 @@ class MotorSynth {
         const farBurst = other.burstRadiation[position];
         let exhaustPulse = (.585 + width) * (bank.fundamental + bank.formant + 17 * nearBurst)
           + (.585 - width) * (other.fundamental + other.formant + 17 * farBurst);
-        if (this.orderSize) {
-          // Replace only the periodic component. Keep pressure releases in their own bank.
-          exhaustPulse = orderWave + 17*((.585+width)*nearBurst + (.585-width)*farBurst);
-        }
         // Optional bounded reflections for a mid-pipe chamber followed by a
         // rear silencer. Times are acoustic round trips in milliseconds.
         // With both mixes at zero the previous signal path is unchanged.
@@ -5661,8 +5595,6 @@ function getAudioConfig(engine) {
     vEngine: engine.layout === "v" ? 1 : 0,
     flatEngine: engine.layout === "flat",
     v6Character: engine.layout === "v" && engine.cylinders === 6 ? 1 : 0,
-    f8Orders: engine.id === "ferrari-f8-tributo" && engine.cylinders === 8 && engine.cycle === 4
-      ? f8RevBuffer?.getChannelData(0) : undefined,
     stockS55: engine.id === "f80-m3-competition",
     s85Stock: engine.id === "e60-m5-s85" && engine.aspiration === "na",
     s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
@@ -7077,18 +7009,16 @@ let pauseAudioTimer;
 let startup = null;
 let startupPreview = null;
 let starterSample = null;
-let f8StartBuffer, f8RevBuffer;
+let f8StartBuffer;
 async function prepareF8Start(profile) {
-  if (profile.id !== "ferrari-f8-tributo" || starterSample) return;
-  async function decode(name) {
-    const response = await fetch(name);
+  if (profile.id !== "ferrari-f8-tributo" || starterSample || f8StartBuffer) return;
+  try {
+    const response = await fetch("./f8-start-idle.wav");
     if (!response.ok) throw new Error(response.statusText);
-    return audio.context.decodeAudioData(await response.arrayBuffer());
+    f8StartBuffer = await audio.context.decodeAudioData(await response.arrayBuffer());
+  } catch (error) {
+    console.warn("F8 啟動錄音讀取失敗，改用模擬啟動聲", error);
   }
-  await Promise.all([
-    f8StartBuffer || decode("./f8-start-idle.wav").then(b => f8StartBuffer = b).catch(console.warn),
-    f8RevBuffer || decode("./f8-orders.wav?v=2").then(b => f8RevBuffer = b).catch(console.warn),
-  ]);
 }
 
 let starterSource = null;
@@ -7585,12 +7515,15 @@ function mixF8Idle(clip, state) {
   const rpm = state.rpm;
   const idle = 850 + 50 * (state.coldIdleMix ?? 0);
   const ready = clip.driving || age >= 2.6;
-  const rise = clamp((rpm - idle - 85) / 310, 0, 1);
-  const blend = state.solo ? 1 : ready ? rise * rise * (3 - 2 * rise) : 0;
-  const rate = ready ? clamp(rpm / idle, .88, 1.55) : 1;
-  clip.source.playbackRate.setTargetAtTime(rate, now, .018);
-  clip.envelope.gain.setTargetAtTime(.8 * Math.cos(blend * Math.PI / 2), now, .024);
-  audio.motorMix.gain.setTargetAtTime(Math.sin(blend * Math.PI / 2), now, .024);
+  // Preserve the recorded flare. After take-off, return only at settled idle.
+  if (ready && rpm >= idle + 90) clip.offIdle = true;
+  if (rpm <= idle + 35 && (state.throttle ?? 0) < .05) clip.offIdle = false;
+  const live = Boolean(state.solo || clip.offIdle);
+  if (live === Boolean(clip.live)) return;
+  clip.live = live;
+  const fade = live ? .024 : .045;
+  clip.envelope.gain.setTargetAtTime(live ? 0 : .8, now, fade);
+  audio.motorMix.gain.setTargetAtTime(live ? 1 : 0, now, fade);
 }
 
 function beginStartup(profile, coldness, enrichment = coldness) {
