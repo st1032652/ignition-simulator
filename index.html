@@ -2431,6 +2431,9 @@ class MotorSynth {
     this.s54IntakeFast = 0;
     this.s54IntakeAlpha = 1 - this.decay(370);
     this.s54IntakeFastAlpha = 1 - this.decay(1050);
+    this.mountFast = this.mountSlow = this.mountBody = 0;
+    this.mountFastAlpha = 1 - this.decay(145);
+    this.mountSlowAlpha = 1 - this.decay(32);
     this.blockPressure = 0;
     this.blockRelease = this.decay(330);
     this.blockMode = this.motorMode(165, 125);
@@ -2968,6 +2971,8 @@ class MotorSynth {
         const pressure = note + (motored - note) * this.overrun;
         const pulse = ((cut ? .057 * (config.cutGain ?? .68) : pressure) * this.ignition + roughStart)
           * config.weights[event] * jitter * pulseGain;
+        // Opposing V8 banks rock the mounts in opposite directions.
+        if (config.f90Cabin) this.mountFast += (config.banks[event] ? -1 : 1) * pulse * this.mountFastAlpha;
         this.blockPressure += pulse * (1 - .85 * this.overrun);
         // Compression and combustion excite the block even on overrun.
         if (!config.s54Stock) for (const mode of this.engineRadiation) mode.impulse += pulse;
@@ -3803,6 +3808,13 @@ class MotorSynth {
       // Short, dense pulses at high firing rates need less gain per event.
       const density = rpm * config.banks.length * this.cyclesPerRpm * this.rate;
       const level = (config.f90HotV ? 1.76 + .35 * Math.min(1, charge) : 1.83) / Math.sqrt(1 + density * .0078);
+      let mountSound = 0;
+      if (config.f90Cabin) {
+        this.mountFast *= 1 - this.mountFastAlpha;
+        this.mountBody += (this.mountFast - this.mountBody) * this.mountFastAlpha;
+        this.mountSlow += (this.mountBody - this.mountSlow) * this.mountSlowAlpha;
+        mountSound = (this.mountBody - this.mountSlow) * this.rate * .006 * Math.min(1, 4900 / Math.max(1, rpm));
+      }
       let engineSample = 0, exhaustSample = 0;
       for (let side = 0; side < 2; side++) {
         const other = banks[1 - side];
@@ -3955,7 +3967,7 @@ class MotorSynth {
         rs.y2 = rs.y1; rs.y1 = shellOut;
         const insideRear = (cabinPath.lining * cabinExhaustGain * rearLeak +
           boomOut * .045 * (1 - .45 * this.raceWet) + shellOut * .016 * this.raceWet) * outGain;
-        const insideEngine = (blockRadiation * cabinMechanicalGain * (1 + .35 * this.raceWet) +
+        const insideEngine = (mountSound * cabinMechanicalGain + blockRadiation * cabinMechanicalGain * (1 + .35 * this.raceWet) +
           cabinPath.structure * cabinMechanicalGain * (.34 + .42 * Math.min(1,charge) + .35 * this.raceWet) +
           insideFront * inGain) * (1 - .24 * this.cabinCut);
         // Engine bay: strong intake/mechanical + block & near-field header pulse, while rear tailpipe arrives ~11.5 ms later & air-absorbed.
@@ -5033,7 +5045,8 @@ const stockEngines = [
       crossPipe:2,pipes:[.0047,.00495],pipeDiameter:78,body:104,bodyMix:1.36,rasp:345,raspMix:1.18,
       edge:.38,pulseLength:.98,decay:76,turbineLoss:.38,twinTurbineModel:1,twinScroll:1,downpipeWhistle:.10,titaniumWall:0,turbo:.86,
       mechanical:.18,cycleVariation:.16,idleJitter:.05,pipeDamping:.24,pipeReflection:.52,pipeReturn:.34,
-      mufflerHz:6200,closedMufflerHz:1050,highRpmSoftening:.18,independentOutlets:1,openOutletHz:5800,cabinFilter:1520,cabinExhaustGain:.80,
+      mufflerHz:6200,closedMufflerHz:1050,highRpmSoftening:.18,independentOutlets:1,openOutletHz:5800,cabinFilter:620,cabinExhaustGain:1.04,
+      cabinMechanicalGain:.96,cabinIntakeGain:1.15,
       intakeHz:820,intakeBass:.14,spoolBase:540,spoolSlope:900,spoolGrain:.18,blowoff:.92,
       inductionRush:.32,eqBass:.9,eqMid:2.2,eqTreble:1.4,highPass:36,
       valveType:2,valveDefault:1,valveClosed:.56,valveOpen:1.24,intake:.66,exhaustLevel:1.06},
@@ -5551,6 +5564,7 @@ function getAudioConfig(engine) {
     v12Na: engine.layout === "v" && engine.cylinders === 12 && engine.aspiration === "na",
     f140Natural: engine.id === "ferrari-812-competizione",
     temerarioNatural: engine.id === "lamborghini-temerario",
+    f90Cabin: engine.id === "f90-m5-s63",
     f90HotV: (engine.id === "f90-m5-s63" || engine.id === "f10-m5-s63tu") && engine.layout === "v" && engine.cylinders === 8 &&
       engine.aspiration === "turbo" && !!engine.audio.twinTurbineModel,
     formula: engine.vehicle.gearboxType === Gearbox.F1,
