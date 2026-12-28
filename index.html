@@ -7381,6 +7381,7 @@ function selectEngine(index) {
   }
   saveDistance();
   engine = engines[index];
+  gaugeSelector.value = "auto";
   driverIntent = newDriverIntent();
   try { localStorage.setItem("ignition.lastCar", engine.id); } catch {}
   savedTrip = 0;
@@ -8961,18 +8962,9 @@ function drawF90Gauge(maximum){
 const gaugeSelector = $("gaugeTheme");
 // Canvas text needs an explicit font load because the face is not used by DOM text.
 document.fonts?.load("32px Michroma").catch(() => {});
-try {
-  let saved = localStorage.getItem("ignition:gauge-theme");
-  if (saved === "gt3rs-track") {
-    saved = "gt3rs";
-    gaugeSelector.value = saved;
-    localStorage.setItem("ignition:gauge-theme", saved);
-  }
-  if (Array.from(gaugeSelector.options).some(option=>option.value===saved)) gaugeSelector.value = saved;
-} catch {}
-gaugeSelector.addEventListener("change", () => {
-  try { localStorage.setItem("ignition:gauge-theme", gaugeSelector.value); } catch {}
-});
+// Manual overrides last only until the next vehicle selection.
+gaugeSelector.value = "auto";
+gaugeSelector.autocomplete = "off";
 
   // Squared, wide instrument numerals drawn on a common 32 by 36 grid.
   const g80Glyphs=[
