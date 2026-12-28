@@ -16397,7 +16397,9 @@ function assembleMotor(p,spec,outer){
           vec3 direction=(modelViewMatrix*vec4(0.0,0.0,-1.0,0.0)).xyz;
           flowDirection=normalize(vec2(direction.x,-direction.y)+vec2(0.0001));
           gl_Position=projectionMatrix*mv;
-          gl_PointSize=clamp(particleSize*pixelScale/max(0.1,-mv.z),1.5,220.0);
+          // Keep small exhaust droplets legible when zoomed in without letting
+          // a single particle balloon into a screen-sized smoke blob.
+          gl_PointSize=clamp(particleSize*pixelScale/max(0.1,-mv.z),1.5,64.0);
           opacity=particleAlpha;
           vHeat=particleHeat;
         }`,
@@ -16629,14 +16631,16 @@ function assembleMotor(p,spec,outer){
         const ageP=1-q.life/q.total;
         position.setXYZ(i,q.x,q.y,q.z);
         if(q.spark){
-          size.setX(i,port.r*(.35+(1-ageP)*.4));
-          alpha.setX(i,(1-ageP)*.95);
+          size.setX(i,port.r*(.22+(1-ageP)*.24));
+          alpha.setX(i,(1-ageP)*.78);
           heat.setX(i,1.4);
         }else{
-          size.setX(i,port.r*(.85+ageP*5));
+          // Vapor droplets stay below the outlet's diameter and spread as a
+          // fine plume rather than growing into overlapping opaque puffs.
+          size.setX(i,port.r*(.12+ageP*.38));
           // Vapour appears after mixing with ambient air and fades as it spreads.
           const mixing=clamp(ageP*7,0,1);
-          alpha.setX(i,(.19+.045*rate)*condensation*mixing*(1-ageP)**1.7);
+          alpha.setX(i,(.12+.025*rate)*condensation*mixing*(1-ageP)**1.7);
           heat.setX(i,0);
         }
       }else {size.setX(i,1);alpha.setX(i,0);heat.setX(i,0);}
