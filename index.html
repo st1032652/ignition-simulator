@@ -2327,6 +2327,9 @@ class MotorSynth {
     this.untilEvent = phases[0];
     this.orderPhase = this.orderPressure = this.orderTarget = 0;
     this.orderDelay = this.orderDelayTarget = 0;
+    this.orderCountdown = 3;
+    this.orderSkip = 0;
+    this.orderFade = 0;
     this.orderSize = config.f8Orders ? Math.floor(config.f8Orders.length / 10) : 0;
     this.orderBands = [1200,1900,3000,4100,5500];
     // Intake events follow crank angle, not a timer computed at the old RPM.
@@ -2738,27 +2741,50 @@ class MotorSynth {
     const v = table[base + index];
     return v + fraction * (table[base + next] - v);
   }
-  f8Pressure(table, increment, rpm, charge, load) {
+  orderTrace(table, phase, k, mix, air) {
     const size = this.orderSize;
-    this.orderPhase += increment * size / 16;
-    if (this.orderPhase >= size) this.orderPhase -= size;
-    // Vary arrival time with each runner and flame front, without drifting off crank speed.
-    this.orderDelay += (this.orderDelayTarget-this.orderDelay)*Math.min(1,increment*20);
-    let phase = this.orderPhase - this.orderDelay * increment * size / 16;
+    if (phase >= size) phase -= size;
     if (phase < 0) phase += size;
     const i = Math.floor(phase), j = i+1 === size ? 0 : i+1;
     const f = phase - i;
+    const on = this.orderSample(table,k,i,j,f)*(1-mix) + this.orderSample(table,k+1,i,j,f)*mix;
+    const off = this.orderSample(table,k+5,i,j,f)*(1-mix) + this.orderSample(table,k+6,i,j,f)*mix;
+    return off + (on-off)*air;
+  }
+  f8Pressure(table, increment, rpm, charge, load) {
+    const size = this.orderSize;
+    const cycle = size / 16;
+    this.orderPhase += increment * cycle;
+    if (this.orderPhase >= size) this.orderPhase -= size;
+    // Move only by whole 720-degree cycles so no cylinders change firing phase.
+    // Vary the run length to avoid a repeating accent at a held throttle.
+    this.orderCountdown -= increment;
+    if (this.orderCountdown <= 0) {
+      this.orderSkip = (2 + Math.floor(this.random()*12)) * cycle;
+      this.orderCountdown += 2 + Math.floor(this.random()*4);
+      this.orderFade = 1;
+    }
+    this.orderDelay += (this.orderDelayTarget-this.orderDelay)*Math.min(1,increment*20);
+    const phase = this.orderPhase - this.orderDelay * increment * cycle;
     const bands = this.orderBands;
     let k = 0;
     while (k < 3 && rpm > bands[k+1]) k++;
     const t = Math.min(1, Math.max(0, (rpm-bands[k])/(bands[k+1]-bands[k])));
     const mix = t*t*(3-2*t);
-    const on = this.orderSample(table,k,i,j,f)*(1-mix) + this.orderSample(table,k+1,i,j,f)*mix;
-    const off = this.orderSample(table,k+5,i,j,f)*(1-mix) + this.orderSample(table,k+6,i,j,f)*mix;
     const air = Math.min(1, Math.max(0, 2.6*charge + .7*load)) * (1-this.overrun);
     // Follow combustion and individual cuts within a fraction of a firing interval.
     this.orderPressure += (this.orderTarget-this.orderPressure)*Math.min(1,increment*38);
-    return (off + (on-off)*air) * this.orderPressure;
+    let wave = this.orderTrace(table, phase, k, mix, air);
+    if (this.orderFade > 0) {
+      this.orderFade = Math.max(0, this.orderFade - increment);
+      const u = 1 - this.orderFade;
+      const w = u*u*(3-2*u);
+      const next = this.orderTrace(table, phase + this.orderSkip, k, mix, air);
+      // Correlated pulses need less compensation than independent recordings.
+      wave = (wave + (next-wave)*w) * (1 + .42*w*(1-w));
+      if (!this.orderFade) this.orderPhase = (this.orderPhase + this.orderSkip) % size;
+    }
+    return wave * this.orderPressure;
   }
   motorMode(hz, bandwidth) {
     const [a, b, loss] = this.resonator(hz, bandwidth);
