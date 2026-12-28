@@ -3786,7 +3786,7 @@ class MotorSynth {
       // the car. Keep this separate from cabin pickup and exhaust-only solo.
       const mechanicalLeak = config.f90HotV ? .38 + 1.7 * idleInfluence ** 2 + .55 * pistonSpeed * pistonSpeed : .27;
       const exteriorIntakeGain = config.s54Stock ? .24 + .34 * this.throttle * load : .24;
-      const outsideFront = bite*.65+intake * (exteriorIntakeGain * frontDetail) +
+      let outsideFront = bite*.65+intake * (exteriorIntakeGain * frontDetail) +
         mechanical * mechanicalLeak + gearbox * .16;
       const insideFront = bite + this.intakeCabin * cabinIntakeGain *
         (.22 + .18 * Math.min(1, charge) + .10 * this.raceWet) +
@@ -3813,6 +3813,9 @@ class MotorSynth {
       this.mountBody += (this.mountFast - this.mountBody) * this.mountFastAlpha;
       this.mountSlow += (this.mountBody - this.mountSlow) * this.mountSlowAlpha;
       const mountSound = (this.mountBody - this.mountSlow) * this.rate * .006 * Math.min(1, 4900 / Math.max(1, rpm));
+      // The crank and engine mounts radiate a low-frequency rumble outside
+      // the car too; keep it in the front engine source, separate from exhaust.
+      outsideFront += .20 * mountSound;
       let engineSample = 0, exhaustSample = 0;
       for (let side = 0; side < 2; side++) {
         const other = banks[1 - side];
