@@ -2462,6 +2462,10 @@ class MotorSynth {
       const raspScale = config.bankResonance ? (side ? .945 : 1.04) : 1;
       const shellScale = config.bankResonance ? (side ? 1.032 : .972) : 1;
       bank.chamber = this.acousticMode(config.body * bodyScale, config.decay);
+      if (config.f154) {
+        bank.f154Body = this.acousticMode(112 * bodyScale, 82);
+        bank.f154Merge = this.acousticMode(258 * raspScale, 152);
+      }
       if (config.f90HotV) bank.rearCavity = this.acousticMode(48 * bodyScale, 17);
       if (config.s65NaV8) bank.s65RearCavity = this.acousticMode(58 * bodyScale, 28);
       if (config.v12Na) bank.v12Chest = this.acousticMode(118 * bodyScale, 92);
@@ -3505,6 +3509,22 @@ class MotorSynth {
         const ring = this.excite(bank.collector, reflected);
         const shell = this.excite(bank.shell, reflected);
         const overrunDamp = 1 - .68 * this.overrun;
+        if (config.f154) {
+          // Pressure-driven silencer and collector responses. Let the firing
+          // frequency move through both bands as gas flow changes.
+          const body = this.excite(bank.f154Body, reflected);
+          const merge = this.excite(bank.f154Merge, transmitted);
+          const speed = Math.min(1, pistonSpeed * 1.9);
+          const gas = Math.min(1, charge + .3 * tip);
+          const lift = this.overrun;
+          const low = (5.4 - 4.4 * speed + 2.6 * lift) * body;
+          const mid = (1.1 + 5.4 * speed * speed + 3.1 * gas) * (1 - .36 * lift) * merge;
+          const branch = balance * (1 + (side ? -1 : 1) * (.06 + .32 * lift));
+          bank.fundamental = (transmitted * (1.2 + gas) + (low + mid) * config.bodyMix) * branch;
+          const shear = this.exhaustTurbulence * Math.abs(transmitted) * (1.5 + gas + speed + 5 * lift);
+          bank.formant = (ring * .55 + edge * (.64 + .5 * gas) + shear) * config.raspMix * balance;
+          continue;
+        }
         if (config.f90HotV) {
           // Calibrated to real stock F90 M5 S63B44T4 spectral balance:
           // Idle: deep 48 Hz rear silencer rumble (~80% below 80 Hz);
@@ -3937,7 +3957,10 @@ class MotorSynth {
         const machShear = jetBand * frontSlope * gasEnergy * gasEnergy *
           (config.exhaustFlow ?? .40) * valveFlow * (1 - .55 * this.overrun) *
           (config.s54Stock ? .15 : config.temerarioNatural ? .58 : .82) * (config.exhaustShear ?? 1);
-        const shaped = raw + idleFullness + machShear;
+        // F154 outlet turbulence follows the pulse envelope even on closed-throttle lift.
+        const f154Jet = config.f154 ? jetBand * Math.abs(raw) * valveFlow *
+          (.045 + .12 * charge + .18 * this.overrun) : 0;
+        const shaped = raw + idleFullness + machShear + f154Jet;
         const signal = this.hp * (this.highpass[side] + shaped - this.previous[side]);
         this.previous[side] = shaped;
         this.highpass[side] = signal;
@@ -5378,7 +5401,7 @@ const stockEngines = [
       edge:.38,decay:84,pulseLength:.68,pipeDamping:.22,pipeReflection:.46,pipeReturn:.28,
       twinTurbineModel:1,twinScroll:1,turbineLoss:.39,turbo:.86,blowoff:.46,
       valveType:2,valveDefault:1,valveClosed:.58,valveOpen:1.18,openOutletHz:7400,closedMufflerHz:1350,
-      intakeHz:800,intake:.94,mechanical:.19,cabinFilter:1240,cabinIntakeGain:1.18,
+      intakeHz:800,intake:.94,mechanical:.19,cabinFilter:1240,overrunLevel:.54,cabinIntakeGain:1.18,
       cabinMechanicalGain:.94,cabinExhaustGain:.76,highPass:30,lowPass:12000,stereo:.46}
   }),
   stockEngine({
@@ -5600,6 +5623,7 @@ function getAudioConfig(engine) {
     s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
     s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
     v12Na: engine.layout === "v" && engine.cylinders === 12 && engine.aspiration === "na",
+    f154: engine.id === "ferrari-f8-tributo" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "turbo",
     f140Natural: engine.id === "ferrari-812-competizione",
     temerarioNatural: engine.id === "lamborghini-temerario",
     f90HotV: (engine.id === "f90-m5-s63" || engine.id === "f10-m5-s63tu") && engine.layout === "v" && engine.cylinders === 8 &&
