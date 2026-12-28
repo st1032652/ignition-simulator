@@ -7024,7 +7024,7 @@ async function prepareF8Start(profile) {
 }
 
 // Four phase-normalized loops at 2400 rpm: low/high acceleration, then low/high lift.
-function startF8Layers(now) {
+function startF8Layers(now, output) {
   if (!f8RevBuffer) return [];
   const boundaries = [0,24066,78709,111611,175676];
   return boundaries.slice(0,4).map((offset,i) => {
@@ -7036,8 +7036,7 @@ function startF8Layers(now) {
     source.loopStart = offset / 32000;
     source.loopEnd = (boundaries[i+1] - 1) / 32000;
     source.connect(gain);
-    gain.connect(audio.stereoGain);
-    gain.connect(audio.spatialSources[0]);
+    gain.connect(output);
     source.onended = () => { source.disconnect(); gain.disconnect(); };
     source.start(now, source.loopStart);
     return {source, gain};
@@ -7538,48 +7537,35 @@ function mixF8Idle(clip, state, position, valve) {
   const now = audio.context.currentTime;
   const age = now - clip.startTime;
   if (age < .8) return;
-  const smooth = x => {
-    const v = clamp(x, 0, 1);
-    return v * v * (3 - 2 * v);
-  };
-  // Preserve the recorded flare at its native speed until the driver takes over.
   const rpm = state.rpm;
-  const pedal = clamp(state.throttle ?? 0, 0, 1);
-  const halfPi = Math.PI / 2;
-  const follow = clip.driving ? 1 : smooth((age - 2.6) / .8);
   const idle = 850 + 50 * (state.coldIdleMix ?? 0);
-  // Keep the idle bed until the crank actually accelerates, even on a pedal step.
-  const rise = smooth((rpm - idle - 40) / 740);
-  const rev = follow * rise;
+  const pedal = clamp(state.throttle ?? 0, 0, 1);
   const charge = clamp(state.charge ?? pedal, 0, 1);
-  const tip = follow * Math.max(0, pedal - charge);
-  const rate = 1 + follow * (clamp(rpm / idle, .88, 1.55) - 1);
-  clip.source.playbackRate.setTargetAtTime(rate, now, .045);
-  const cabin = position === "cabin" || position === "race";
-  const lift = clamp(state.overrun ?? 0, 0, 1);
-  const drive = smooth((.35 * pedal + .65 * charge - .02) / .39) * (1 - lift);
-  const high = smooth((rpm - 2100) / 1600);
+  const demand = (.35 * pedal + .65 * charge) * (1 - clamp(state.overrun ?? 0, 0, 1));
+  // Hysteresis selects one voice even when RPM or throttle sits at a boundary.
+  const ready = clip.driving || age >= 2.6;
+  clip.revving = ready && rpm > idle + (clip.revving ? 180 : 350);
+  clip.high = rpm > (clip.high ? 2670 : 3000);
+  clip.lift = demand < (clip.lift ? .16 : .065);
+  clip.upper = rpm > (clip.upper ? 4650 : 5100);
+  const live = Boolean(state.solo || (clip.revving && (clip.upper || !clip.layers.length)));
+  const selected = live || !clip.revving ? -1 : (clip.lift ? 2 : 0) + Number(clip.high);
   const cut = clamp(Math.max(state.shiftCut ?? 0, state.launchCut ?? 0,
     state.limiter ? 1 : 0, 1 - (state.ignition ?? 1)), 0, 1);
-  // Let the firing model carry the upper range and interrupted combustion.
-  // Fade recordings out while their speed still tracks the crank.
-  const upper = smooth((rpm - 3650) / 2500);
-  const base = cabin ? .56 : position === "front" ? .62 : .24;
-  const live = 1 - (1 - base) * (1 - upper) * (1 - cut);
-  const angle = halfPi * (clip.layers.length ? live : 1);
-  const blend = rev * halfPi;
-  const tau = cut > .05 ? .009 : .035;
-  clip.envelope.gain.setTargetAtTime(state.solo ? 0 : .8 * Math.cos(blend), now, tau);
-  const engineGain = Math.sin(blend) * Math.sin(angle) + .24 * tip * Math.cos(blend);
-  audio.motorMix.gain.setTargetAtTime(state.solo ? 1 : Math.min(1, engineGain), now, tau);
-  const recorded = state.solo ? 0 : Math.cos(angle) * Math.sin(blend) * (.68 + .32 * valve);
+  const cabin = position === "cabin" || position === "race";
+  clip.output.frequency.setTargetAtTime(cabin ? 1350 : position === "front" ? 5500 : 16000, now, .04);
+  const rate = ready ? clamp(rpm / idle, .88, 1.55) : 1;
+  clip.source.playbackRate.setTargetAtTime(rate, now, .018);
+  // Only crossfade in time. Holding a partial pedal must never hold a second pitch.
+  const tau = .016;
+  clip.envelope.gain.setTargetAtTime(!clip.revving && !live ? .8 : 0, now, tau);
+  audio.motorMix.gain.setTargetAtTime(live ? 1 : 0, now, tau);
+  const level = clip.lift ? .63 : .78 + .48 * pedal + .23 * clamp(state.load ?? 0, 0, 1);
+  const volume = level * (.68 + .32 * valve) * (1 - .9 * cut);
   for (let i = 0; i < clip.layers.length; i++) {
     const layer = clip.layers[i];
-    const band = i % 2 ? Math.sin(high * halfPi) : Math.cos(high * halfPi);
-    const load = i < 2 ? Math.sin(drive * halfPi) : Math.cos(drive * halfPi);
-    const level = i < 2 ? .78 + .48 * pedal + .23 * clamp(state.load ?? 0, 0, 1) : .63;
     layer.source.playbackRate.setTargetAtTime(clamp(rpm / 2400, .34, 2.6), now, .018);
-    layer.gain.gain.setTargetAtTime(recorded * band * load * level, now, tau);
+    layer.gain.gain.setTargetAtTime(i === selected ? volume : 0, now, tau);
   }
 }
 
@@ -7616,15 +7602,29 @@ function beginStartup(profile, coldness, enrichment = coldness) {
       envelope.gain.linearRampToValueAtTime(0, now + sample.duration);
     }
     source.connect(envelope);
-    envelope.connect(audio.stereoGain);
-    envelope.connect(audio.spatialSources[0]);
+    if (builtin) {
+      // This stereo recording already includes the microphone perspective.
+      envelope.connect(audio.gain);
+    } else {
+      envelope.connect(audio.stereoGain);
+      envelope.connect(audio.spatialSources[0]);
+    }
     source.onended = () => {
       source.disconnect();
       envelope.disconnect();
+      output?.disconnect();
       if (starterSource?.source === source) starterSource = null;
     };
     source.start(now);
-    starterSource = {source, envelope, builtin: Boolean(builtin), startTime, layers: builtin ? startF8Layers(now) : []};
+    const output = builtin ? audio.context.createBiquadFilter() : null;
+    if (output) {
+      output.type = "lowpass";
+      output.frequency.value = 16000;
+      output.Q.value = -3;
+      output.connect(audio.gain);
+    }
+    starterSource = {source, envelope, builtin: Boolean(builtin), startTime, output,
+      layers: builtin ? startF8Layers(now, output) : []};
   }
   return {
     age: 0, startTime, caught: false, profile, coldness, enrichment,
