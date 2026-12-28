@@ -3521,9 +3521,12 @@ class MotorSynth {
           const low = (5.4 - 4.4 * speed + 2.6 * lift) * body;
           const mid = (1.1 + 5.4 * speed * speed + 3.1 * gas) * (1 - .36 * lift) * merge;
           const branch = balance * (1 + (side ? -1 : 1) * (.06 + .32 * lift));
-          bank.fundamental = (transmitted * (1.2 + gas) + (low + mid) * config.bodyMix) * branch;
+          // Match the recorded idle level and keep the first throttle pulse
+          // from dipping as the modeled exhaust takes over.
+          const handoffGain = 1.10 + .27 * Math.min(1, tip / .18);
+          bank.fundamental = (transmitted * (1.2 + gas) + (low + mid) * config.bodyMix) * branch * handoffGain;
           const shear = this.exhaustTurbulence * Math.abs(transmitted) * (1.5 + gas + speed + 5 * lift);
-          bank.formant = (ring * .55 + edge * (.64 + .5 * gas) + shear) * config.raspMix * balance;
+          bank.formant = (ring * .55 + edge * (.64 + .5 * gas) + shear) * config.raspMix * balance * handoffGain;
           continue;
         }
         if (config.f90HotV) {
