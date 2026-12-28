@@ -7530,11 +7530,11 @@ function postEngineState(state) {
   motion.exhaustValve = valve;
   const rearEngine = profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
   audio.setSpatialPosition(position,rearEngine);
-  if (starterSource?.builtin && state.on) mixF8Idle(starterSource, state, position);
+  if (starterSource?.builtin && state.on) mixF8Idle(starterSource, state, position, valve);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
 }
 
-function mixF8Idle(clip, state, position) {
+function mixF8Idle(clip, state, position, valve) {
   const now = audio.context.currentTime;
   const age = now - clip.startTime;
   if (age < .8) return;
@@ -7548,31 +7548,39 @@ function mixF8Idle(clip, state, position) {
   const halfPi = Math.PI / 2;
   const follow = clip.driving ? 1 : smooth((age - 2.6) / .8);
   const idle = 850 + 50 * (state.coldIdleMix ?? 0);
-  const rise = smooth((rpm - idle - 40) / 820);
-  const rev = follow * Math.max(rise, smooth((pedal - .04) / .68));
-  const rate = 1 + follow * (clamp(rpm / idle, .88, 1.38) - 1);
-  clip.source.playbackRate.setTargetAtTime(rate, now, .09);
+  // Keep the idle bed until the crank actually accelerates, even on a pedal step.
+  const rise = smooth((rpm - idle - 40) / 740);
+  const rev = follow * rise;
+  const charge = clamp(state.charge ?? pedal, 0, 1);
+  const tip = follow * Math.max(0, pedal - charge);
+  const rate = 1 + follow * (clamp(rpm / idle, .88, 1.55) - 1);
+  clip.source.playbackRate.setTargetAtTime(rate, now, .045);
   const cabin = position === "cabin" || position === "race";
-  const drive = smooth((pedal - .02) / .39) * (1 - clamp(state.overrun ?? 0, 0, 1));
+  const lift = clamp(state.overrun ?? 0, 0, 1);
+  const drive = smooth((.35 * pedal + .65 * charge - .02) / .39) * (1 - lift);
   const high = smooth((rpm - 2100) / 1600);
-  // Keep the same recorded load and coast paths through redline.
-  const model = clip.layers.length ? (cabin ? .46 : .12) : 1;
-  const angle = halfPi * (state.solo ? 1 : rev * model);
-  const recorded = Math.cos(angle);
-  const blend = clip.layers.length ? rev * halfPi : 0;
-  // Smooth every path on the same audio clock, including quick throttle reversals.
-  const tau = .055;
-  clip.envelope.gain.setTargetAtTime(.8 * recorded * Math.cos(blend), now, tau);
-  audio.motorMix.gain.setTargetAtTime(Math.sin(angle), now, tau);
+  const cut = clamp(Math.max(state.shiftCut ?? 0, state.launchCut ?? 0,
+    state.limiter ? 1 : 0, 1 - (state.ignition ?? 1)), 0, 1);
+  // Let the firing model carry the upper range and interrupted combustion.
+  // Fade recordings out while their speed still tracks the crank.
+  const upper = smooth((rpm - 3650) / 2500);
+  const base = cabin ? .56 : position === "front" ? .62 : .24;
+  const live = 1 - (1 - base) * (1 - upper) * (1 - cut);
+  const angle = halfPi * (clip.layers.length ? live : 1);
+  const blend = rev * halfPi;
+  const tau = cut > .05 ? .009 : .035;
+  clip.envelope.gain.setTargetAtTime(state.solo ? 0 : .8 * Math.cos(blend), now, tau);
+  const engineGain = Math.sin(blend) * Math.sin(angle) + .24 * tip * Math.cos(blend);
+  audio.motorMix.gain.setTargetAtTime(state.solo ? 1 : Math.min(1, engineGain), now, tau);
+  const recorded = state.solo ? 0 : Math.cos(angle) * Math.sin(blend) * (.68 + .32 * valve);
   for (let i = 0; i < clip.layers.length; i++) {
     const layer = clip.layers[i];
     const band = i % 2 ? Math.sin(high * halfPi) : Math.cos(high * halfPi);
     const load = i < 2 ? Math.sin(drive * halfPi) : Math.cos(drive * halfPi);
-    const level = i < 2 ? .88 + .62 * pedal : .63;
-    layer.source.playbackRate.setTargetAtTime(clamp(rpm / 2400, .34, 3.4), now, .025);
-    layer.gain.gain.setTargetAtTime(recorded * Math.sin(blend) * band * load * level, now, tau);
+    const level = i < 2 ? .78 + .48 * pedal + .23 * clamp(state.load ?? 0, 0, 1) : .63;
+    layer.source.playbackRate.setTargetAtTime(clamp(rpm / 2400, .34, 2.6), now, .018);
+    layer.gain.gain.setTargetAtTime(recorded * band * load * level, now, tau);
   }
-
 }
 
 function beginStartup(profile, coldness, enrichment = coldness) {
