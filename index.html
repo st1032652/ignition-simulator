@@ -4239,7 +4239,8 @@ class EngineAudio {
     const channels = context.createChannelSplitter(4);
     this.spatialChannels = channels;
     this.spatialConnected = false;
-    this.node.connect(channels);
+    this.motorMix = context.createGain();
+    this.node.connect(this.motorMix).connect(channels);
     const stereo = context.createChannelMerger(2);
     channels.connect(stereo, 0, 0);
     channels.connect(stereo, 1, 1);
@@ -5007,6 +5008,7 @@ const temerarioTorqueTargets = [[1000,220],[1500,300],[2500,430],[4000,730],
 const ferrari296Model = {idle:1000,redline:8500,aspiration:"turbo",boostPressure:1.55,boostRpm:3500};
 const ferrari296TorqueTargets = [[1000,220],[1500,310],[2500,450],[3500,600],
   [5000,720],[6250,740],[7000,670],[8000,582],[8500,548]];
+const f8Model = {idle:850,redline:8000,aspiration:"turbo",boostPressure:1.5,boostRpm:3250};
 const stockEngines = [
   stockEngine({
     ...g80Model,
@@ -5356,6 +5358,28 @@ const stockEngines = [
       cabinFilter:1620,cabinExhaustGain:.98,cabinIntakeGain:1.38,cabinMechanicalGain:1.12,
       eqBass:.8,eqMid:1.4,eqTreble:-2.8,eqLowSplit:200,eqHighSplit:1150,highPass:32,lowPass:9200,
       exhaustLevel:.96,overrunLevel:.16,stereo:.54,blowoff:0}
+  }),
+  stockEngine({
+    ...f8Model,id:"ferrari-f8-tributo",name:"Ferrari F8 Tributo · F154 CD 3.9 V8",layout:"v",artwork:null,
+    model:{oilBase:"rear",face:"solid",bankAngle:90,position:"mid",rearCan:"shared",tips:"pair"},
+    cylinders:8,cycle:4,bore:86.5,stroke:83,compression:9.6,boostRise:.18,response:11,
+    gears:[3.334,2.285,1.728,1.369,1.115,.875,.642],final:4.375,
+    torque:[[850,210],[1500,340],[2500,560],[3250,770],[5000,755],[6500,715],[7500,660],[8000,632]]
+      .map(([rpm,t])=>[rpm,t/(1+.72*boostAt(f8Model,rpm))]),
+    vehicle:{...dctVariants[9].tuning,gearboxType:Gearbox.F1DCT,dctVariant:9,gearboxMode:2,
+      gaugeStyle:10,mass:1435,wheel:2.16,wheelbase:2.65,dragArea:.67,downforceArea:.28,
+      frontWeight:.415,cgHeight:.44,grip:12,rearGrip:1.07,driveLayout:1,frontDrive:0,
+      launchRpm:3500,engineInertia:.16,clutchTorque:940,shiftCut:.045,downshiftCut:.07,autoUp:.975},
+    starter:{crankTime:.61,crankRpm:245,flare:840,catchRise:.32,settle:1.04,coldIdle:610,coldHold:9},
+    burble:{threshold:.5,force:.22,chance:.15,shiftChance:.64,shiftForce:.29},
+    audio:{order:[1,5,3,7,4,8,2,6],banks:[0,1,0,1,0,1,0,1],
+      headers:[315,289,277,311,310,282,291,317],weights:[1,.98,1.03,.97,1.01,.99,1.02,.98],
+      crossPipe:1,pipes:[.0038,.004],pipeDiameter:76,body:104,bodyMix:1.38,rasp:620,raspMix:1.13,
+      edge:.38,decay:84,pulseLength:.68,pipeDamping:.22,pipeReflection:.46,pipeReturn:.28,
+      twinTurbineModel:1,twinScroll:1,turbineLoss:.39,turbo:.86,blowoff:.46,
+      valveType:2,valveDefault:1,valveClosed:.58,valveOpen:1.18,openOutletHz:7400,closedMufflerHz:1350,
+      intakeHz:800,intake:.94,mechanical:.19,cabinFilter:1240,cabinIntakeGain:1.18,
+      cabinMechanicalGain:.94,cabinExhaustGain:.76,highPass:30,lowPass:12000,stereo:.46}
   }),
   stockEngine({
     ...ferrari296Model,
@@ -6985,6 +7009,17 @@ let pauseAudioTimer;
 let startup = null;
 let startupPreview = null;
 let starterSample = null;
+let f8StartBuffer;
+async function prepareF8Start(profile) {
+  if (profile.id !== "ferrari-f8-tributo" || starterSample || f8StartBuffer) return;
+  try {
+    const response = await fetch("./f8-start.wav");
+    if (!response.ok) throw new Error(response.statusText);
+    f8StartBuffer = await audio.context.decodeAudioData(await response.arrayBuffer());
+  } catch (error) {
+    console.warn("F8 啟動錄音讀取失敗，改用模擬啟動聲", error);
+  }
+}
 let starterSource = null;
 let starterFileRequest = 0;
 
@@ -6992,6 +7027,10 @@ function stopStarterSample() {
   if (starterSource) {
     const {source, envelope} = starterSource;
     const now = audio.context.currentTime;
+    if (starterSource.builtin) {
+      audio.motorMix.gain.cancelScheduledValues(now);
+      audio.motorMix.gain.setTargetAtTime(1, now, .012);
+    }
     envelope.gain.cancelScheduledValues(now);
     envelope.gain.setTargetAtTime(0, now, .004);
     source.stop(now + .025);
@@ -7070,6 +7109,7 @@ const stockCarLabels = {
   "e46-m3-s54": "E46 M3",
   "e92-m3-s65": "E92 M3",
   "ferrari-812-competizione": "Ferrari 812 Competizione",
+  "ferrari-f8-tributo": "Ferrari F8 Tributo",
   "ferrari-296-gts": "Ferrari 296 GTS",
   "lamborghini-temerario": "Lamborghini Temerario",
   "porsche-911-rsr19": "Porsche 911 RSR-19"
@@ -7461,7 +7501,7 @@ function postEngineState(state) {
   }
   const position = $("listenPosition").value;
   motion.exhaustValve = valve;
-  const rearEngine = profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic";
+  const rearEngine = profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
   audio.setSpatialPosition(position,rearEngine);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
 }
@@ -7472,8 +7512,9 @@ function beginStartup(profile, coldness, enrichment = coldness) {
   if (profile.vehicle.gearboxType === Gearbox.F1) coldness = enrichment = 0;
   postEngineState({rpm: 0, load: 0, on: true, limiter: false, ignition: 0, crank: 0});
   stopStarterSample();
-  const sample = params.recordingMix > 0 ? starterSample : null;
-  const recordingMix = sample ? params.recordingMix : 0;
+  const builtin = profile.id === "ferrari-f8-tributo" && !starterSample && f8StartBuffer;
+  const sample = builtin || (params.recordingMix > 0 ? starterSample : null);
+  const recordingMix = builtin ? 1 : sample ? params.recordingMix : 0;
   const startTime = audio.context.currentTime;
   const overlap = sample ? Math.min(sample.duration * .3, .14) : 0;
   audio.post({kind: "starter", stage: "engage", coldness: enrichment, recorded: Boolean(sample)});
@@ -7485,7 +7526,16 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     const fade = Math.min(.008, sample.duration / 3);
     envelope.gain.setValueAtTime(0, now);
     envelope.gain.linearRampToValueAtTime(.8 * recordingMix, now + fade);
-    envelope.gain.setValueAtTime(.8 * recordingMix, now + sample.duration - overlap * .65);
+    // The F8 clip includes first fire and flare. Run the model in sync underneath.
+    const blendStart = now + sample.duration - (builtin ? .98 : overlap * .65);
+    if (builtin) {
+      const mix = audio.motorMix.gain;
+      mix.cancelScheduledValues(now);
+      mix.setValueAtTime(0, now);
+      mix.setValueAtTime(0, blendStart);
+      mix.linearRampToValueAtTime(1, now + sample.duration);
+    }
+    envelope.gain.setValueAtTime(.8 * recordingMix, blendStart);
     envelope.gain.linearRampToValueAtTime(0, now + sample.duration);
     source.connect(envelope);
     envelope.connect(audio.stereoGain);
@@ -7496,12 +7546,12 @@ function beginStartup(profile, coldness, enrichment = coldness) {
       if (starterSource?.source === source) starterSource = null;
     };
     source.start(now);
-    starterSource = {source, envelope};
+    starterSource = {source, envelope, builtin: Boolean(builtin)};
   }
   return {
     age: 0, startTime, caught: false, profile, coldness, enrichment,
     recorded: Boolean(sample), recordingMix, underDriverControl: false,
-    crankEnd: sample ? sample.duration - overlap : params.relayLead + params.crankTime + params.coldExtra * coldness
+    crankEnd: builtin ? .66 : sample ? sample.duration - overlap : params.relayLead + params.crankTime + params.coldExtra * coldness
   };
 }
 
@@ -7589,6 +7639,7 @@ async function previewStartup(profile, coldness, onEnd, previewMode = "start") {
   clearTimeout(pauseAudioTimer);
   try {
     await audio.initialize();
+    if (previewMode === "start") await prepareF8Start(profile);
     if (startupPreview !== session) return false;
     audio.post({kind: "engine", config: getAudioConfig(profile)});
     audio.volume(100);
@@ -7749,6 +7800,7 @@ async function start() {
   $("start").disabled = true;
   try {
     await audio.initialize();
+    await prepareF8Start(engine);
     audio.post({kind: "engine", config: getAudioConfig(engine)});
     audio.volume(100);
     running = true;
@@ -10234,7 +10286,10 @@ function step(time, dt, renderFrame = true) {
   const hasPower = running && (!startingFrame || startingFrame.ready);
   const wantedPedal = requestedPedal.size ? 1 : pedalLevels.gasLevel;
   const wantedBrake = requestedBrake.size ? 1 : pedalLevels.brakeLevel;
-  if (startup && startingFrame.ready && (gear !== 0 || wantedPedal > 0)) startup.underDriverControl = true;
+  if (startup && startingFrame.ready && (gear !== 0 || wantedPedal > 0)) {
+    if (starterSource?.builtin) stopStarterSample();
+    startup.underDriverControl = true;
+  }
   const followStarter = startingFrame && (!startingFrame.ready ||
     (startingFrame.settling && !startup.underDriverControl));
   applyPendingDriveLayout();
