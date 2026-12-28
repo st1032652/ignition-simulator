@@ -3394,17 +3394,18 @@ class MotorSynth {
           const ripUpper = this.flowNoise - this.air;
           const tearNoise = ripMid * 1.45 + ripUpper * .62;
           const pulseFront = Math.abs(transmitted) + 1.65 * Math.abs(edge);
-          const tearBurst = tearNoise * pulseFront * (.26 + 1.6 * raspWindow) * (1 - .60 * this.overrun);
+          const tearBurst = tearNoise * pulseFront * (.26 + 1.2 * raspWindow) * (1 - .60 * this.overrun);
           bank.s54EdgeFast += (edge - bank.s54EdgeFast) * this.s54EdgeFastAlpha;
           bank.s54EdgeSlow += (edge - bank.s54EdgeSlow) * this.s54EdgeSlowAlpha;
-          const steelRasp = (bank.s54EdgeFast - bank.s54EdgeSlow) * 2.45 * raspWindow *
+          const steelRasp = (bank.s54EdgeFast - bank.s54EdgeSlow) * 1.85 * raspWindow *
             (1 - .65 * this.overrun);
           const turbulent = this.exhaustTurbulence * Math.abs(transmitted) *
             (.22 + .50 * charge + .45 * raspWindow) * (1 - .55 * this.overrun);
           const roughEdge = edge * (1 + .38 * this.exhaustTurbulence + .28 * ripMid);
           bank.fundamental = (1.12 * transmitted + (.95 - .22 * raspWindow) * bank.s54Body +
             (.62 - .24 * raspWindow) * bank.s54Damping) * balance;
-          bank.formant = ((.16 + .48 * raspWindow) * roughEdge + turbulent * .38 + tearBurst + steelRasp) * balance;
+          bank.formant = ((.16 + .48 * raspWindow) * roughEdge + turbulent * .38 + tearBurst + steelRasp) *
+            (config.raspMix ?? 1) * balance;
           continue;
         }
         const chest = this.excite(bank.chamber, reflected);
@@ -3831,7 +3832,7 @@ class MotorSynth {
         const jetBand = (this.air - this.exhaustAirHigh) * 2.15 + (this.flowNoise - this.air) * .95;
         const frontSlope = Math.abs(raw) + 1.65 * Math.abs(raw - rawPrev) + .10 * gasEnergy * gasEnergy;
         const machShear = jetBand * frontSlope * gasEnergy * gasEnergy *
-          (config.exhaustFlow ?? .40) * valveFlow * (1 - .55 * this.overrun) * (config.s54Stock ? .15 : .82);
+          (config.exhaustFlow ?? .40) * valveFlow * (1 - .55 * this.overrun) * (config.s54Stock ? .15 : .82) * (config.exhaustShear ?? 1);
         const shaped = raw + idleFullness + machShear;
         const signal = this.hp * (this.highpass[side] + shaped - this.previous[side]);
         this.previous[side] = shaped;
@@ -4540,6 +4541,7 @@ const engineFields = {
   "audio.flutterCount": [1,24,1],
   "audio.flutterDecay": [0,1,.01],
   "audio.exhaustFlow": [0,3,.01],
+  "audio.exhaustShear": [0,2,.01],
   "audio.midStageMs": [.2,60,.1], "audio.midStageMix": [0,.6,.01],
   "audio.rearStageMs": [.2,60,.1], "audio.rearStageMix": [0,.6,.01],
   "audio.mufflerHz": [180,18000,10],
@@ -4709,7 +4711,7 @@ const extraAudio = {
   intakePan:-.14, exhaustPan:.06, spoolBase:590, spoolSlope:1100, spoolGrain:.34, inductionRush:.48,
   bovType:0, bovPressure:.14, bovLiftRate:2, bovDuration:.32, flutterHz:13, flutterCount:6, flutterDecay:.29,
   midStageMs:5, midStageMix:0, rearStageMs:8, rearStageMix:0,
-  exhaustFlow:.32, mufflerHz:8400, closedMufflerHz:0, opf:0, opfHz:1450, exhaustWhoosh:.42, wastegate:0, gateThreshold:.94,
+  exhaustFlow:.32, exhaustShear:1, mufflerHz:8400, closedMufflerHz:0, opf:0, opfHz:1450, exhaustWhoosh:.42, wastegate:0, gateThreshold:.94,
   diffuser:0,diffuserFlow:.72,diffuserThreshold:.48,diffuserBurn:1,diffuserDuty:.62,
   antiLag:0, alsHz:16, alsEnergy:.7, alsDuration:.48,
   tipIn: 1, overrunLevel: .28, wetBurble: 0,
@@ -5005,8 +5007,8 @@ const stockEngines = [
       angles:[0,90,144,234,288,378,432,522,576,666],
       headers:[475,484,458,468,452,464,432,444,446,456],weights:[1,.98,.97,1,.99,.96,.98,1,.97,.99],
       itb:1,intakeHz:1080,intake:1.18,runnerLength:225,filterHz:12400,
-      body:136,bodyMix:1.24,rasp:1190,raspMix:1.28,decay:84,pipes:[.00335,.00339],
-      crossPipe:1,pipeDiameter:65,edge:.48,pulseLength:.42,titaniumWall:.24,
+      body:142,bodyMix:1.36,rasp:1190,raspMix:.82,decay:84,pipes:[.00335,.00339],
+      crossPipe:1,pipeDiameter:65,edge:.33,pulseLength:.42,titaniumWall:.24,
       pipeDamping:.19,pipeReflection:.49,pipeReturn:.33,
       mufflerHz:9200,openOutletHz:8500,closedMufflerHz:1420,
       valveType:2,valveDefault:1,valveClosed:.52,valveOpen:1.22,
@@ -5027,8 +5029,8 @@ const stockEngines = [
     burble:{...f80Preset.burble},
     audio:{...f80Preset.audio,crossPipe:2,pipes:[.0042,.0042],
       midStageMs:3.2,midStageMix:.12,rearStageMs:6.2,rearStageMix:.075,
-      highPass:65,eqBass:.25,eqMid:1.8,eqTreble:2.4,eqHighSplit:1300,
-      raspMix:1.16,openOutletHz:7600,exhaustLevel:1.44}
+      highPass:65,eqBass:.25,eqMid:2.0,eqTreble:2.4,eqHighSplit:1300,
+      bodyMix:1.72,raspMix:1.22,openOutletHz:7600,exhaustLevel:1.50}
   })] : []),
   stockEngine({
     ...b58Model,id:"g20-m340i-valvetronic",name:"G20 M340i xDrive · B58 Valvetronic",
@@ -5095,7 +5097,7 @@ const stockEngines = [
       delay:55,gap:88,spread:26,chance:.42,shiftChance:1},
     audio:{order:[1,6,2,4,3,5],banks:[0,1,0,1,0,1],weights:[1.02,.96,1.01,.97,1.02,.96],
       headers:[466,458,508,498,482,473],pipes:[.00382,.00402],crossPipe:1,pipeDiameter:70,
-      pulseLength:.58,body:128,bodyMix:1.42,rasp:1080,raspMix:.78,edge:.22,decay:84,
+      pulseLength:.58,body:128,bodyMix:1.42,rasp:1080,raspMix:1.12,edge:.32,decay:84,
       titaniumWall:.10,pipeDamping:.25,pipeReflection:.36,pipeReturn:.26,cycleVariation:.19,idleJitter:.09,
       mufflerHz:11600,openOutletHz:10800,closedMufflerHz:1320,
       valveType:2,valveDefault:1,valveClosed:.56,valveOpen:1.18,
@@ -5121,16 +5123,16 @@ const stockEngines = [
     audio:{order:[1,5,3,6,2,4],banks:[0,1,0,1,0,1],
       headers:[440,445,435,440,445,435],weights:[1,.97,1.02,.96,1,.98],
       pipes:[.0042,.0047],crossPipe:0,bankResonance:0,
-      body:142,bodyMix:1.08,rasp:1140,raspMix:.56,edge:.52,decay:82,
+      body:142,bodyMix:1.24,rasp:1140,raspMix:.38,edge:.36,decay:82,
       pulseLength:.54,cycleVariation:.24,idleJitter:.11,titaniumWall:.32,
       modelFrontDiameter:48,modelMidDiameter:54,modelRearDiameter:54,modelTipDiameter:70,
       pipeDamping:.18,pipeReflection:.58,pipeReturn:.36,
       mufflerHz:1580,openOutletHz:1580,closedMufflerHz:0,valveType:0,
       turbo:0,blowoff:0,intake:1.32,itb:1,intakeHz:540,runnerLength:285,
-      filterHz:6800,inductionRush:.62,mechanical:.22,gearWhine:.08,shiftSound:.24,
-      exhaustFlow:.74,exhaustLevel:1.18,stereo:.44,
+      filterHz:6800,inductionRush:.50,mechanical:.22,gearWhine:.08,shiftSound:.24,
+      exhaustFlow:.60,exhaustLevel:1.18,stereo:.44,
       cabinFilter:1220,cabinExhaustGain:.88,cabinIntakeGain:1.38,cabinMechanicalGain:1.15,
-      highPass:32,eqLowSplit:145,eqHighSplit:1450,eqBass:2.4,eqMid:.8,eqTreble:-3.2,lowPass:7400}
+      highPass:32,eqLowSplit:145,eqHighSplit:1450,eqBass:2.6,eqMid:1.0,eqTreble:-4.0,lowPass:7400}
   }),
   // BMW 2009 E92 technical data and the S65 training manual anchor the
   // vehicle and engine. The intake/exhaust transfer parameters are estimates.
@@ -5227,7 +5229,7 @@ const stockEngines = [
       headers:[508,534,496,542,512,528,518,546,502,538,514,530],
       weights:[1.08,.92,1.04,.94,1.06,.93,1.05,.91,1.07,.93,1.03,.95],
       vEngine:1,bankResonance:1,crossPipe:1,pipes:[.00315,.00328],pipeDiameter:68,
-      body:158,bodyMix:1.10,rasp:940,raspMix:.82,edge:.30,decay:132,pulseLength:.40,
+      body:158,bodyMix:1.30,rasp:940,raspMix:.48,edge:.20,decay:132,pulseLength:.40,
       titaniumWall:.20,pipeDamping:.16,pipeReflection:.48,pipeReturn:.30,exhaustFlow:.57,
       mufflerHz:11200,openOutletHz:9200,closedMufflerHz:2400,
       valveType:2,valveDefault:0,valveRpm:.40,valveLoad:.54,valveClosed:.68,valveOpen:1.18,
@@ -5268,7 +5270,7 @@ const stockEngines = [
       angles:[0,120,240,360,480,600],
       headers:[282,289,281,287,284,288],weights:[1.04,.96,1.02,.97,1.03,.95],
       crossPipe:1,pipes:[.00405,.00425],pipeDiameter:68,
-      body:122,bodyMix:1.28,rasp:735,raspMix:.92,edge:.30,decay:88,pulseLength:.58,
+      body:122,bodyMix:1.40,rasp:735,raspMix:1.16,edge:.36,decay:88,pulseLength:.58,
       pipeDamping:.22,pipeReflection:.47,pipeReturn:.29,exhaustFlow:.76,
       cycleVariation:.13,idleJitter:.07,mufflerHz:6800,openOutletHz:7800,closedMufflerHz:1320,
       valveType:2,valveDefault:0,valveRpm:.42,valveLoad:.56,valveClosed:.62,valveOpen:1.16,
@@ -5312,8 +5314,8 @@ const stockEngines = [
       angles:[0,90,180,270,360,450,540,630],
       headers:[390,390,392,391,391,392,390,391],weights:[1.04,.96,1.02,.97,1.03,.95,1.01,.98],
       crossPipe:1,pipes:[.00435,.00455],pipeDiameter:69,
-      body:132,bodyMix:1.42,rasp:740,raspMix:.80,edge:.24,decay:82,pulseLength:.54,
-      titaniumWall:.08,pipeDamping:.25,pipeReflection:.44,pipeReturn:.27,exhaustFlow:.60,
+      body:132,bodyMix:1.60,rasp:740,raspMix:1.00,edge:.25,decay:82,pulseLength:.54,
+      titaniumWall:.08,pipeDamping:.25,pipeReflection:.44,pipeReturn:.27,exhaustFlow:.60,exhaustShear:.42,
       cycleVariation:.12,idleJitter:.07,mufflerHz:7200,openOutletHz:8400,closedMufflerHz:1450,
       valveType:2,valveDefault:0,valveRpm:.40,valveLoad:.52,valveClosed:.62,valveOpen:1.16,
       twinTurbineModel:1,twinScroll:1,turbineLoss:.42,turbo:.92,downpipeWhistle:.02,
@@ -10594,6 +10596,7 @@ const fieldGroups = {
     ["audio.rearStageMs","尾段反射延遲","ms","以估計值模擬尾段傳遞時間。"],
     ["audio.rearStageMix","尾段反射強度","%",null,{scale:100}],
     ["audio.exhaustFlow","高轉廢氣氣流","×"],
+    ["audio.exhaustShear","排氣高頻氣流粗糙度","×","只調整排氣流速帶出的寬頻沙聲，不改排氣總音量。"],
     ["audio.mufflerHz","排氣高頻截止","Hz"],
     ["audio.closedMufflerHz","關閥額外截止（0＝預設）","Hz"],
     ["audio.opf","OPF 濾音量","%","0% 模擬無 OPF，100% 套用完整濾音。與排氣閥門獨立。", {scale:100}],
@@ -12582,13 +12585,27 @@ function traceGas(parent,curve,r,color,event=-1,stroke=0,balance=false,fadeStart
 }
 // Illustrative spark and burn timing in crankshaft radians.
 let exhaustTintColors=null;
-function exhaustMetalColor(base,temperature,out=new THREE.Color()){
+function exhaustMetalColor(base,temperature,out=new THREE.Color(),titanium=false){
   if(!exhaustTintColors)exhaustTintColors=[
     new THREE.Color(0x997453).convertSRGBToLinear(),
-    new THREE.Color(0xe34c13).convertSRGBToLinear()
+    new THREE.Color(0xe34c13).convertSRGBToLinear(),
+    new THREE.Color(0xd2a864).convertSRGBToLinear(),
+    new THREE.Color(0x936d85).convertSRGBToLinear(),
+    new THREE.Color(0x507a9a).convertSRGBToLinear(),
+    new THREE.Color(0x8b99a2).convertSRGBToLinear()
   ];
-  const tint=clamp((temperature-320)/460,0,1);
-  const glow=clamp((temperature-600)/350,0,1);
+  const temp=Number.isFinite(temperature)?temperature:24;
+  if(titanium){
+    const color=out.set(base).convertSRGBToLinear();
+    if(temp<320)color.lerp(exhaustTintColors[2],clamp((temp-220)/100,0,1));
+    else if(temp<430)color.copy(exhaustTintColors[2]).lerp(exhaustTintColors[3],clamp((temp-320)/110,0,1));
+    else if(temp<560)color.copy(exhaustTintColors[3]).lerp(exhaustTintColors[4],clamp((temp-430)/130,0,1));
+    else color.copy(exhaustTintColors[4]).lerp(exhaustTintColors[5],clamp((temp-560)/130,0,1));
+    const glow=clamp((temp-690)/280,0,1);
+    return color.lerp(exhaustTintColors[1],glow*glow*.45);
+  }
+  const tint=clamp((temp-320)/460,0,1);
+  const glow=clamp((temp-600)/350,0,1);
   return out.set(base).convertSRGBToLinear()
     .lerp(exhaustTintColors[0],tint*.32)
     .lerp(exhaustTintColors[1],glow*glow*.18);
@@ -12794,10 +12811,9 @@ function assembleMotor(p,spec,outer){
     const k=Math.max(0,Math.min(1,(temp-550)/360));
     const glow=k*k*(3-2*k);
     const rCol=1, gCol=.02+.32*glow*glow, bCol=.001+.055*glow*glow*glow;
-    const patina=Math.max(0,Math.min(1,(temp-320)/460));
-    hotExhaust.color.set(headerSteel).convertSRGBToLinear();
-    hotExhaust.color.lerp(heatPatinaColor,patina*.32)
-      .lerp(heatOrangeColor,Math.pow(Math.max(0,Math.min(1,(temp-600)/350)),2)*.12);
+    const exhaustBase=isF140?0xc6c2be:headerSteel;
+    hotExhaust.color.copy(exhaustMetalColor(exhaustBase,temp,heatPipeScratch,
+      isTiExhaust&&kit.exhaustMaterial==="heatTitanium"));
     hotExhaust.emissiveIntensity=1.35*Math.pow(k,2.7);
     hotExhaust.emissive.setRGB(rCol,gCol,bCol);
     const turbineK=clamp((tHot-550)/360,0,1);
@@ -12806,7 +12822,8 @@ function assembleMotor(p,spec,outer){
       .lerp(heatPatinaColor,turbineTint*.30);
     hotTurbine.emissiveIntensity=1.15*Math.pow(turbineK,2.7);
     hotTurbine.emissive.setRGB(rCol,gCol*.88,bCol*.7);
-    hotDownpipe.color.copy(exhaustMetalColor(headerSteel,tPipe,heatPipeScratch));
+    hotDownpipe.color.copy(exhaustMetalColor(headerSteel,tPipe,heatPipeScratch,
+      isTiExhaust&&kit.exhaustMaterial==="heatTitanium"));
     const dpK=clamp((tPipe-540)/360,0,1);
     const dpGlow=dpK*dpK*(3-2*dpK);
     hotDownpipe.emissive.setRGB(1,.02+.32*dpGlow*dpGlow,.001+.055*dpGlow*dpGlow*dpGlow);
@@ -15539,8 +15556,8 @@ function assembleMotor(p,spec,outer){
             const progress=Math.max(0,Math.min(1,(start-position.getZ(i))/total));
             const t=progress<.4?progress/.4:(progress-.4)/.6;
             const wall=progress<.4?front+(mid-front)*t:mid+(tail-mid)*t;
-            exhaustMetalColor(frontBase,wall,frontColor);
-            exhaustMetalColor(rearBase,wall,rearColor);
+            exhaustMetalColor(frontBase,wall,frontColor,heatTint);
+            exhaustMetalColor(rearBase,wall,rearColor,heatTint);
             const blend=clamp(progress/.18,0,1);
             c.copy(frontColor).lerp(rearColor,blend*blend*(3-2*blend));
             colors.setXYZ(i,c.r,c.g,c.b);
@@ -15789,11 +15806,17 @@ function assembleMotor(p,spec,outer){
     function connectDownpipe(connection,radius){
       if(!isExterior)return;
       const {center,tangent}=connection;
-      // Open sleeve covers the mating rings without adding a plug into the bore.
-      const sleeve=add(new T.CylinderGeometry(radius*1.045,radius*1.045,.15,28,1,true),isTi?brushedTi:seam,...center.toArray());
+      // A longer slip sleeve uses the same metal as the downpipe so the header
+      // outlet and first bend read as one joined assembly. Two narrow beads mark
+      // the real clamp/weld edges without leaving a visible gap at the bore.
+      const sleeveRadius=radius*1.075,sleeveLength=.24;
+      const sleeve=add(new T.CylinderGeometry(sleeveRadius,sleeveRadius,sleeveLength,32,1,true),frontPipeMat,...center.toArray());
       sleeve.quaternion.setFromUnitVectors(V([0,1,0]),tangent);
-      const band=add(new T.TorusGeometry(radius*1.045,radius*.055,8,28),heatTint?burntGold:seam,...center.toArray());
-      band.quaternion.setFromUnitVectors(V([0,0,1]),tangent);
+      for(const offset of [-.085,.085]){
+        const point=center.clone().addScaledVector(tangent,offset);
+        const bead=add(new T.TorusGeometry(sleeveRadius*.99,radius*.028,8,28),heatTint?burntGold:seam,...point.toArray());
+        bead.quaternion.setFromUnitVectors(V([0,0,1]),tangent);
+      }
     }
     const sensor=(x,z)=>{
       if(!isExterior)return;

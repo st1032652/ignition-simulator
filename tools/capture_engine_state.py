@@ -61,7 +61,12 @@ async def capture(page_url: str, engine_id: str, rpm: float, load: float,
               splitter.connect(stereo, 0, 0);
               splitter.connect(stereo, 1, 1);
               stereo.connect(destination);
+              // Keep the worklet pulled by Chromium's real-time render loop as
+              // well as the recorder stream; headless captures can otherwise
+              // stop advancing intermittently on quiet states.
+              stereo.connect(context.destination);
               await context.resume();
+              if (context.state !== 'running') throw new Error(`AudioContext is ${context.state}`);
               node.port.postMessage({kind: 'engine', config: getAudioConfig(profile)});
               node.port.postMessage({kind: 'state', rpm, load, throttle: load,
                 charge: load, boost: load * (profile.aspiration === 'turbo' ? .55 : 0),
