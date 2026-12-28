@@ -2326,6 +2326,7 @@ class MotorSynth {
     this.gaps = phases.map((phase, index) => (phases[index + 1] ?? (1 + phases[0])) - phase);
     this.untilEvent = phases[0];
     this.orderPhase = this.orderPressure = this.orderTarget = 0;
+    this.orderDelay = this.orderDelayTarget = 0;
     this.orderSize = config.f8Orders ? Math.floor(config.f8Orders.length / 10) : 0;
     this.orderBands = [1200,1900,3000,4100,5500];
     // Intake events follow crank angle, not a timer computed at the old RPM.
@@ -2741,8 +2742,12 @@ class MotorSynth {
     const size = this.orderSize;
     this.orderPhase += increment * size / 16;
     if (this.orderPhase >= size) this.orderPhase -= size;
-    const i = Math.floor(this.orderPhase), j = i+1 === size ? 0 : i+1;
-    const f = this.orderPhase - i;
+    // Vary arrival time with each runner and flame front, without drifting off crank speed.
+    this.orderDelay += (this.orderDelayTarget-this.orderDelay)*Math.min(1,increment*20);
+    let phase = this.orderPhase - this.orderDelay * increment * size / 16;
+    if (phase < 0) phase += size;
+    const i = Math.floor(phase), j = i+1 === size ? 0 : i+1;
+    const f = phase - i;
     const bands = this.orderBands;
     let k = 0;
     while (k < 3 && rpm > bands[k+1]) k++;
@@ -3021,6 +3026,7 @@ class MotorSynth {
           .00105 * idleInfluence * idleInfluence + .00048 * this.overrun) *
           Math.max(.12, config.cycleVariation ?? .14);
         const transit = Math.max(2, (this.headerDelay[event] + (crossedHeader ? this.rate * .00029 : 0)) * Math.sqrt(this.delayScale) + flameJitter);
+        if (this.orderSize) this.orderDelayTarget = Math.max(2, transit + this.rate * .00032 * drift[event]);
         const returnDrive = Math.max(-3, Math.min(3, bank.returnPressure * 3));
         const returnSquared = returnDrive * returnDrive;
         const backPressure = 1 - .18 * returnDrive * (27 + returnSquared) / (27 + 9 * returnSquared);
@@ -7055,7 +7061,7 @@ async function prepareF8Start(profile) {
   }
   await Promise.all([
     f8StartBuffer || decode("./f8-start-idle.wav").then(b => f8StartBuffer = b).catch(console.warn),
-    f8RevBuffer || decode("./f8-orders.wav").then(b => f8RevBuffer = b).catch(console.warn),
+    f8RevBuffer || decode("./f8-orders.wav?v=2").then(b => f8RevBuffer = b).catch(console.warn),
   ]);
 }
 
