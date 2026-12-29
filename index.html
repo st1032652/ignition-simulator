@@ -7047,16 +7047,21 @@ let startupPreview = null;
 let starterSample = null;
 let f8StartBuffer;
 let f90StartBuffer;
+let w204IdleBuffer;
 async function prepareBuiltinStart(profile) {
   const url = profile.id === "ferrari-f8-tributo" ? "./f8-start-idle.wav" :
-    profile.id === "f90-m5-s63" ? "./f90-start-idle.wav" : null;
-  if (!url || starterSample || (profile.id === "ferrari-f8-tributo" ? f8StartBuffer : f90StartBuffer)) return;
+    profile.id === "f90-m5-s63" ? "./f90-start-idle.wav" :
+    profile.id === "w204-c63-m156" ? "./w204-c63-idle.wav" : null;
+  const loaded = profile.id === "ferrari-f8-tributo" ? f8StartBuffer :
+    profile.id === "f90-m5-s63" ? f90StartBuffer : w204IdleBuffer;
+  if (!url || starterSample || loaded) return;
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error(response.statusText);
     const buffer = await audio.context.decodeAudioData(await response.arrayBuffer());
     if (profile.id === "ferrari-f8-tributo") f8StartBuffer = buffer;
-    else f90StartBuffer = buffer;
+    else if (profile.id === "f90-m5-s63") f90StartBuffer = buffer;
+    else w204IdleBuffer = buffer;
   } catch (error) {
     console.warn(`${profile.name} 啟動錄音讀取失敗，改用模擬啟動聲`, error);
   }
@@ -7554,11 +7559,11 @@ function mixBuiltinIdle(clip, state, profile) {
   const age = now - clip.startTime;
   if (age < .8) return;
   const idle = profile.idle + profile.starter.coldIdle * (state.coldIdleMix ?? 0);
-  const ready = clip.driving || age >= 2.6;
+  const ready = clip.idleOnly || clip.driving || age >= 2.6;
   // Finish the handoff even if the pedal is held just above idle.
   if (ready && state.rpm >= idle + 42) clip.offIdle = true;
   if (state.rpm < idle + 16 && (state.throttle ?? 0) < .05) clip.offIdle = false;
-  const target = profile.id === "f90-m5-s63" && !state.solo
+  const target = (profile.id === "f90-m5-s63" || profile.id === "w204-c63-m156") && !state.solo
     ? clamp((state.rpm - idle - 55) / 920, 0, 1)
     : state.solo || clip.offIdle ? 1 : 0;
   const dt = Math.min(.05, Math.max(0, now - (clip.lastMixTime ?? now)));
@@ -7583,13 +7588,16 @@ function beginStartup(profile, coldness, enrichment = coldness) {
   if (profile.vehicle.gearboxType === Gearbox.F1) coldness = enrichment = 0;
   postEngineState({rpm: 0, load: 0, on: true, limiter: false, ignition: 0, crank: 0});
   stopStarterSample();
-  const builtin = !starterSample ? (profile.id === "ferrari-f8-tributo" ? f8StartBuffer :
+  const startBuiltin = !starterSample ? (profile.id === "ferrari-f8-tributo" ? f8StartBuffer :
     profile.id === "f90-m5-s63" ? f90StartBuffer : null) : null;
+  const idleBuiltin = !starterSample && profile.id === "w204-c63-m156" ? w204IdleBuffer : null;
+  const builtin = startBuiltin || idleBuiltin;
   const sample = builtin || (params.recordingMix > 0 ? starterSample : null);
-  const recordingMix = builtin ? 1 : sample ? params.recordingMix : 0;
+  const recordingMix = startBuiltin ? 1 : idleBuiltin ? 0 : sample ? params.recordingMix : 0;
   const startTime = audio.context.currentTime;
   const overlap = sample ? Math.min(sample.duration * .3, .14) : 0;
-  audio.post({kind: "starter", stage: "engage", coldness: enrichment, recorded: Boolean(sample)});
+  audio.post({kind: "starter", stage: "engage", coldness: enrichment,
+    recorded: Boolean(startBuiltin || (!idleBuiltin && sample && recordingMix === 1))});
   if (sample) {
     const source = audio.context.createBufferSource();
     source.buffer = sample;
@@ -7597,15 +7605,28 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     const now = startTime;
     const fade = Math.min(.008, sample.duration / 3);
     envelope.gain.setValueAtTime(0, now);
-    envelope.gain.linearRampToValueAtTime(.8 * recordingMix, now + fade);
+    const idleCatch = params.relayLead + params.crankTime + params.coldExtra * coldness;
+    if (idleBuiltin) {
+      envelope.gain.setValueAtTime(0, now + idleCatch);
+      envelope.gain.linearRampToValueAtTime(.8, now + idleCatch + .08);
+    } else envelope.gain.linearRampToValueAtTime(.8 * recordingMix, now + fade);
     if (builtin) {
       source.loop = true;
-      // The F90 loop endpoints line up with the same crank phase in the recording.
-      source.loopStart = profile.id === "f90-m5-s63" ? 13.74275 : 105762 / 32000;
+      // F8/F90 use phase-matched recording loops; W204 is a stable-idle crop.
+      source.loopStart = profile.id === "f90-m5-s63" ? 13.74275 :
+        profile.id === "ferrari-f8-tributo" ? 105762 / 32000 : 0;
       source.loopEnd = sample.duration;
-      const mix = audio.motorMix.gain;
-      mix.cancelScheduledValues(now);
-      mix.setValueAtTime(0, now);
+      if (startBuiltin) {
+        const mix = audio.motorMix.gain;
+        mix.cancelScheduledValues(now);
+        mix.setValueAtTime(0, now);
+      } else {
+        const mix = audio.motorMix.gain;
+        mix.cancelScheduledValues(now);
+        mix.setValueAtTime(1, now);
+        mix.setValueAtTime(1, now + idleCatch);
+        mix.linearRampToValueAtTime(0, now + idleCatch + .08);
+      }
     } else {
       envelope.gain.setValueAtTime(.8 * recordingMix, now + sample.duration - overlap * .65);
       envelope.gain.linearRampToValueAtTime(0, now + sample.duration);
@@ -7625,12 +7646,14 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     };
     source.start(now);
     starterSource = {source, envelope, builtin: Boolean(builtin), startTime};
+    if (idleBuiltin) starterSource.idleOnly = true;
   }
   return {
     age: 0, startTime, caught: false, profile, coldness, enrichment,
     recorded: Boolean(sample), recordingMix, underDriverControl: false,
-    f8Recording: profile.id === "ferrari-f8-tributo" && Boolean(builtin),
-    crankEnd: builtin ? (profile.id === "f90-m5-s63" ? .72 : .66) :
+    f8Recording: profile.id === "ferrari-f8-tributo" && Boolean(startBuiltin),
+    crankEnd: startBuiltin ? (profile.id === "f90-m5-s63" ? .72 : .66) :
+      idleBuiltin ? params.relayLead + params.crankTime + params.coldExtra * coldness :
       sample ? sample.duration - overlap : params.relayLead + params.crankTime + params.coldExtra * coldness
   };
 }
