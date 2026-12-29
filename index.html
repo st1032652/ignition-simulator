@@ -2212,6 +2212,61 @@ window.addEventListener("orientationchange", detectDeviceProfile, { passive: tru
 const WATTS_PER_HP = 745.6998715822702;
 const NM_PER_KGM = 9.80665;
 const audioDSP = String.raw`
+// A row contains seven consecutive 720-degree cycles, resampled in crank
+// angle. A new pair overlaps the previous pair for one complete cycle.
+class M156Exhaust {
+  constructor(data) {
+    this.data = data;
+    this.stride = 1 + 7 * 1024 + 1; // RPM, waveform, interpolation guard
+    this.last = (data.length - 1) / this.stride - 1;
+    this.coast = data[0];
+    this.driveRow = 0;
+    this.coastRow = this.coast;
+    this.phase = 0;
+    this.previous = 0;
+    this.current = 1;
+    this.seed = 156;
+    this.wet = 0;
+  }
+  readCycle(offset, phase, fraction, weight) {
+    const data = this.data;
+    const a = offset + (this.previous + 1) * 1024 + phase;
+    const b = offset + this.current * 1024 + phase;
+    const x = data[a] + (data[a+1] - data[a]) * fraction;
+    const y = data[b] + (data[b+1] - data[b]) * fraction;
+    return x + (y - x) * weight;
+  }
+  band(rpm, coast, index, fraction, weight) {
+    const first = coast ? this.coast : 0;
+    const last = coast ? this.last : this.coast - 1;
+    let row = coast ? this.coastRow : this.driveRow;
+    const stride = this.stride, data = this.data;
+    while (row < last - 1 && rpm >= data[1 + (row + 1) * stride]) row++;
+    while (row > first && rpm < data[1 + row * stride]) row--;
+    if (coast) this.coastRow = row;
+    else this.driveRow = row;
+    const base = 1 + row * stride;
+    const t = Math.max(0, Math.min(1, (rpm - data[base]) / (data[base + stride] - data[base])));
+    const a = this.readCycle(base + 1, index, fraction, weight);
+    const b = this.readCycle(base + stride + 1, index, fraction, weight);
+    return (a + (b - a) * t) * (1 + .80 * t * (1 - t));
+  }
+  sample(increment, rpm, lift) {
+    this.phase += increment;
+    if (this.phase >= 1) {
+      this.phase -= 1;
+      this.previous = this.current;
+      this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
+      this.current = (this.previous + 1 + Math.floor(this.seed * 5 / 4294967296)) % 6;
+    }
+    const pos = this.phase * 1024, index = Math.floor(pos);
+    const weight = this.phase * this.phase * (3 - 2 * this.phase);
+    const drive = this.band(rpm, false, index, pos - index, weight);
+    const coast = lift > .001 ? this.band(rpm, true, index, pos - index, weight) : drive;
+    return (drive + (coast - drive) * lift) * (1 + .5 * weight * (1 - weight)) / 32768;
+  }
+}
+
 class MotorSynth {
   constructor(rate) {
     this.rate = rate;
@@ -2312,6 +2367,7 @@ class MotorSynth {
   }
   configure(config) {
     this.config = config;
+    this.m156 = config.m156Cycles ? new M156Exhaust(config.m156Cycles) : null;
     this.smoothing = 1 - Math.exp(-1 / (this.rate * (config.formula ? .0025 : .004)));
     this.loadSmoothing = 1 - Math.exp(-1 / (this.rate * (config.formula ? .006 : .027)));
     this.blowCycle = 0;
@@ -2634,6 +2690,9 @@ class MotorSynth {
 
   message(packet) {
     if (packet.kind === "engine") this.configure(packet.config);
+    if (packet.kind === "m156Cycles" && this.config.m156 && !this.m156) {
+      this.m156 = new M156Exhaust(packet.data);
+    }
     if (packet.kind === "state") {
       // Interpolate the change in shaft speed over the previous frame period.
       // Keep crank phase continuous across display updates and gear changes.
@@ -3840,6 +3899,26 @@ class MotorSynth {
       // The crank and engine mounts radiate a low-frequency rumble outside
       // the car too; keep it in the front engine source, separate from exhaust.
       outsideFront += .20 * mountSound;
+      // The recording supplies the exhaust texture. The simulated pipe still
+      // carries bank differences, misfires, reflected pulses and shift bursts.
+      let recordedPipe = 0, pipeMix = 1;
+      if (this.m156) {
+        const atlas = this.m156;
+        const lift = this.overrun * Math.min(1, Math.max(0, (rpm - 2200) / 950));
+        const cut = Math.max(this.shiftCutEnvelope, targets.launchCut ?? 0, targets.limiter ? .9 : 0);
+        const firingMix = this.ignition * (1 - Math.min(1, cut));
+        atlas.wet += (firingMix - atlas.wet) * this.motorSmoothing;
+        const drive = Math.min(1, .65 * charge + .35 * this.throttle + .3 * tip);
+        // Fast idle spins faster, but has none of the loaded exhaust bark.
+        // Select the texture relative to idle without altering crank pitch.
+        const fastIdle = (starter?.coldIdle ?? 0) * this.coldIdleMix;
+        const speed = Math.max(0, Math.min(1, (rpm - config.idleRpm - fastIdle) / 1600));
+        const sampleRpm = rpm - fastIdle * (1 - speed) * (1 - drive);
+        const pressure = (.70 + .48 * speed + .37 * drive) * (1 - .24 * this.overrun);
+        const coldGain = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
+        recordedPipe = atlas.sample(increment, sampleRpm, lift) * atlas.wet * pressure / (level * coldGain);
+        pipeMix = 1 - .80 * atlas.wet;
+      }
       let engineSample = 0, exhaustSample = 0;
       for (let side = 0; side < 2; side++) {
         const other = banks[1 - side];
@@ -3849,6 +3928,10 @@ class MotorSynth {
         const farBurst = other.burstRadiation[position];
         let exhaustPulse = (.585 + width) * (bank.fundamental + bank.formant + 17 * nearBurst)
           + (.585 - width) * (other.fundamental + other.formant + 17 * farBurst);
+        if (this.m156) {
+          const bursts = 17 * ((.585 + width) * nearBurst + (.585 - width) * farBurst);
+          exhaustPulse = recordedPipe + pipeMix * (exhaustPulse - bursts) + bursts;
+        }
         // Optional bounded reflections for a mid-pipe chamber followed by a
         // rear silencer. Times are acoustic round trips in milliseconds.
         // With both mixes at zero the previous signal path is unchanged.
@@ -5633,6 +5716,8 @@ function getAudioConfig(engine) {
     stockS55: engine.id === "f80-m3-competition",
     s85Stock: engine.id === "e60-m5-s85" && engine.aspiration === "na",
     s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
+    m156: isM156Profile(engine),
+    m156Cycles: isM156Profile(engine) ? m156Cycles : null,
     s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
     v12Na: engine.layout === "v" && engine.cylinders === 12 && engine.aspiration === "na",
     f154: engine.id === "ferrari-f8-tributo" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "turbo",
@@ -7048,10 +7133,33 @@ let starterSample = null;
 let f8StartBuffer;
 let f90StartBuffer;
 let w204StartBuffer;
+let m156Cycles = null, m156Loading;
+function isM156Profile(profile) {
+  return profile.id === "w204-c63-m156" && profile.cylinders === 8 &&
+    profile.layout === "v" && profile.aspiration === "na" && profile.cycle === 4;
+}
+
+async function prepareM156Cycles(profile) {
+  if (!isM156Profile(profile) || m156Cycles) return;
+  if (!m156Loading) m156Loading = (async () => {
+    try {
+      const response = await fetch("./assets/w204-cycles.pcm");
+      if (!response.ok) throw new Error(response.statusText);
+      const data = new Int16Array(await response.arrayBuffer());
+      if (data.length !== 1 + 29 * (2 + 7 * 1024) || data[0] !== 22) throw new Error("Invalid W204 cycle data");
+      m156Cycles = data;
+    } catch (error) {
+      console.warn("C63 聲浪讀取失敗，改用引擎模型", error);
+    } finally {
+      m156Loading = null;
+    }
+  })();
+  await m156Loading;
+}
 async function prepareBuiltinStart(profile) {
   const url = profile.id === "ferrari-f8-tributo" ? "./f8-start-idle.wav" :
     profile.id === "f90-m5-s63" ? "./f90-start-idle.wav" :
-    profile.id === "w204-c63-m156" ? "./w204-c63-start-idle.wav" : null;
+    isM156Profile(profile) ? "./w204-c63-ignition.wav" : null;
   const loaded = profile.id === "ferrari-f8-tributo" ? f8StartBuffer :
     profile.id === "f90-m5-s63" ? f90StartBuffer : w204StartBuffer;
   if (!url || starterSample || loaded) return;
@@ -7495,6 +7603,11 @@ function selectEngine(index) {
   autoShiftHold = 0;
   gear = 0;
   audio.post?.({kind: "engine", config: getAudioConfig(engine)});
+  if (running && isM156Profile(engine) && !m156Cycles) {
+    prepareM156Cycles(engine).then(() => {
+      if (m156Cycles && running && isM156Profile(engine)) audio.post?.({kind:"m156Cycles", data:m156Cycles});
+    });
+  }
   paintUi();
 }
 
@@ -7557,13 +7670,32 @@ function postEngineState(state) {
 function mixBuiltinIdle(clip, state, profile) {
   const now = audio.context.currentTime;
   const age = now - clip.startTime;
+  if (clip.nativeStart) {
+    // Ignore the automatic flare. Once the driver takes over, never return
+    // to an earlier portion of the startup when the pedal is released.
+    const driving = clip.driving || state.solo || (age > 1.9 && state.throttle > .08);
+    if (clip.handoff == null && (driving || age >= 2.12)) {
+      clip.handoff = now;
+      clip.duration = driving ? .085 : .78;
+    }
+    if (clip.handoff == null) return;
+    if (driving && clip.duration > .085) {
+      clip.handoff = now - (now - clip.handoff) * .085 / clip.duration;
+      clip.duration = .085;
+    }
+    const t = clamp((now - clip.handoff) / clip.duration, 0, 1);
+    const angle = t * Math.PI / 2;
+    clip.envelope.gain.setTargetAtTime(.8 * Math.cos(angle), now, .01);
+    audio.motorMix.gain.setTargetAtTime(Math.sin(angle), now, .01);
+    return;
+  }
   if (age < .8) return;
   const idle = profile.idle + profile.starter.coldIdle * (state.coldIdleMix ?? 0);
   const ready = clip.driving || age >= 2.6;
   // Finish the handoff even if the pedal is held just above idle.
   if (ready && state.rpm >= idle + 42) clip.offIdle = true;
   if (state.rpm < idle + 16 && (state.throttle ?? 0) < .05) clip.offIdle = false;
-  const target = (profile.id === "f90-m5-s63" || profile.id === "w204-c63-m156") && !state.solo
+  const target = profile.id === "f90-m5-s63" && !state.solo
     ? clamp((state.rpm - idle - 55) / 920, 0, 1)
     : state.solo || clip.offIdle ? 1 : 0;
   const dt = Math.min(.05, Math.max(0, now - (clip.lastMixTime ?? now)));
@@ -7573,7 +7705,7 @@ function mixBuiltinIdle(clip, state, profile) {
   const blend = clamp(prev + clamp(delta, -dt / .14, dt / .09), 0, 1);
   clip.blend = blend;
   // Apply pitch tracking only during the transition, leaving the start at native speed.
-  const rate = !clip.nativeStart && ready ? clamp(state.rpm / idle, 1, 1.36) : 1;
+  const rate = ready ? clamp(state.rpm / idle, 1, 1.36) : 1;
   clip.source.playbackRate.setTargetAtTime(rate, now, .014);
   if (prev !== blend) {
     const angle = blend * Math.PI / 2;
@@ -7590,17 +7722,17 @@ function beginStartup(profile, coldness, enrichment = coldness) {
   stopStarterSample();
   const startBuiltin = !starterSample ? (profile.id === "ferrari-f8-tributo" ? f8StartBuffer :
     profile.id === "f90-m5-s63" ? f90StartBuffer :
-    profile.id === "w204-c63-m156" ? w204StartBuffer : null) : null;
+    isM156Profile(profile) ? w204StartBuffer : null) : null;
   const builtin = Boolean(startBuiltin);
   const sample = startBuiltin || (params.recordingMix > 0 ? starterSample : null);
   const nativeStart = profile.id === "w204-c63-m156" && Boolean(startBuiltin);
-  const recordingMix = nativeStart ? 0 : builtin ? 1 : sample ? params.recordingMix : 0;
+  const recordingMix = builtin ? 1 : sample ? params.recordingMix : 0;
   const startTime = audio.context.currentTime;
   const overlap = sample ? Math.min(sample.duration * .3, .14) : 0;
-  // The W204 capture has about 0.75 s of lead-in before the engine catches.
+  // Original M156 starter engages at 2.468 s and catches at 3.19 s.
   const recordedCatch = .72;
   audio.post({kind: "starter", stage: "engage", coldness: enrichment,
-    recorded: Boolean(startBuiltin && !nativeStart || (!builtin && sample && recordingMix === 1))});
+    recorded: Boolean(sample && recordingMix === 1)});
   if (sample) {
     const source = audio.context.createBufferSource();
     source.buffer = sample;
@@ -7608,25 +7740,17 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     const now = startTime;
     const fade = Math.min(.008, sample.duration / 3);
     envelope.gain.setValueAtTime(0, now);
-    if (nativeStart) envelope.gain.linearRampToValueAtTime(.8, now + fade);
-    else envelope.gain.linearRampToValueAtTime(.8 * recordingMix, now + fade);
+    envelope.gain.linearRampToValueAtTime(.8 * recordingMix, now + fade);
     if (builtin) {
-      source.loop = true;
-      // F8/F90 use phase-matched loops; W204 loops its stable-idle section after startup.
-      source.loopStart = profile.id === "f90-m5-s63" ? 13.74275 :
-        profile.id === "ferrari-f8-tributo" ? 105762 / 32000 : 4.55;
-      source.loopEnd = sample.duration;
-      if (nativeStart) {
-        const mix = audio.motorMix.gain;
-        mix.cancelScheduledValues(now);
-        mix.setValueAtTime(1, now);
-        mix.setValueAtTime(1, now + recordedCatch);
-        mix.linearRampToValueAtTime(0, now + recordedCatch + .08);
-      } else {
-        const mix = audio.motorMix.gain;
-        mix.cancelScheduledValues(now);
-        mix.setValueAtTime(0, now);
+      // The M156 is a one-shot. The crank-synchronous exhaust owns steady idle.
+      if (!nativeStart) {
+        source.loop = true;
+        source.loopStart = profile.id === "f90-m5-s63" ? 13.74275 : 105762 / 32000;
+        source.loopEnd = sample.duration;
       }
+      const mix = audio.motorMix.gain;
+      mix.cancelScheduledValues(now);
+      mix.setValueAtTime(0, now);
     } else {
       envelope.gain.setValueAtTime(.8 * recordingMix, now + sample.duration - overlap * .65);
       envelope.gain.linearRampToValueAtTime(0, now + sample.duration);
@@ -7642,7 +7766,10 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     source.onended = () => {
       source.disconnect();
       envelope.disconnect();
-      if (starterSource?.source === source) starterSource = null;
+      if (starterSource?.source === source) {
+        if (nativeStart) audio.motorMix.gain.setTargetAtTime(1, audio.context.currentTime, .01);
+        starterSource = null;
+      }
     };
     source.start(now);
     starterSource = {source, envelope, builtin, startTime, nativeStart};
@@ -7650,7 +7777,7 @@ function beginStartup(profile, coldness, enrichment = coldness) {
   return {
     age: 0, startTime, caught: false, profile, coldness, enrichment,
     recorded: Boolean(sample), recordingMix, underDriverControl: false,
-    f8Recording: profile.id === "ferrari-f8-tributo" && Boolean(startBuiltin),
+    fixedSettle: nativeStart || (profile.id === "ferrari-f8-tributo" && builtin),
     crankEnd: nativeStart ? recordedCatch : startBuiltin ? (profile.id === "f90-m5-s63" ? .72 : .66) :
       sample ? sample.duration - overlap : params.relayLead + params.crankTime + params.coldExtra * coldness
   };
@@ -7689,7 +7816,7 @@ function advanceStartup(sequence, dt, currentColdness = sequence.coldness, exhau
   const idleFloor = Math.min(profile.redline, profile.idle + params.coldIdle * warmup);
   const peak = Math.min(profile.redline, idleFloor + params.flare);
   const ramp = clamp(sinceCatch / params.catchRise, 0, 1);
-  const settleTime = params.settle * (sequence.f8Recording ? 1 : 1 + .85 * sequence.enrichment);
+  const settleTime = params.settle * (sequence.fixedSettle ? 1 : 1 + .85 * sequence.enrichment);
   const recovery = clamp((sinceCatch - params.catchRise) / settleTime, 0, 1);
   const rise = ramp * ramp * (3 - 2 * ramp);
   const decay = (1 - recovery) ** 3 * (1 + 3 * recovery);
@@ -7741,7 +7868,7 @@ async function previewStartup(profile, coldness, onEnd, previewMode = "start") {
   clearTimeout(pauseAudioTimer);
   try {
     await audio.initialize();
-    if (previewMode === "start") await prepareBuiltinStart(profile);
+    await Promise.all([prepareM156Cycles(profile), previewMode === "start" && prepareBuiltinStart(profile)]);
     if (startupPreview !== session) return false;
     audio.post({kind: "engine", config: getAudioConfig(profile)});
     audio.volume(100);
@@ -7902,7 +8029,7 @@ async function start() {
   $("start").disabled = true;
   try {
     await audio.initialize();
-    await prepareBuiltinStart(engine);
+    await Promise.all([prepareBuiltinStart(engine), prepareM156Cycles(engine)]);
     audio.post({kind: "engine", config: getAudioConfig(engine)});
     audio.volume(100);
     running = true;
