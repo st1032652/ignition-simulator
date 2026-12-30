@@ -2249,7 +2249,11 @@ class M156Exhaust {
     const t = Math.max(0, Math.min(1, (rpm - data[base]) / (data[base + stride] - data[base])));
     const a = this.readCycle(base + 1, index, fraction, weight);
     const b = this.readCycle(base + stride + 1, index, fraction, weight);
-    return (a + (b - a) * t) * (1 + .80 * t * (1 - t));
+    // Keep the low-speed texture anchored to the recorded idle cycle. Its
+    // first loaded pull sample is at ~1,250 RPM, so a linear blend made the
+    // 900–1,100 RPM range sound like two unrelated engine tones mixed together.
+    const blend = !coast && row === 0 ? t * t : t;
+    return (a + (b - a) * blend) * (1 + .80 * t * (1 - t));
   }
   sample(increment, rpm, lift) {
     this.phase += increment;
