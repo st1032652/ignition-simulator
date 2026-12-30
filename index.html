@@ -3011,7 +3011,10 @@ class MotorSynth {
         // Shed individual firing events instead of ducking the entire mix.
         // Air, valve train, flywheel and pressure already in the pipes persist.
         const trim = config.softCut ? Math.max(0, (rpmNormal - .94) / .06) * .85 : 0;
-        this.cutFraction += targets.limiter ? .90 : Math.max(trim, this.shiftCutEnvelope, targets.launchCut ?? 0);
+        // Tire-slip intervention stays event-based, so launch shake does not
+        // become a broad volume dip across the whole engine sound.
+        this.cutFraction += targets.limiter ? .90 : Math.max(trim, this.shiftCutEnvelope,
+          targets.launchCut ?? 0, targets.tractionCut ?? 0);
         const cut = this.cutFraction >= 1;
         if (cut) this.cutFraction -= 1;
         const variation = (config.cycleVariation ?? .14) + s85Blend * (.19 - .10 * load)
@@ -3899,7 +3902,9 @@ class MotorSynth {
       this.mountFast *= 1 - this.mountFastAlpha;
       this.mountBody += (this.mountFast - this.mountBody) * this.mountFastAlpha;
       this.mountSlow += (this.mountBody - this.mountSlow) * this.mountSlowAlpha;
-      const mountSound = (this.mountBody - this.mountSlow) * this.rate * .006 * Math.min(1, 4900 / Math.max(1, rpm));
+      const launchShake = Math.max(0, Math.min(1, targets.launchShake ?? 0));
+      const mountSound = (this.mountBody - this.mountSlow) * this.rate * .006 *
+        Math.min(1, 4900 / Math.max(1, rpm)) * (1 + 1.35 * launchShake);
       // The crank and engine mounts radiate a low-frequency rumble outside
       // the car too; keep it in the front engine source, separate from exhaust.
       outsideFront += .20 * mountSound;
@@ -6000,7 +6005,7 @@ function newDrivetrain(ambient = 24) {
     rpm: 0, speed: 0, wheelRate: 0, distance: 0, tripSeconds: 0, acceleration: 0, axleAcceleration: 0,
     clutch: 0, clutchTorque: 0, slip: 0, throttleBody: 0, load: 0, limiter: false, traction: false, abs: false,
     tractionCut: 0, tractionHold: 0, absPressure: 1, absHold: 0,
-    launchTireSlide: 0, launchTrimHold: 0, launchClutchTrim: 0,
+    launchTireSlide: 0, launchTrimHold: 0, launchClutchTrim: 0, launchShake: 0,
     gear: 0, synchronizing: 0, upshift: false,
     ratio: 0, converterLock: 0, converterMultiply: 1, overlap: 0,
     timeTo100: 0, count100: false, result100: null
@@ -6864,6 +6869,7 @@ function stepDrivetrain(state, engine, input, dt) {
       state.speed = 0;
       state.wheelRate = 0;
       state.tractionCut *= 1 - safetyDrop;
+      state.launchShake *= Math.exp(-h * 15);
       if (input.drive) state.count100 = false;
       continue;
     }
@@ -6909,15 +6915,24 @@ function stepDrivetrain(state, engine, input, dt) {
     const positiveSlip = Math.max(0, (state.wheelRate * wheelRadius - state.speed) / slipReference);
     const peakGrip = contact.driving * h;
     const launchTireMix = launchContact ? 1 - smoothStep01((state.speed - 9) / 5) : 0;
+    let launchShakeTarget = 0;
     if (launchContact) {
       // Rubber needs a little slip to build peak force, then loses grip as it spins.
       // Recovery takes longer than breakaway while the tread settles back down.
       const sliding = smoothStep01((positiveSlip - .075) / .16);
+      const slideStep = Math.abs(sliding - state.launchTireSlide);
       const settleTime = sliding > state.launchTireSlide ? .016 : .055;
       state.launchTireSlide += (sliding - state.launchTireSlide) * (1 - Math.exp(-h / settleTime));
+      // Breakaway and grip recovery shake the engine mounts through the clutch.
+      // The transient comes from changing tire slip, with steady wheelspin kept lower.
+      const slipSnap = Math.min(1, slideStep * 5.5);
+      launchShakeTarget = launchTireMix * clamp(
+        .26 * state.launchTireSlide + .72 * slipSnap + .25 * state.tractionCut + .18 * state.launchClutchTrim, 0, 1);
     }
+    const shakeResponse = launchShakeTarget > state.launchShake ? 54 : 15;
+    state.launchShake += (launchShakeTarget - state.launchShake) * (1 - Math.exp(-h * shakeResponse));
     const slipLoss = .20 * clamp((positiveSlip - .075) / .36, 0, 1);
-    const gripLoss = slipLoss * (1 - launchTireMix) + .18 * state.launchTireSlide * launchTireMix;
+    const gripLoss = slipLoss * (1 - launchTireMix) + .30 * state.launchTireSlide * launchTireMix;
     const driveGrip = peakGrip * (1 - gripLoss);
     // Finite longitudinal tire stiffness lets wheel speed move independently
     // of road speed before reaching peak grip. The impulse solve stays implicit.
@@ -7012,16 +7027,16 @@ function stepDrivetrain(state, engine, input, dt) {
       // threshold. Torque returns once the tires have recovered.
       const releaseSlip = Math.min(.070, launchSlipThreshold - .030);
       state.launchTrimHold = Math.max(0, state.launchTrimHold - h);
-      if (launchTireMix > 0 && wheelSlip > launchSlipThreshold) state.launchTrimHold = .055;
+      if (launchTireMix > 0 && wheelSlip > launchSlipThreshold) state.launchTrimHold = .065;
       const trimActive = launchTireMix > 0 &&
         (state.launchTrimHold > 0 || (state.launchClutchTrim > .10 && wheelSlip > releaseSlip));
-      if (trimActive) desiredCut = launchTireMix * clamp(.13 + (wheelSlip - releaseSlip) * 2.4, .13, .42);
-      const pressureTrim = trimActive ? .24 : 0;
-      const pressureTime = trimActive ? .024 : .085;
+      if (trimActive) desiredCut = launchTireMix * clamp(.18 + (wheelSlip - releaseSlip) * 2.8, .18, .56);
+      const pressureTrim = trimActive ? .30 : 0;
+      const pressureTime = trimActive ? .022 : .09;
       state.launchClutchTrim += (pressureTrim - state.launchClutchTrim) * (1 - Math.exp(-h / pressureTime));
       tractionLimited ||= trimActive;
     }
-    const cutResponse = desiredCut > state.tractionCut ? 38 : launchContact ? 15 : layout === 1 ? 19 : 11;
+    const cutResponse = desiredCut > state.tractionCut ? 38 : launchContact ? 24 : layout === 1 ? 19 : 11;
     state.tractionCut += (desiredCut - state.tractionCut) * (1 - Math.exp(-h * cutResponse));
     totalClutchImpulse += impulse + priorImpulse;
     state.distance += (speedBefore + state.speed) * .5 * h;
@@ -8097,7 +8112,7 @@ const haptics = (() => {
       hold = performance.now() + 80; active = true;
     }
   }
-  function update(rpm, load, throttle, slip, cranking, shifting, on) {
+  function update(rpm, load, throttle, slip, cranking, shifting, on, launchShake = 0) {
     if (!enabled || !strength || document.hidden || !on) {
       if (active) silence();
       return;
@@ -8108,7 +8123,8 @@ const haptics = (() => {
     last = now;
     const rev = clamp(rpm/8000,0,1);
     const level = strength * clamp((cranking ? .48 : .11 + .38*rev + .32*load +
-      .14*throttle + .15*Math.min(1,Math.abs(slip))) * (shifting ? 1.18 : 1), 0, 1);
+      .14*throttle + .15*Math.min(1,Math.abs(slip)) + .30*clamp(launchShake,0,1)) *
+      (shifting ? 1.18 : 1), 0, 1);
     if (native && platform !== "mac") send("engine", level, .22 + .55*rev);
     else if (platform === "web") {
       try { navigator.vibrate(Math.round(9 + 47*level)); } catch {}
@@ -10648,15 +10664,16 @@ function step(time, dt, renderFrame = true) {
   if (coastAudio && motion.speed <= .28) finishCoastingAudio();
   if (!renderFrame) return;
   haptics.update(motion.rpm, motion.load || 0, pedal, motion.slip || 0,
-    Boolean(startup && !startup.caught), shiftTime > 0, running);
+    Boolean(startup && !startup.caught), shiftTime > 0, running, motion.launchShake || 0);
   if ((running || coastAudio) && !startupPreview && audio.post && time > lastAudioUpdate) {
     const interval = (time - lastAudioUpdate) / 1000;
     lastAudioUpdate = time;
     const formula = engine.vehicle.gearboxType === Gearbox.F1;
     const boxFamily = gearboxFamily(engine.vehicle.gearboxType);
     const eventCut = boxFamily !== Gearbox.MT && boxFamily !== Gearbox.CVT && boxFamily !== Gearbox.FIXED;
+    const launchShudder = launchElapsed !== null ? clamp(motion.launchShake || 0, 0, 1) : 0;
     const firing = (startingFrame?.ignition ?? 1) * (formula || eventCut ? 1 : 1 - motion.shiftCut) *
-      (1 - .5 * motion.tractionCut);
+      (1 - (launchElapsed !== null ? .18 : .5) * motion.tractionCut);
     postEngineState({rpm: motion.rpm, boost, load: motion.load, throttle: motion.throttleBody, on: running, limiter: motion.limiter,
       shiftCut: formula || eventCut ? motion.shiftCut : 0,
       launchCut: launchHold ? (engine.audio.launchCut ?? 0) * clamp(
@@ -10664,6 +10681,9 @@ function step(time, dt, renderFrame = true) {
       charge: motion.airCharge, overrun: motion.overrun, gate:motion.gate,als:motion.als,interval,
       crank: startingFrame?.crank ?? 0, ignition: running ? firing : 0,
       coldIdleMix: startingFrame?.coldIdleMix ?? 0,
+      tractionCut: launchElapsed !== null
+        ? clamp(.18 * motion.tractionCut + .28 * launchShudder, 0, .42) : 0,
+      launchShake: launchShudder,
       shaft: motion.wheelRate * finalDriveForGear(engine, gear) / tau,
       gearRatio: motion.ratio || 1,
       gearLoad: gear ? motion.clutch * (.11 + .72 * clamp(Math.abs(motion.clutchTorque) / engine.vehicle.clutchTorque, 0, 1)) *
@@ -17546,10 +17566,11 @@ function rotaryAssembly(p,spec,outer){
       // Mount compliance follows mean torque. A bounded, low-frequency
       // displacement avoids aliasing crank-frequency motion at display rates.
       if (engineRoot) {
-        const torque=isRunning ? Math.min(.026,throttle*.019+Math.max(0,curBoost)*.003) : 0;
+        const launchShudder=!trial && launchElapsed!==null ? clampVal(motion.launchShake??0,0,1) : 0;
+        const torque=isRunning ? Math.min(.030,throttle*.019+Math.max(0,curBoost)*.003+.004*launchShudder) : 0;
         mountRoll+=(torque-mountRoll)*(1-Math.exp(-7*dt));
         mountPhase=(mountPhase+2*Math.PI*(7+Math.min(4,rpm/1800))*dt)%(2*Math.PI);
-        const tremor=isRunning ? .00022*(.65+.35*throttle) : 0;
+        const tremor=isRunning ? .00022*(.65+.35*throttle)+.0035*launchShudder : 0;
         engineRoot.rotation.z=mountRoll+Math.sin(mountPhase)*tremor;
         engineRoot.position.x=Math.sin(mountPhase)*tremor*.18;
         engineRoot.position.y=Math.cos(mountPhase)*tremor*.12;
