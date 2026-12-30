@@ -3914,7 +3914,11 @@ class MotorSynth {
       if (this.recordedExhaust) {
         const atlas = this.recordedExhaust;
         const revuelto = config.cycleFile === "revuelto";
-        const lift = this.overrun * Math.min(1, Math.max(0, revuelto ? (rpm - 4400) / 1250 : (rpm - 2200) / 950));
+        const jesko = config.cycleFile === "jesko";
+        // The Jesko coast recording covers only the lower half of the range.
+        const coastWeight = jesko ? Math.min((rpm-1600)/620, (4600-rpm)/1450) :
+          revuelto ? (rpm-4400)/1250 : (rpm-2200)/950;
+        const lift = this.overrun * Math.min(1, Math.max(0, coastWeight));
         const cut = Math.max(this.shiftCutEnvelope, targets.launchCut ?? 0, targets.limiter ? .9 : 0);
         const firingMix = this.ignition * (1 - Math.min(1, cut));
         atlas.wet += (firingMix - atlas.wet) * this.motorSmoothing;
@@ -3923,11 +3927,11 @@ class MotorSynth {
         // Select the texture relative to idle without altering crank pitch.
         const fastIdle = (starter?.coldIdle ?? 0) * this.coldIdleMix;
         const speed = Math.max(0, Math.min(1, (rpm - config.idleRpm - fastIdle) / 1600));
-        const sampleRpm = rpm - fastIdle * (1 - speed) * (1 - drive);
+        const sampleRpm = jesko ? rpm : rpm - fastIdle * (1 - speed) * (1 - drive);
         const pressure = (.70 + .48 * speed + .37 * drive) * (1 - .24 * this.overrun);
         const coldGain = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
         recordedPipe = atlas.sample(increment, sampleRpm, lift) * atlas.wet * pressure / (level * coldGain);
-        pipeMix = 1 - (revuelto ? .92 : .80) * atlas.wet;
+        pipeMix = 1 - (jesko ? .94 : revuelto ? .92 : .80) * atlas.wet;
       }
       let engineSample = 0, exhaustSample = 0;
       for (let side = 0; side < 2; side++) {
@@ -5137,6 +5141,7 @@ const ferrari296Model = {idle:1000,redline:8500,aspiration:"turbo",boostPressure
 const ferrari296TorqueTargets = [[1000,220],[1500,310],[2500,450],[3500,600],
   [5000,720],[6250,740],[7000,670],[8000,582],[8500,548]];
 const f8Model = {idle:750,redline:8000,aspiration:"turbo",boostPressure:1.5,boostRpm:3250};
+const jeskoModel = {idle:865,redline:8500,aspiration:"turbo",boostPressure:2.2,boostRpm:4100};
 const stockEngines = [
   stockEngine({
     ...g80Model,
@@ -5551,6 +5556,32 @@ const stockEngines = [
       cabinExhaustGain:.74,cabinIntakeGain:1.15,cabinMechanicalGain:.88,
       eqBass:.8,eqMid:1.2,eqTreble:1.1,eqLowSplit:165,eqHighSplit:1220,
       highPass:30,lowPass:12200,exhaustLevel:1.06,overrunLevel:.16,stereo:.46}
+  }),
+  // Jesko Attack on E85. Approximate ratios and intermediate torque points.
+  // Use the existing clutch overlap solver to approximate LST torque transfer.
+  stockEngine({
+    ...jeskoModel,id:"koenigsegg-jesko",name:"Koenigsegg Jesko Attack · 5.0 V8 E85",layout:"v",artwork:null,
+    model:{position:"mid",bankAngle:90,oilBase:"rear",face:"spoke",tips:"single",rearCan:"shared",exhaustMaterial:"titanium"},
+    cylinders:8,cycle:4,bore:92,stroke:95.25,compression:9,response:14,boostRise:.16,
+    gears:[3.52,2.58,1.99,1.58,1.29,1.08,.92,.79,.68],final:3.42,
+    torque:[[865,245],[1500,420],[2000,590],[2700,850],[3500,1130],[4100,1320],
+      [5100,1500],[6200,1480],[7000,1440],[7800,1410],[8500,1250]]
+      .map(([rpm,nm])=>[rpm,Number((nm/(1+.72*boostAt(jeskoModel,rpm))).toFixed(3))]),
+    vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.DCT,dctVariant:0,gearboxMode:2,gaugeStyle:1,
+      mass:1420,wheel:2.28,wheelbase:2.7,dragArea:.82,downforceArea:2.32,frontAero:.35,
+      frontWeight:.44,cgHeight:.43,driveLayout:1,frontDrive:0,grip:13.6,rearGrip:1.1,rolling:.12,
+      launchRpm:3750,engineInertia:.12,clutchTorque:1850,clutchTime:.04,shiftCut:.035,downshiftCut:.052,
+      dctOverlap:.9,dctRetention:.92,dctPreselect:0,skipShiftEnabled:1,autoUp:.97,egtFull:960},
+    starter:{crankTime:.71,crankRpm:245,flare:1470,catchRise:.25,settle:1.55,coldIdle:605,coldHold:16},
+    burble:{enabled:1,lift:1,shift:1,threshold:.55,force:.36,count:2,chance:.48,
+      shiftChance:.72,shiftForce:.46,shiftCrack:.32,shiftTrain:12,shiftTail:10},
+    audio:{order:[1,5,4,8,2,6,3,7],banks:[0,1,0,1,0,1,0,1],
+      headers:[350,365,325,337,340,352,375,385],weights:[1,.97,1.03,.99,1,.98,1.04,.96],
+      pipes:[.0036,.00375],pipeDiameter:76,crossPipe:1,twinTurbineModel:1,turbo:.78,turbineLoss:.41,
+      downpipeWhistle:.025,blowoff:.33,body:128,rasp:815,edge:.26,decay:87,exhaustShear:.23,
+      valveType:1,valveClosed:.78,valveOpen:1.12,valveLoad:.5,valveRpm:.42,
+      intakeHz:840,intake:.88,mechanical:.23,gearWhine:.04,cabinFilter:1350,
+      highPass:31,lowPass:14500,exhaustLevel:1.15,stereo:.41}
   }),
   // L545 V12. Ratios and intermediate torque points are estimates.
   // The existing hybrid model combines the three motors into one assist path.
@@ -7178,16 +7209,16 @@ let startupPreview = null;
 let starterSample = null;
 let f8StartBuffer;
 let f90StartBuffer;
-let w204StartBuffer;
-let revueltoStartBuffer;
 const cycleBanks = {
-  "w204-c63-m156": {file:"w204",cylinders:8,pull:22,rows:29},
-  "lamborghini-revuelto": {file:"revuelto",cylinders:12,pull:13,rows:17}
+  "koenigsegg-jesko": {file:"jesko",aspiration:"turbo",cylinders:8,pull:16,rows:20,
+    start:"./assets/jesko-start.wav",catchTime:.71,handoff:2.31,fade:.77},
+  "w204-c63-m156": {file:"w204",cylinders:8,pull:22,rows:29,start:"./w204-c63-ignition.wav",catchTime:.72,handoff:2.12,fade:.78},
+  "lamborghini-revuelto": {file:"revuelto",cylinders:12,pull:13,rows:17,start:"./assets/revuelto-start.wav",catchTime:.52,handoff:.94,fade:.43}
 };
 function cycleBank(profile) {
   const bank = cycleBanks[profile.id];
   return bank && profile.cylinders === bank.cylinders && profile.layout === "v" &&
-    profile.aspiration === "na" && profile.cycle === 4 ? bank : null;
+    profile.aspiration === (bank.aspiration ?? "na") && profile.cycle === 4 ? bank : null;
 }
 async function prepareCycles(profile) {
   const bank = cycleBank(profile);
@@ -7211,10 +7242,9 @@ async function prepareCycles(profile) {
 async function prepareBuiltinStart(profile) {
   const url = profile.id === "ferrari-f8-tributo" ? "./f8-start-idle.wav" :
     profile.id === "f90-m5-s63" ? "./f90-start-idle.wav" :
-    cycleBank(profile)?.file === "revuelto" ? "./assets/revuelto-start.wav" :
-    cycleBank(profile) ? "./w204-c63-ignition.wav" : null;
+    cycleBank(profile)?.start;
   const loaded = profile.id === "ferrari-f8-tributo" ? f8StartBuffer :
-    profile.id === "f90-m5-s63" ? f90StartBuffer : profile.id === "lamborghini-revuelto" ? revueltoStartBuffer : w204StartBuffer;
+    profile.id === "f90-m5-s63" ? f90StartBuffer : cycleBank(profile)?.buffer;
   if (!url || starterSample || loaded) return;
   try {
     const response = await fetch(url);
@@ -7222,8 +7252,7 @@ async function prepareBuiltinStart(profile) {
     const buffer = await audio.context.decodeAudioData(await response.arrayBuffer());
     if (profile.id === "ferrari-f8-tributo") f8StartBuffer = buffer;
     else if (profile.id === "f90-m5-s63") f90StartBuffer = buffer;
-    else if (profile.id === "lamborghini-revuelto") revueltoStartBuffer = buffer;
-    else w204StartBuffer = buffer;
+    else cycleBank(profile).buffer = buffer;
   } catch (error) {
     console.warn(`${profile.name} 啟動錄音讀取失敗，改用模擬啟動聲`, error);
   }
@@ -7320,6 +7349,7 @@ const stockCarLabels = {
   "ferrari-812-competizione": "Ferrari 812 Competizione",
   "ferrari-f8-tributo": "Ferrari F8 Tributo",
   "ferrari-296-gts": "Ferrari 296 GTS",
+  "koenigsegg-jesko": "Koenigsegg Jesko Attack · E85",
   "lamborghini-revuelto": "Lamborghini Revuelto",
   "lamborghini-temerario": "Lamborghini Temerario",
   "porsche-911-rsr19": "Porsche 911 RSR-19"
@@ -7718,7 +7748,7 @@ function postEngineState(state) {
   }
   const position = $("listenPosition").value;
   motion.exhaustValve = valve;
-  const rearEngine = profile.id === "lamborghini-revuelto" || profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
+  const rearEngine = profile.id === "koenigsegg-jesko" || profile.id === "lamborghini-revuelto" || profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
   audio.setSpatialPosition(position,rearEngine);
   if (starterSource?.builtin && state.on) mixBuiltinIdle(starterSource, state, profile);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
@@ -7730,11 +7760,11 @@ function mixBuiltinIdle(clip, state, profile) {
   if (clip.nativeStart) {
     // Ignore the automatic flare. Once the driver takes over, never return
     // to an earlier portion of the startup when the pedal is released.
-    const revuelto = profile.id === "lamborghini-revuelto";
-    const driving = clip.driving || state.solo || (age > (revuelto ? .85 : 1.9) && state.throttle > .08);
-    if (clip.handoff == null && (driving || age >= (revuelto ? .94 : 2.12))) {
+    const bank = clip.nativeStart;
+    const driving = clip.driving || state.solo || (age > bank.handoff - .12 && state.throttle > .08);
+    if (clip.handoff == null && (driving || age >= bank.handoff)) {
       clip.handoff = now;
-      clip.duration = driving ? .085 : revuelto ? .43 : .78;
+      clip.duration = driving ? .085 : bank.fade;
     }
     if (clip.handoff == null) return;
     if (driving && clip.duration > .085) {
@@ -7780,16 +7810,14 @@ function beginStartup(profile, coldness, enrichment = coldness) {
   stopStarterSample();
   const startBuiltin = !starterSample ? (profile.id === "ferrari-f8-tributo" ? f8StartBuffer :
     profile.id === "f90-m5-s63" ? f90StartBuffer :
-    cycleBank(profile)?.file === "revuelto" ? revueltoStartBuffer :
-    cycleBank(profile) ? w204StartBuffer : null) : null;
+    cycleBank(profile)?.buffer) : null;
   const builtin = Boolean(startBuiltin);
   const sample = startBuiltin || (params.recordingMix > 0 ? starterSample : null);
-  const nativeStart = Boolean(cycleBank(profile) && startBuiltin);
+  const nativeStart = startBuiltin ? cycleBank(profile) : null;
   const recordingMix = builtin ? 1 : sample ? params.recordingMix : 0;
   const startTime = audio.context.currentTime;
   const overlap = sample ? Math.min(sample.duration * .3, .14) : 0;
-  // Original M156 starter engages at 2.468 s and catches at 3.19 s.
-  const recordedCatch = profile.id === "lamborghini-revuelto" ? .52 : .72;
+  const recordedCatch = nativeStart?.catchTime;
   audio.post({kind: "starter", stage: "engage", coldness: enrichment,
     recorded: Boolean(sample && recordingMix === 1)});
   if (sample) {
@@ -7836,7 +7864,7 @@ function beginStartup(profile, coldness, enrichment = coldness) {
   return {
     age: 0, startTime, caught: false, profile, coldness, enrichment,
     recorded: Boolean(sample), recordingMix, underDriverControl: false,
-    fixedSettle: nativeStart || (profile.id === "ferrari-f8-tributo" && builtin),
+    fixedSettle: Boolean(nativeStart) || (profile.id === "ferrari-f8-tributo" && builtin),
     crankEnd: nativeStart ? recordedCatch : startBuiltin ? (profile.id === "f90-m5-s63" ? .72 : .66) :
       sample ? sample.duration - overlap : params.relayLead + params.crankTime + params.coldExtra * coldness
   };
@@ -16828,7 +16856,7 @@ function assembleMotor(p,spec,outer){
       return;
     }
     const branches=tips==="single"?[-1]:[-1,1];
-    const spread=tips==="single"?(is296?0:2.6):spacing;
+    const spread=tips==="single"?(is296 || p.id==="koenigsegg-jesko"?0:2.6):spacing;
     const rearWidth=tips==="center"?1.27:2.23;
     const rearX=d=>d*(tips==="center"?1.03:spread);
     const midEnd=compact?split-.72:split-Math.min(midLength+1.16,total*.19);
