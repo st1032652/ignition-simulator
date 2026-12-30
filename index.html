@@ -2540,6 +2540,7 @@ class MotorSynth {
       }
       bank.s54Silencer = 0;
       bank.s54EdgeFast = bank.s54EdgeSlow = 0;
+      bank.pipeBody = bank.pipeDetail = 0;
       bank.s54Body = bank.s54Damping = bank.v12Warm = bank.v12Low = 0;
       bank.canMode = this.acousticMode(Math.max(84, Math.min(190, config.body * bodyScale * .88)), 112);
       bank.canPressure = bank.canOpf = bank.openBody = bank.canDamping = bank.canLining = 0;
@@ -3257,6 +3258,15 @@ class MotorSynth {
             this.deposit(bank.events, transit + spread * x - offset,
               pressurePulse * (1 - frontShare) * weight);
           }
+        } else if (config.jeskoV8) {
+          // Flat-plane V8: each turbine receives a pulse every 180 degrees.
+          // Spread each event over valve opening without a cross-plane surge.
+          const width = this.rate * (18 + 6 * charge) / Math.max(4200, rpm * 6);
+          const front = .38 + .12 * Math.min(1, charge);
+          this.deposit(bank.events, transit - offset, port * front);
+          this.deposit(bank.events, transit - offset + width * .28, port * (.76 - front));
+          this.deposit(bank.events, transit - offset + width * .62, port * .17);
+          this.deposit(bank.events, transit - offset + width, port * .07);
         } else if (config.vEngine) {
           // True V-engine crank-angle blowdown + crank-angle collector back-pressure collision.
           // Keep ONE unified blowdown front per cylinder (no secondary +52 deg spike that would octave-double V8 pitch!).
@@ -3576,6 +3586,28 @@ class MotorSynth {
         const ring = this.excite(bank.collector, reflected);
         const shell = this.excite(bank.shell, reflected);
         const overrunDamp = 1 - .68 * this.overrun;
+        if (config.jeskoV8 || config.l545) {
+          // Broad bands estimated from the drive clips. Jesko carries most
+          // low-speed energy below 160 Hz. L545 has a stronger 160–450 Hz
+          // band at idle and opens into 450–1200 Hz under load.
+          const v8 = config.jeskoV8;
+          const drive = Math.min(1, charge + .4 * tip) * (1 - .8 * this.overrun);
+          const rise = Math.max(0, Math.min(1, (rpm - (v8 ? 3150 : 2100)) / 4100));
+          const open = rise * rise * (3 - 2 * rise) * (.35 + .65 * drive);
+          const bodyHz = (v8 ? 155 : 315) + rpmNormal * (v8 ? 380 : 590);
+          const detailHz = (v8 ? 430 : 880) + open * (v8 ? 1750 : 2450);
+          bank.pipeBody += (reflected - bank.pipeBody) * (1 - this.decay(bodyHz));
+          bank.pipeDetail += (transmitted - bank.pipeDetail) * (1 - this.decay(detailHz));
+          const body = bank.pipeBody * (v8 ? 2.6 : 1.85) * (config.bodyMix ?? 1);
+          const mid = (bank.pipeDetail - bank.pipeBody) * (v8 ? 1.35 : 2.15);
+          const front = transmitted - bank.pipeDetail;
+          const grain = (this.flowNoise - this.air) * Math.abs(front) * drive;
+          bank.fundamental = (body + mid * (1 + .32 * drive)) * balance;
+          bank.formant = (front * ((v8 ? .22 : .46) + .95 * open + .32 * tip) +
+            grain * (.32 + .55 * open) + ring * (.14 + .28 * open) * overrunDamp) *
+            (config.raspMix ?? 1) * balance;
+          continue;
+        }
         if (config.f154) {
           // Pressure-driven silencer and collector responses. Let the firing
           // frequency move through both bands as gas flow changes.
@@ -3913,11 +3945,7 @@ class MotorSynth {
       let recordedPipe = 0, pipeMix = 1;
       if (this.recordedExhaust) {
         const atlas = this.recordedExhaust;
-        const revuelto = config.cycleFile === "revuelto";
-        const jesko = config.cycleFile === "jesko";
-        // The Jesko coast recording covers only the lower half of the range.
-        const coastWeight = jesko ? Math.min((rpm-1600)/620, (4600-rpm)/1450) :
-          revuelto ? (rpm-4400)/1250 : (rpm-2200)/950;
+        const coastWeight = (rpm-2200)/950;
         const lift = this.overrun * Math.min(1, Math.max(0, coastWeight));
         const cut = Math.max(this.shiftCutEnvelope, targets.launchCut ?? 0, targets.limiter ? .9 : 0);
         const firingMix = this.ignition * (1 - Math.min(1, cut));
@@ -5789,7 +5817,9 @@ function getAudioConfig(engine) {
     stockS55: engine.id === "f80-m3-competition",
     s85Stock: engine.id === "e60-m5-s85" && engine.aspiration === "na",
     s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
-    cycleFile: cycleBank(engine)?.file,
+    jeskoV8: cycleBank(engine)?.file === "jesko",
+    l545: cycleBank(engine)?.file === "revuelto",
+    cycleFile: cycleBank(engine)?.startOnly ? null : cycleBank(engine)?.file,
     recordedTextureMix: cycleBank(engine)?.texture ?? .4,
     exhaustCycles: cycleBank(engine)?.data ?? null,
     s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
@@ -7217,10 +7247,10 @@ let starterSample = null;
 let f8StartBuffer;
 let f90StartBuffer;
 const cycleBanks = {
-  "koenigsegg-jesko": {file:"jesko",aspiration:"turbo",cylinders:8,pull:16,rows:20,texture:.34,
+  "koenigsegg-jesko": {file:"jesko",aspiration:"turbo",cylinders:8,startOnly:true,
     start:"./assets/jesko-start.wav",catchTime:.71,catchFade:.20},
   "w204-c63-m156": {file:"w204",cylinders:8,pull:22,rows:29,texture:.42,start:"./w204-c63-ignition.wav",catchTime:.72,handoff:2.12,fade:.78},
-  "lamborghini-revuelto": {file:"revuelto",cylinders:12,pull:13,rows:17,texture:.34,start:"./assets/revuelto-start.wav",catchTime:.52,catchFade:.13}
+  "lamborghini-revuelto": {file:"revuelto",cylinders:12,startOnly:true,start:"./assets/revuelto-start.wav",catchTime:.52,catchFade:.13}
 };
 function cycleBank(profile) {
   const bank = cycleBanks[profile.id];
@@ -7229,7 +7259,7 @@ function cycleBank(profile) {
 }
 async function prepareCycles(profile) {
   const bank = cycleBank(profile);
-  if (!bank || bank.data) return;
+  if (!bank || bank.startOnly || bank.data) return;
   if (!bank.loading) bank.loading = (async () => {
     try {
       const response = await fetch("./assets/"+bank.file+"-cycles.pcm");
@@ -7696,7 +7726,7 @@ function selectEngine(index) {
   gear = 0;
   audio.post?.({kind: "engine", config: getAudioConfig(engine)});
   const bank = cycleBank(engine);
-  if (running && bank && !bank.data) {
+  if (running && bank && !bank.startOnly && !bank.data) {
     prepareCycles(engine).then(() => {
       if (bank.data && running && cycleBank(engine) === bank)
         audio.post?.({kind:"exhaustCycles", data:bank.data, bank:bank.file});
