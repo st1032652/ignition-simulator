@@ -2,7 +2,7 @@
 
 Pass the Jesko start, road, free rev, then Revuelto drive M4As. Each row
 contains RPM and twelve 12 ms unit-energy kernels at 24 kHz. The measured
-spectral envelope is mapped to a causal front plus a diffuse pressure tail.
+spectral envelope is mapped to a causal front and short reflected arrivals.
 No crank phase or audio from the original pull is needed at runtime.
 """
 import subprocess
@@ -25,7 +25,7 @@ def decode(path):
     return np.frombuffer(pcm, "<f4").astype(float)
 
 
-def kernels(source, time, rpm, cylinders, rng):
+def kernels(source, time, rpm, cylinders):
     center = round(time * RATE)
     x = source[center-4800:center+4800]
     # Remove the underlying note. Blunt narrow peaks before estimating the
@@ -36,34 +36,40 @@ def kernels(source, time, rpm, cylinders, rng):
     power = gaussian_filter1d(detail ** 2, 10)
     hits, _ = find_peaks(power[64:-SIZE], distance=95)
     hits = hits[np.argsort(-power[hits+64])[:COUNT]] + 64
-    t = np.arange(SIZE) / RATE
+    freq = np.fft.rfftfreq(FFT, 1 / RATE)
     for peak in hits:
         segment = detail[peak-32:peak-32+SIZE]
         y = segment * np.hanning(SIZE + 64)[64:]
         mag = np.abs(np.fft.rfft(y, FFT))
         logmag = gaussian_filter1d(np.log(mag + 1e-8), 5)
-        # Real cepstrum to minimum phase. Randomize only the diffuse tail.
+        # Keep the measured midrange bite. Above 2.8 kHz, avoid boosting
+        # diffuse mic noise when normalising the response of a quiet port.
+        logmag -= .5 * np.log1p((freq / 2800) ** 4)
+        # Real cepstrum to minimum phase.
         cep = np.fft.irfft(logmag)
         cep[1:FFT//2] *= 2
         cep[FFT//2+1:] = 0
         response = np.exp(np.fft.rfft(cep))
         front = np.fft.irfft(response)[:SIZE]
-        # Estimate decay from the attack and the following 4 ms of gas flow.
-        tail_ratio = np.sqrt(power[peak+96] / (power[peak]+1e-15))
-        decay = .0014 + .0038 * min(1, tail_ratio)
-        tail = np.fft.irfft(response * np.fft.rfft(rng.normal(size=FFT)))[:SIZE]
-        tail *= np.exp(-t / decay) * (1 - np.exp(-t / .00065))
-        kernel = front / np.linalg.norm(front) + 1.45 * tail / np.linalg.norm(tail)
+        # Estimate short returns from the autocorrelation of the attack.
+        # A random noise tail on every firing overlaps into continuous hiss.
+        corr = np.correlate(y, y, mode="full")[SIZE-1:]
+        corr /= max(1e-15, corr[0])
+        copies, _ = find_peaks(np.abs(corr[14:110]), distance=14)
+        copies += 14
+        kernel = front.copy()
+        for lag in copies[np.argsort(-np.abs(corr[copies]))[:3]]:
+            weight = np.clip(corr[lag], -.35, .35)
+            kernel[lag:] += weight * front[:-lag]
         kernel *= np.minimum(1, (SIZE - 1 - np.arange(SIZE)) / 40)
         kernel -= kernel.mean()
         yield kernel / np.linalg.norm(kernel)
 
 
 def write(name, cylinders, rows):
-    rng = np.random.default_rng(545)
     with Path("assets", name+"-ports.bin").open("wb") as out:
         for rpm, signal, time in rows:
-            bank = np.stack(list(kernels(signal, time, rpm, cylinders, rng)))
+            bank = np.stack(list(kernels(signal, time, rpm, cylinders)))
             if bank.shape != (COUNT, SIZE) or not np.isfinite(bank).all():
                 raise ValueError(f"Insufficient transients at {rpm} rpm")
             out.write(np.array([rpm], dtype="<i2").tobytes())
