@@ -2214,7 +2214,7 @@ const NM_PER_KGM = 9.80665;
 const audioDSP = String.raw`
 // A row contains seven consecutive 720-degree cycles, resampled in crank
 // angle. A new pair overlaps the previous pair for one complete cycle.
-class M156Exhaust {
+class RecordedExhaust {
   constructor(data) {
     this.data = data;
     this.stride = 1 + 7 * 1024 + 1; // RPM, waveform, interpolation guard
@@ -2371,7 +2371,7 @@ class MotorSynth {
   }
   configure(config) {
     this.config = config;
-    this.m156 = config.m156Cycles ? new M156Exhaust(config.m156Cycles) : null;
+    this.recordedExhaust = config.exhaustCycles ? new RecordedExhaust(config.exhaustCycles) : null;
     this.smoothing = 1 - Math.exp(-1 / (this.rate * (config.formula ? .0025 : .004)));
     this.loadSmoothing = 1 - Math.exp(-1 / (this.rate * (config.formula ? .006 : .027)));
     this.blowCycle = 0;
@@ -2694,8 +2694,8 @@ class MotorSynth {
 
   message(packet) {
     if (packet.kind === "engine") this.configure(packet.config);
-    if (packet.kind === "m156Cycles" && this.config.m156 && !this.m156) {
-      this.m156 = new M156Exhaust(packet.data);
+    if (packet.kind === "exhaustCycles" && this.config.cycleFile === packet.bank && !this.recordedExhaust) {
+      this.recordedExhaust = new RecordedExhaust(packet.data);
     }
     if (packet.kind === "state") {
       // Interpolate the change in shaft speed over the previous frame period.
@@ -3911,9 +3911,10 @@ class MotorSynth {
       // The recording supplies the exhaust texture. The simulated pipe still
       // carries bank differences, misfires, reflected pulses and shift bursts.
       let recordedPipe = 0, pipeMix = 1;
-      if (this.m156) {
-        const atlas = this.m156;
-        const lift = this.overrun * Math.min(1, Math.max(0, (rpm - 2200) / 950));
+      if (this.recordedExhaust) {
+        const atlas = this.recordedExhaust;
+        const revuelto = config.cycleFile === "revuelto";
+        const lift = this.overrun * Math.min(1, Math.max(0, revuelto ? (rpm - 4400) / 1250 : (rpm - 2200) / 950));
         const cut = Math.max(this.shiftCutEnvelope, targets.launchCut ?? 0, targets.limiter ? .9 : 0);
         const firingMix = this.ignition * (1 - Math.min(1, cut));
         atlas.wet += (firingMix - atlas.wet) * this.motorSmoothing;
@@ -3926,7 +3927,7 @@ class MotorSynth {
         const pressure = (.70 + .48 * speed + .37 * drive) * (1 - .24 * this.overrun);
         const coldGain = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
         recordedPipe = atlas.sample(increment, sampleRpm, lift) * atlas.wet * pressure / (level * coldGain);
-        pipeMix = 1 - .80 * atlas.wet;
+        pipeMix = 1 - (revuelto ? .92 : .80) * atlas.wet;
       }
       let engineSample = 0, exhaustSample = 0;
       for (let side = 0; side < 2; side++) {
@@ -3937,7 +3938,7 @@ class MotorSynth {
         const farBurst = other.burstRadiation[position];
         let exhaustPulse = (.585 + width) * (bank.fundamental + bank.formant + 17 * nearBurst)
           + (.585 - width) * (other.fundamental + other.formant + 17 * farBurst);
-        if (this.m156) {
+        if (this.recordedExhaust) {
           const bursts = 17 * ((.585 + width) * nearBurst + (.585 - width) * farBurst);
           exhaustPulse = recordedPipe + pipeMix * (exhaustPulse - bursts) + bursts;
         }
@@ -5551,6 +5552,32 @@ const stockEngines = [
       eqBass:.8,eqMid:1.2,eqTreble:1.1,eqLowSplit:165,eqHighSplit:1220,
       highPass:30,lowPass:12200,exhaustLevel:1.06,overrunLevel:.16,stereo:.46}
   }),
+  // L545 V12. Ratios and intermediate torque points are estimates.
+  // The existing hybrid model combines the three motors into one assist path.
+  stockEngine({
+    id:"lamborghini-revuelto",name:"Lamborghini Revuelto · L545 6.5 V12 HPEV",layout:"v",artwork:null,
+    model:{position:"mid",bankAngle:60,oilBase:"rear",face:"spoke",tips:"pair",rearCan:"shared"},
+    cylinders:12,cycle:4,bore:95,stroke:76.4,compression:12.6,idle:990,redline:9500,response:12,
+    gears:[4.42,2.91,2.13,1.66,1.33,1.09,.91,.74],final:4.05,
+    torque:[[990,300],[2000,441],[3500,534],[5000,640],[6750,725],[8000,682],[9250,627],[9500,592]],
+    vehicle:{...dctVariants[5].tuning,gearboxType:Gearbox.DCT,dctVariant:0,gearboxMode:2,gaugeStyle:1,
+      hybrid:2,batteryKJ:13680,batteryStart:1,motorKW:147,motorTorque:350,regenKW:100,
+      regenEfficiency:.86,liftRegen:.14,mass:1880,wheel:2.27,wheelbase:2.779,dragArea:.71,downforceArea:.38,
+      frontWeight:.44,cgHeight:.44,grip:12.6,rearGrip:1.08,rolling:.13,driveLayout:2,frontDrive:.32,
+      engineInertia:.17,launchRpm:4400,clutchTorque:1250,shiftCut:.046,downshiftCut:.068,autoUp:.975,
+      driveProfiles:["comfort","sport","sportPlus"],driveTunes:{
+        comfort:{name:"STRADA",throttleExponent:1,shiftBias:0,downBias:0,gearboxMode:1,traction:1,launchRpm:3300},
+        sport:{name:"SPORT",throttleExponent:.8,shiftBias:.01,downBias:.06,gearboxMode:2,traction:.92,launchRpm:4100},
+        sportPlus:{name:"CORSA",throttleExponent:.66,shiftBias:.015,downBias:.09,gearboxMode:2,traction:.84,launchRpm:4600,valvePolicy:2}}},
+    starter:{crankTime:.52,crankRpm:320,flare:760,catchRise:.14,settle:.72,coldIdle:220,coldHold:8},
+    burble:{enabled:1,lift:1,shift:1,limiter:0,threshold:.62,force:.32,count:2,chance:.4},
+    audio:{order:[1,12,4,9,2,11,6,7,3,10,5,8],banks:[0,1,0,1,0,1,0,1,0,1,0,1],
+      headers:[422,434,416,426,410,422,438,446,414,428,430,440],weights:[1,.98,1.04,.97,1,.96,1.02,.99,1.03,.97,1,.99],
+      pipes:[.0033,.0035],crossPipe:1,pipeDiameter:72,body:144,rasp:880,edge:.25,decay:100,
+      valveType:1,valveRpm:.42,valveLoad:.56,valveClosed:.76,valveOpen:1.14,
+      intakeHz:930,intake:.96,mechanical:.25,gearWhine:.03,exhaustShear:.24,
+      cabinFilter:1250,highPass:32,lowPass:14500,exhaustLevel:1.12,stereo:.45}
+  }),
   stockEngine({
     ...temerarioModel,
     id:"lamborghini-temerario",name:"Lamborghini Temerario · 4.0 V8 HPEV",layout:"v",artwork:null,
@@ -5725,8 +5752,8 @@ function getAudioConfig(engine) {
     stockS55: engine.id === "f80-m3-competition",
     s85Stock: engine.id === "e60-m5-s85" && engine.aspiration === "na",
     s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
-    m156: isM156Profile(engine),
-    m156Cycles: isM156Profile(engine) ? m156Cycles : null,
+    cycleFile: cycleBank(engine)?.file,
+    exhaustCycles: cycleBank(engine)?.data ?? null,
     s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
     v12Na: engine.layout === "v" && engine.cylinders === 12 && engine.aspiration === "na",
     f154: engine.id === "ferrari-f8-tributo" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "turbo",
@@ -7152,35 +7179,42 @@ let starterSample = null;
 let f8StartBuffer;
 let f90StartBuffer;
 let w204StartBuffer;
-let m156Cycles = null, m156Loading;
-function isM156Profile(profile) {
-  return profile.id === "w204-c63-m156" && profile.cylinders === 8 &&
-    profile.layout === "v" && profile.aspiration === "na" && profile.cycle === 4;
+let revueltoStartBuffer;
+const cycleBanks = {
+  "w204-c63-m156": {file:"w204",cylinders:8,pull:22,rows:29},
+  "lamborghini-revuelto": {file:"revuelto",cylinders:12,pull:13,rows:17}
+};
+function cycleBank(profile) {
+  const bank = cycleBanks[profile.id];
+  return bank && profile.cylinders === bank.cylinders && profile.layout === "v" &&
+    profile.aspiration === "na" && profile.cycle === 4 ? bank : null;
 }
-
-async function prepareM156Cycles(profile) {
-  if (!isM156Profile(profile) || m156Cycles) return;
-  if (!m156Loading) m156Loading = (async () => {
+async function prepareCycles(profile) {
+  const bank = cycleBank(profile);
+  if (!bank || bank.data) return;
+  if (!bank.loading) bank.loading = (async () => {
     try {
-      const response = await fetch("./assets/w204-cycles.pcm");
+      const response = await fetch("./assets/"+bank.file+"-cycles.pcm");
       if (!response.ok) throw new Error(response.statusText);
       const data = new Int16Array(await response.arrayBuffer());
-      if (data.length !== 1 + 29 * (2 + 7 * 1024) || data[0] !== 22) throw new Error("Invalid W204 cycle data");
-      m156Cycles = data;
+      if (data.length !== 1 + bank.rows * (2 + 7 * 1024) || data[0] !== bank.pull)
+        throw new Error("Invalid exhaust cycles");
+      bank.data = data;
     } catch (error) {
-      console.warn("C63 聲浪讀取失敗，改用引擎模型", error);
+      console.warn(profile.name+" 聲浪讀取失敗，改用引擎模型", error);
     } finally {
-      m156Loading = null;
+      bank.loading = null;
     }
   })();
-  await m156Loading;
+  await bank.loading;
 }
 async function prepareBuiltinStart(profile) {
   const url = profile.id === "ferrari-f8-tributo" ? "./f8-start-idle.wav" :
     profile.id === "f90-m5-s63" ? "./f90-start-idle.wav" :
-    isM156Profile(profile) ? "./w204-c63-ignition.wav" : null;
+    cycleBank(profile)?.file === "revuelto" ? "./assets/revuelto-start.wav" :
+    cycleBank(profile) ? "./w204-c63-ignition.wav" : null;
   const loaded = profile.id === "ferrari-f8-tributo" ? f8StartBuffer :
-    profile.id === "f90-m5-s63" ? f90StartBuffer : w204StartBuffer;
+    profile.id === "f90-m5-s63" ? f90StartBuffer : profile.id === "lamborghini-revuelto" ? revueltoStartBuffer : w204StartBuffer;
   if (!url || starterSample || loaded) return;
   try {
     const response = await fetch(url);
@@ -7188,6 +7222,7 @@ async function prepareBuiltinStart(profile) {
     const buffer = await audio.context.decodeAudioData(await response.arrayBuffer());
     if (profile.id === "ferrari-f8-tributo") f8StartBuffer = buffer;
     else if (profile.id === "f90-m5-s63") f90StartBuffer = buffer;
+    else if (profile.id === "lamborghini-revuelto") revueltoStartBuffer = buffer;
     else w204StartBuffer = buffer;
   } catch (error) {
     console.warn(`${profile.name} 啟動錄音讀取失敗，改用模擬啟動聲`, error);
@@ -7285,6 +7320,7 @@ const stockCarLabels = {
   "ferrari-812-competizione": "Ferrari 812 Competizione",
   "ferrari-f8-tributo": "Ferrari F8 Tributo",
   "ferrari-296-gts": "Ferrari 296 GTS",
+  "lamborghini-revuelto": "Lamborghini Revuelto",
   "lamborghini-temerario": "Lamborghini Temerario",
   "porsche-911-rsr19": "Porsche 911 RSR-19"
 };
@@ -7622,9 +7658,11 @@ function selectEngine(index) {
   autoShiftHold = 0;
   gear = 0;
   audio.post?.({kind: "engine", config: getAudioConfig(engine)});
-  if (running && isM156Profile(engine) && !m156Cycles) {
-    prepareM156Cycles(engine).then(() => {
-      if (m156Cycles && running && isM156Profile(engine)) audio.post?.({kind:"m156Cycles", data:m156Cycles});
+  const bank = cycleBank(engine);
+  if (running && bank && !bank.data) {
+    prepareCycles(engine).then(() => {
+      if (bank.data && running && cycleBank(engine) === bank)
+        audio.post?.({kind:"exhaustCycles", data:bank.data, bank:bank.file});
     });
   }
   paintUi();
@@ -7680,7 +7718,7 @@ function postEngineState(state) {
   }
   const position = $("listenPosition").value;
   motion.exhaustValve = valve;
-  const rearEngine = profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
+  const rearEngine = profile.id === "lamborghini-revuelto" || profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
   audio.setSpatialPosition(position,rearEngine);
   if (starterSource?.builtin && state.on) mixBuiltinIdle(starterSource, state, profile);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
@@ -7692,10 +7730,11 @@ function mixBuiltinIdle(clip, state, profile) {
   if (clip.nativeStart) {
     // Ignore the automatic flare. Once the driver takes over, never return
     // to an earlier portion of the startup when the pedal is released.
-    const driving = clip.driving || state.solo || (age > 1.9 && state.throttle > .08);
-    if (clip.handoff == null && (driving || age >= 2.12)) {
+    const revuelto = profile.id === "lamborghini-revuelto";
+    const driving = clip.driving || state.solo || (age > (revuelto ? .85 : 1.9) && state.throttle > .08);
+    if (clip.handoff == null && (driving || age >= (revuelto ? .94 : 2.12))) {
       clip.handoff = now;
-      clip.duration = driving ? .085 : .78;
+      clip.duration = driving ? .085 : revuelto ? .43 : .78;
     }
     if (clip.handoff == null) return;
     if (driving && clip.duration > .085) {
@@ -7741,15 +7780,16 @@ function beginStartup(profile, coldness, enrichment = coldness) {
   stopStarterSample();
   const startBuiltin = !starterSample ? (profile.id === "ferrari-f8-tributo" ? f8StartBuffer :
     profile.id === "f90-m5-s63" ? f90StartBuffer :
-    isM156Profile(profile) ? w204StartBuffer : null) : null;
+    cycleBank(profile)?.file === "revuelto" ? revueltoStartBuffer :
+    cycleBank(profile) ? w204StartBuffer : null) : null;
   const builtin = Boolean(startBuiltin);
   const sample = startBuiltin || (params.recordingMix > 0 ? starterSample : null);
-  const nativeStart = profile.id === "w204-c63-m156" && Boolean(startBuiltin);
+  const nativeStart = Boolean(cycleBank(profile) && startBuiltin);
   const recordingMix = builtin ? 1 : sample ? params.recordingMix : 0;
   const startTime = audio.context.currentTime;
   const overlap = sample ? Math.min(sample.duration * .3, .14) : 0;
   // Original M156 starter engages at 2.468 s and catches at 3.19 s.
-  const recordedCatch = .72;
+  const recordedCatch = profile.id === "lamborghini-revuelto" ? .52 : .72;
   audio.post({kind: "starter", stage: "engage", coldness: enrichment,
     recorded: Boolean(sample && recordingMix === 1)});
   if (sample) {
@@ -7761,7 +7801,7 @@ function beginStartup(profile, coldness, enrichment = coldness) {
     envelope.gain.setValueAtTime(0, now);
     envelope.gain.linearRampToValueAtTime(.8 * recordingMix, now + fade);
     if (builtin) {
-      // The M156 is a one-shot. The crank-synchronous exhaust owns steady idle.
+      // Recorded cycle banks use a one-shot start. The crank-synchronous exhaust owns steady idle.
       if (!nativeStart) {
         source.loop = true;
         source.loopStart = profile.id === "f90-m5-s63" ? 13.74275 : 105762 / 32000;
@@ -7887,7 +7927,7 @@ async function previewStartup(profile, coldness, onEnd, previewMode = "start") {
   clearTimeout(pauseAudioTimer);
   try {
     await audio.initialize();
-    await Promise.all([prepareM156Cycles(profile), previewMode === "start" && prepareBuiltinStart(profile)]);
+    await Promise.all([prepareCycles(profile), previewMode === "start" && prepareBuiltinStart(profile)]);
     if (startupPreview !== session) return false;
     audio.post({kind: "engine", config: getAudioConfig(profile)});
     audio.volume(100);
@@ -8048,7 +8088,7 @@ async function start() {
   $("start").disabled = true;
   try {
     await audio.initialize();
-    await Promise.all([prepareBuiltinStart(engine), prepareM156Cycles(engine)]);
+    await Promise.all([prepareBuiltinStart(engine), prepareCycles(engine)]);
     audio.post({kind: "engine", config: getAudioConfig(engine)});
     audio.volume(100);
     running = true;
