@@ -3927,7 +3927,7 @@ class MotorSynth {
         // Select the texture relative to idle without altering crank pitch.
         const fastIdle = (starter?.coldIdle ?? 0) * this.coldIdleMix;
         const speed = Math.max(0, Math.min(1, (rpm - config.idleRpm - fastIdle) / 1600));
-        const sampleRpm = jesko ? rpm : rpm - fastIdle * (1 - speed) * (1 - drive);
+        const sampleRpm = rpm - fastIdle * (1 - speed) * (1 - drive);
         const pressure = (.70 + .48 * speed + .37 * drive) * (1 - .24 * this.overrun);
         const coldGain = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
         const textureMix = config.recordedTextureMix ?? .4;
@@ -7218,9 +7218,9 @@ let f8StartBuffer;
 let f90StartBuffer;
 const cycleBanks = {
   "koenigsegg-jesko": {file:"jesko",aspiration:"turbo",cylinders:8,pull:16,rows:20,texture:.34,
-    start:"./assets/jesko-start.wav",catchTime:.71,handoff:2.31,fade:.77},
+    start:"./assets/jesko-start.wav",catchTime:.71,catchFade:.20},
   "w204-c63-m156": {file:"w204",cylinders:8,pull:22,rows:29,texture:.42,start:"./w204-c63-ignition.wav",catchTime:.72,handoff:2.12,fade:.78},
-  "lamborghini-revuelto": {file:"revuelto",cylinders:12,pull:13,rows:17,texture:.34,start:"./assets/revuelto-start.wav",catchTime:.52,handoff:.94,fade:.43}
+  "lamborghini-revuelto": {file:"revuelto",cylinders:12,pull:13,rows:17,texture:.34,start:"./assets/revuelto-start.wav",catchTime:.52,catchFade:.13}
 };
 function cycleBank(profile) {
   const bank = cycleBanks[profile.id];
@@ -7768,6 +7768,26 @@ function mixBuiltinIdle(clip, state, profile) {
     // Ignore the automatic flare. Once the driver takes over, never return
     // to an earlier portion of the startup when the pedal is released.
     const bank = clip.nativeStart;
+    if (bank.catchFade) {
+      // Synchronize with the first live combustion packet. Complete the
+      // transition during the flare, before hot and cold idle speeds diverge.
+      if (clip.handoff != null || age < bank.catchTime || !(state.ignition > 0)) return;
+      clip.handoff = now;
+      const duration = Math.min(bank.catchFade, profile.starter.catchRise);
+      const live = audio.motorMix.gain, start = clip.envelope.gain;
+      live.setValueAtTime(0, now);
+      start.setValueAtTime(.8, now);
+      // Piecewise ramps run on the audio clock and can be cancelled on stop.
+      for (let i = 1; i <= 24; i++) {
+        const t = i / 24;
+        const angle = t * t * (3 - 2 * t) * Math.PI / 2;
+        const at = now + duration * t;
+        live.linearRampToValueAtTime(Math.sin(angle), at);
+        start.linearRampToValueAtTime(.8 * Math.cos(angle), at);
+      }
+      clip.source.stop(now + duration + .01);
+      return;
+    }
     const driving = clip.driving || state.solo || (age > bank.handoff - .12 && state.throttle > .08);
     if (clip.handoff == null && (driving || age >= bank.handoff)) {
       clip.handoff = now;
