@@ -293,7 +293,7 @@ footer i{width:5px;height:5px;margin-right:6px;background:#868b7c;vertical-align
 .tuning-group{margin-top:13px;border:1px solid #363930;border-radius:7px;padding:8px 9px 10px}
 .tuning-group summary{cursor:pointer;color:#e0e1d8;font-size:12px;font-weight:700}
 .tuning-group[open] summary{margin-bottom:9px}
-#trySound[aria-pressed=true]{background:#38251c;border-color:#ae6946;color:#ffaf87}
+#tryMechanical[aria-pressed=true],#trySound[aria-pressed=true]{background:#38251c;border-color:#ae6946;color:#ffaf87}
 
 .pedal-level .pedal-track{display:block;margin:0;touch-action:none;cursor:pointer}
 .pedal-track input{pointer-events:none}
@@ -2084,6 +2084,7 @@ html[data-gpu-tier="high"] #fpsBadge:active{
         </details>
         <h3>聲浪調音</h3>
         <div class="startup-head"><p class="field-hint">依序試聽怠速、N 檔拉轉和收油。有設定駕駛模式時使用第一個模式。</p><button type="button" class="builder-secondary" id="trySound" aria-pressed="false">試聽聲浪</button></div>
+        <div class="startup-head"><p class="field-hint">單獨聽缸體、曲軸與氣門，使用和進排氣試聽相同的轉速變化。</p><button type="button" class="builder-secondary" id="tryMechanical" aria-pressed="false">試聽引擎本體</button></div>
         <details class="tuning-group"><summary>混音與行駛聲</summary><div class="form-grid" id="soundFields"></div></details>
         <details class="tuning-group"><summary>燃燒脈衝與機械聲</summary><div class="form-grid" id="combustionFields"></div></details>
       </section>
@@ -2371,6 +2372,31 @@ class MotorSynth {
   }
   configure(config) {
     this.config = config;
+    this.liveBanks = !!(config.jeskoV8 || config.l545);
+    this.drawSlow = this.drawFast = 0;
+    if (this.liveBanks) {
+      // Signed coupling of individual firings into the block. The pickup
+      // weights approximate lower orders in the reference pulls, independent
+      // of the cylinder torque and the pressure sent to each exhaust port.
+      this.blockWeights = config.jeskoV8 ? [1,.46,-.92,-.54,.82,.28,-.90,-.20]
+        : [1,-.58,-.42,.82,-.34,-.48,.94,-.62,-.32,.68,-.48,-.20];
+      // Approximate firing-window RMS variation and lag-one correlation
+      // measured in the supplied pulls. These describe microphone pressure,
+      // not cylinder torque. Interpolate at firing events, never splice audio.
+      this.pressureMap = config.jeskoV8 ?
+        [[865,.12,.31],[1500,.14,.40],[3270,.19,.48],[3930,.25,.43],
+         [4455,.26,.01],[5505,.33,.15],[6510,.27,.30],[7391,.33,.10]] :
+        [[990,.26,.52],[2568,.25,.09],[3060,.35,.74],[3648,.22,.22],
+         [4236,.30,.41],[4788,.35,.45],[6192,.42,.08],[6720,.21,.79],
+         [7200,.23,.42],[7644,.33,.38],[8460,.41,-.13]];
+      this.pressureDrift = 0;
+      this.blockTap = this.blockTail = this.blockFloor = 0;
+      this.tapDecay = this.decay(config.jeskoV8 ? 420 : 680);
+      this.tailDecay = this.decay(config.jeskoV8 ? 92 : 155);
+      this.floorAlpha = 1 - this.decay(56);
+    }
+    this.drawSlowAlpha = 1 - this.decay(config.jeskoV8 ? 125 : 190);
+    this.drawFastAlpha = 1 - this.decay(config.jeskoV8 ? 645 : 1050);
     this.recordedExhaust = config.exhaustCycles ? new RecordedExhaust(config.exhaustCycles) : null;
     this.smoothing = 1 - Math.exp(-1 / (this.rate * (config.formula ? .0025 : .004)));
     this.loadSmoothing = 1 - Math.exp(-1 / (this.rate * (config.formula ? .006 : .027)));
@@ -2541,6 +2567,12 @@ class MotorSynth {
       bank.s54Silencer = 0;
       bank.s54EdgeFast = bank.s54EdgeSlow = 0;
       bank.pipeBody = bank.pipeDetail = 0;
+      bank.burnDrift = bank.frontDrift = 0;
+      if (config.l545) {
+        bank.portSnap = this.acousticMode(750 * raspScale, 660);
+        bank.release = bank.portPressure = bank.headerSound = 0;
+        bank.portDecay = this.decay(980);
+      }
       bank.s54Body = bank.s54Damping = bank.v12Warm = bank.v12Low = 0;
       bank.canMode = this.acousticMode(Math.max(84, Math.min(190, config.body * bodyScale * .88)), 112);
       bank.canPressure = bank.canOpf = bank.openBody = bank.canDamping = bank.canLining = 0;
@@ -2607,6 +2639,9 @@ class MotorSynth {
     this.fireJitter = 0;
     this.tickEnvelope = 0;
     this.tickDecay = this.decay(115);
+    this.skirt = this.skirtSlow = 0;
+    this.skirtDecay = this.decay(530);
+    this.skirtAlpha = 1 - this.decay(265);
     this.tickFilter = this.acousticMode(config.mechanicalPitch ?? 1360, 520);
     this.hp = this.decay(config.highPass ?? 40);
     this.bassAlpha = 1 - this.decay(config.eqLowSplit ?? 170);
@@ -2701,7 +2736,7 @@ class MotorSynth {
     if (packet.kind === "state") {
       // Interpolate the change in shaft speed over the previous frame period.
       // Keep crank phase continuous across display updates and gear changes.
-      const frames = Math.max(1, Math.round(this.rate * Math.min(.005, packet.interval ?? 0)));
+      const frames = Math.max(1, Math.round(this.rate * Math.min(.035, packet.interval ?? 0)));
       this.rpmRampStart = this.rpmTarget;
       this.rpmRampLength = this.rampLeft = frames;
       this.rpmRampDelta = packet.rpm - this.rpmTarget;
@@ -2900,6 +2935,7 @@ class MotorSynth {
     const front=Number(!!targets.front);
     const opf = config.opf ?? 0;
     const soloIn=targets.solo==="intake",soloOut=targets.solo==="exhaust";
+    const soloMechanical = targets.solo === "mechanical";
     const bankBalance = config.bankBalance ?? 0;
     const reflection = config.pipeReflection ?? .50;
     const returnWave = config.pipeReturn ?? .32;
@@ -2931,8 +2967,7 @@ class MotorSynth {
       const drag = (starter?.shutdownRock ?? .48) * this.rockLevel * .18;
       if (this.rampLeft > 0) {
         const progress = 1 - --this.rampLeft / this.rpmRampLength;
-        const eased = progress + .35 * progress * (1 - progress) * (2 * progress - 1);
-        this.rpmTarget = this.rpmRampStart + this.rpmRampDelta * eased;
+        this.rpmTarget = this.rpmRampStart + this.rpmRampDelta * progress;
       }
       let targetRpm = shuttingDown ? this.shutdownRpm * rundown ** 1.35 * (1 - drag) : this.rpmTarget;
       if (this.starterMotion > .001) {
@@ -2996,6 +3031,9 @@ class MotorSynth {
         this.untilIntake += this.intakeGaps[this.intakeEvent];
         if (++this.intakeEvent === this.intakeGaps.length) this.intakeEvent = 0;
         const variation = 1 + this.cylinderDrift[index] * (config.cycleVariation ?? .14);
+        // Cam contact continues while coasting with fuel cut.
+        if (!config.rotary) this.tickEnvelope += (.046 + .065 * pistonSpeed) *
+          Math.min(1, rpm / 650) * variation;
         this.intakePulse += (.09 + .60 * charge + .32 * load + .48 * tip) * (1 - .70 * this.overrun) * variation * this.ignition;
       }
       const cutTarget = targets.shiftCut ?? 0;
@@ -3022,7 +3060,15 @@ class MotorSynth {
           + this.coldIdleMix * (starter?.coldIdleRoughness ?? .15);
         const drift = this.cylinderDrift;
         drift[event] = drift[event] * .78 + (this.random() - .5) * .58;
-        const jitter = 1 + ((2 * this.random() - 1) * (.48 + idleInfluence) + drift[event]) * variation;
+        let jitter = 1 + ((2 * this.random() - 1) * (.48 + idleInfluence) + drift[event]) * variation;
+        // Keep the shaft clock exact. Residual gas affects the next burn
+        // in the same collector. Each bank has its own pressure history.
+        if (this.liveBanks) {
+          bank.burnDrift = .69 * bank.burnDrift + .31 * (2 * this.random() - 1);
+          bank.frontDrift = .45 * bank.frontDrift + .55 * (2 * this.random() - 1);
+          const scatter = Math.min(.48, variation * (1.65 + idleInfluence + .55 * this.overrun));
+          jitter *= 1 + scatter * (bank.burnDrift + .50 * bank.frontDrift);
+        }
         if (this.pendingIgnition && firing > 0) {
           this.pendingIgnition = false;
           this.catchEnvelope = starter.catchLevel * (1 + this.startCold);
@@ -3041,14 +3087,30 @@ class MotorSynth {
         // piston speed even after combustion has dropped out on the overrun.
         const motored = (.175 + .37 * Math.min(1, 2 * pistonSpeed)) * coastLevel;
         const pressure = note + (motored - note) * this.overrun;
-        const pulse = ((cut ? .057 * (config.cutGain ?? .68) : pressure) * this.ignition + roughStart)
-          * config.weights[event] * jitter * pulseGain;
-        // Combustion pressure excites the mounts on every engine; opposed banks add a small rocking couple.
+        const combustion = ((cut ? .057 * (config.cutGain ?? .68) : pressure) * this.ignition + roughStart)
+          * config.weights[event] * jitter;
+        // Crankcase excitation is upstream of exhaust tuning. The rod load
+        // from piston reversal scales with throw and angular velocity squared.
+        const turning = Math.min(1, rpm / 650);
+        const inertia = config.rotary ? 0 : Math.min(2, (config.stroke ?? 86) / 86 * (rpm / 7500) ** 2);
+        const squeeze = (.021 + .023 * charge) * turning;
+        const blockForce = (combustion * (1 - .65 * this.overrun) + squeeze + .081 * inertia) *
+          (config.cylinderGain ?? 1);
         const bankRock = config.vEngine || config.flatEngine ? (config.banks[event] ? -1 : 1) : 0;
-        this.mountFast += pulse * (1 + .12 * bankRock) * this.mountFastAlpha;
-        this.blockPressure += pulse * (1 - .85 * this.overrun);
+        this.mountFast += blockForce * (1 + .12 * bankRock) * this.mountFastAlpha;
+        this.blockPressure += blockForce;
+        if (!config.rotary) this.skirt += (.014 * turning + .085 * inertia + .032 * charge) *
+          (1 + .18 * bankRock) * (.85 + .30 * this.random());
+        if (this.liveBanks) {
+          const couple = (event & 2) ? -1 : 1;
+          const transfer = config.jeskoV8 ? this.blockWeights[event] :
+            this.blockWeights[event] * (1 - rpmNormal) + couple * rpmNormal;
+          const impulse = blockForce * (transfer + .36 * bank.frontDrift);
+          this.blockTap += impulse;
+          this.blockTail += impulse;
+        }
         // Compression and combustion excite the block even on overrun.
-        if (!config.s54Stock) for (const mode of this.engineRadiation) mode.impulse += pulse;
+        if (!config.s54Stock) for (const mode of this.engineRadiation) mode.impulse += blockForce;
         if (rundown > 0) {
           this.rockLevel += (starter?.shutdownRock ?? .48) * .18 * jitter;
         }
@@ -3063,7 +3125,10 @@ class MotorSynth {
         const flameJitter = (this.random() - .5) * this.rate * (timingSpread +
           .00105 * idleInfluence * idleInfluence + .00048 * this.overrun) *
           Math.max(.12, config.cycleVariation ?? .14);
-        const transit = Math.max(2, (this.headerDelay[event] + (crossedHeader ? this.rate * .00029 : 0)) * Math.sqrt(this.delayScale) + flameJitter);
+        // Variation in blowdown arrival, bounded in crank degrees and time.
+        const travelSpread = this.liveBanks ? this.rate * bank.frontDrift *
+          Math.min(.00075, (5 + 2 * this.overrun) / Math.max(4200, rpm * 6)) : 0;
+        const transit = Math.max(2, (this.headerDelay[event] + (crossedHeader ? this.rate * .00029 : 0)) * Math.sqrt(this.delayScale) + flameJitter + travelSpread);
         const returnDrive = Math.max(-3, Math.min(3, bank.returnPressure * 3));
         const returnSquared = returnDrive * returnDrive;
         const backPressure = 1 - .18 * returnDrive * (27 + returnSquared) / (27 + 9 * returnSquared);
@@ -3080,7 +3145,21 @@ class MotorSynth {
             }
           }
         }
-        const port=(pulse+compression+pumping+.24*this.blow*config.weights[event]+shiftRetard)*backPressure;
+        let port=(combustion*pulseGain+compression+pumping+.24*this.blow*config.weights[event]+shiftRetard)*backPressure;
+        if (this.liveBanks) {
+          const rows = this.pressureMap;
+          let k = 1;
+          while (k < rows.length - 1 && rows[k][0] < rpm) k++;
+          const lo = rows[k-1], hi = rows[k];
+          const u = Math.max(0, Math.min(1, (rpm-lo[0])/(hi[0]-lo[0])));
+          const spread = lo[1] + u * (hi[1]-lo[1]);
+          const corr = lo[2] + u * (hi[2]-lo[2]);
+          const innovation = (this.random() + this.random() - 1) * Math.sqrt(6 * (1-corr*corr));
+          this.pressureDrift = corr * this.pressureDrift + innovation;
+          // Some variation already comes from combustion and runner lengths.
+          const depth = spread * (.60 + .18 * Math.min(1, charge) + .12 * this.overrun);
+          port *= 1 + Math.max(-.62, Math.min(.62, depth * this.pressureDrift));
+        }
         // Late combustion uses the firing cylinder's runner and existing pipe response.
         const shiftBurn = this.shiftBurn;
         if (shiftBurn && this.beatClock >= shiftBurn.at) {
@@ -3177,14 +3256,16 @@ class MotorSynth {
           this.deposit(bank.events, transit + blowSpread * .45 - offset, stackedPort * (.31 - .09 * highRev));
           this.deposit(bank.events, transit + blowSpread - offset, stackedPort * (.13 - .07 * highRev));
         } else if (config.v12Na) {
-          // 65-deg NA V12 6-into-1 equal-length header scavenging (Ferrari F140HB):
+          // Even-firing NA V12:
           // retain its 60-degree firing cadence, but let each cylinder's pressure
           // release decay through a small, area-normalized collector pulse.
           const samplesPerDeg = this.rate / Math.max(4200, rpm * 6);
           const highRev = Math.max(0, Math.min(1, (rpm - 3200) / 5500));
           const sym = 1 - .62 * highRev;
           const bankAsym = collectorSide ? (1 + .10 * sym) : (1 - .09 * sym);
-          const mergeAsym = (event & 2) ? (1 + .08 * sym) : (1 - .07 * sym);
+          const mergeAsym = config.l545 ?
+            1 + (.14 + .24 * highRev * highRev) * (event & 2 ? 1 : -1) :
+            (event & 2) ? (1 + .08 * sym) : (1 - .07 * sym);
           const decelFlutter = 1 + this.overrun * ((this.random() - .5) * .68 + ((event % 3 === 0) ? .26 : -.13));
           const scavengeBoost = 1 + (.18 + .26 * highRev) * Math.min(1.2, charge);
           const scatter = Math.max(-.12, Math.min(.12,
@@ -3192,7 +3273,8 @@ class MotorSynth {
           const pressurePulse = port * bankAsym * mergeAsym * decelFlutter * scavengeBoost * (1 + scatter);
           const spreadDeg = (11.5 + 4 * Math.min(1, charge) + 1.8 * highRev) * (1 + scatter * .10);
           const spread = samplesPerDeg * spreadDeg;
-          const frontShare = .42 + .08 * highRev + .04 * Math.min(1, load);
+          const frontShare = .42 + .08 * highRev + .04 * Math.min(1, load) +
+            (config.l545 ? .16 * bank.frontDrift : 0);
           const tailTaps = 12;
           let tailArea = 0;
           for (let i = 1; i <= tailTaps; ++i) {
@@ -3261,8 +3343,8 @@ class MotorSynth {
         } else if (config.jeskoV8) {
           // Flat-plane V8: each turbine receives a pulse every 180 degrees.
           // Spread each event over valve opening without a cross-plane surge.
-          const width = this.rate * (18 + 6 * charge) / Math.max(4200, rpm * 6);
-          const front = .38 + .12 * Math.min(1, charge);
+          const width = this.rate * (18 + 6 * charge + 6 * bank.frontDrift) / Math.max(4200, rpm * 6);
+          const front = .38 + .12 * Math.min(1, charge) + .11 * bank.burnDrift;
           this.deposit(bank.events, transit - offset, port * front);
           this.deposit(bank.events, transit - offset + width * .28, port * (.76 - front));
           this.deposit(bank.events, transit - offset + width * .62, port * .17);
@@ -3308,7 +3390,8 @@ class MotorSynth {
         // pulse variation in pressure, and correlate the smaller speed drift.
         this.fireJitter += (this.random() - .5) * (config.idleJitter ?? 0) * .055
           - this.fireJitter * .16;
-        this.tickEnvelope += (.14 + .13 * load + .13 * pistonSpeed) * jitter * this.ignition;
+        this.tickEnvelope += (.094 + .13 * load + .065 * pistonSpeed) * turning *
+          (1 + .25 * (jitter - 1));
         if (this.starterMotion > .013 && !shuttingDown) {
           const resistance = this.cylinderLoad * this.starterMotion * (1 - this.ignition);
           this.cylinderLoad = .82 + this.random() * .33;
@@ -3429,6 +3512,7 @@ class MotorSynth {
         const bank = banks[side];
         const arrival = bank.events[position];
         bank.events[position] = 0;
+        if (config.l545) bank.portPressure = (bank.portPressure + arrival) * bank.portDecay;
         bank.fast += arrival;
         bank.slow += arrival;
         bank.fast *= this.faster;
@@ -3598,13 +3682,26 @@ class MotorSynth {
           const detailHz = (v8 ? 430 : 880) + open * (v8 ? 1750 : 2450);
           bank.pipeBody += (reflected - bank.pipeBody) * (1 - this.decay(bodyHz));
           bank.pipeDetail += (transmitted - bank.pipeDetail) * (1 - this.decay(detailHz));
+          // The two outlets do not radiate equally at the microphone.
+          // Keep a portion of the individual bank pulses in the mono sum.
+          const branch = 1 + (side ? -1 : 1) * (v8 ? .10 + .31 * open : .24 + .13 * open);
           const body = bank.pipeBody * (v8 ? 2.6 : 1.85) * (config.bodyMix ?? 1);
           const mid = (bank.pipeDetail - bank.pipeBody) * (v8 ? 1.35 : 2.15);
           const front = transmitted - bank.pipeDetail;
           const grain = (this.flowNoise - this.air) * Math.abs(front) * drive;
-          bank.fundamental = (body + mid * (1 + .32 * drive)) * balance;
+          const shear = (this.air - this.exhaustAirHigh) * (Math.abs(mid) + Math.abs(front)) *
+            (v8 ? .42 + .80 * open : 1.25 + .32 * drive) * (1 - .55 * this.overrun);
+          bank.fundamental = (body + mid * (1 + .32 * drive)) * balance * branch;
+          // A short header-wall response precedes the tailpipe. Radiate
+          // it from the engine bay, independent of silencer position.
+          if (config.l545) {
+            const opening = Math.max(0, 1 - (rpm - config.idleRpm) / 3800);
+            bank.release += (bank.portPressure - bank.release) * this.mufflerMidAlpha;
+            bank.headerSound = this.excite(bank.portSnap, bank.portPressure - bank.release) * opening *
+              (3.6 + 1.2 * drive) * (1 - .65 * this.overrun);
+          }
           bank.formant = (front * ((v8 ? .22 : .46) + .95 * open + .32 * tip) +
-            grain * (.32 + .55 * open) + ring * (.14 + .28 * open) * overrunDamp) *
+            shear + grain * (.32 + .55 * open) + ring * (.14 + .28 * open) * overrunDamp) *
             (config.raspMix ?? 1) * balance;
           continue;
         }
@@ -3855,7 +3952,15 @@ class MotorSynth {
       this.intakePulse *= this.inletDecay;
       const suction = this.intakePulse * (1 + .56 * this.flowNoise);
       let airbox = 0, runner = 0;
-      if (config.s54Stock) {
+      if (this.liveBanks) {
+        // A finite intake draw instead of ringing the same pair of modes
+        // at every valve opening. Gate the turbulence by actual suction.
+        this.drawSlow += (suction - this.drawSlow) * this.drawSlowAlpha;
+        this.drawFast += (suction - this.drawFast) * this.drawFastAlpha;
+        const draw = this.drawFast - this.drawSlow;
+        airbox = .72 * draw + .58 * this.drawSlow * (this.flowNoise - this.air);
+        runner = .60 * (suction - this.drawFast);
+      } else if (config.s54Stock) {
         // The stock airbox carries a short pressure draw and turbulent flow.
         // Avoid continuously ringing a fixed-pitch mode on every intake event.
         this.s54IntakePressure += (suction - this.s54IntakePressure) * this.s54IntakeAlpha;
@@ -3887,7 +3992,10 @@ class MotorSynth {
       const tickInput = this.tickEnvelope * (hiss + .34);
       this.tickEnvelope *= this.tickDecay;
       const valveTick = config.s54Stock ? tickInput * .42 : this.excite(this.tickFilter, tickInput);
-      const mechanical = (config.mechanical ?? 0) * (valveTick * 1.45 + tickInput * .32);
+      this.skirt *= this.skirtDecay;
+      this.skirtSlow += (this.skirt - this.skirtSlow) * this.skirtAlpha;
+      const pistonContact = (this.skirt - this.skirtSlow) * (.48 + .72 * this.flowNoise);
+      const mechanical = pistonContact + (config.mechanical ?? 0) * (valveTick * 1.45 + tickInput * .32);
       this.gearSpeed += (shaft * gearRatio - this.gearSpeed) * this.loadSmoothing;
       this.gearLoad += (gearLoad - this.gearLoad) * this.loadSmoothing;
       // Loaded gears contribute short, broadband contact texture. Avoid a
@@ -3940,6 +4048,20 @@ class MotorSynth {
       // The crank and engine mounts radiate a low-frequency rumble outside
       // the car too; keep it in the front engine source, separate from exhaust.
       outsideFront += .20 * mountSound;
+      if (this.liveBanks) {
+        this.blockTap *= this.tapDecay;
+        this.blockTail *= this.tailDecay;
+        const shake = this.blockTail - this.blockTap;
+        this.blockFloor += (shake - this.blockFloor) * this.floorAlpha;
+        const radiation = (shake - this.blockFloor) * (config.jeskoV8 ?
+          .22 + .32 * rpmNormal * charge : .51 - .17 * rpmNormal);
+        outsideFront += radiation;
+        blockRadiation += .50 * radiation;
+      }
+      // Header walls radiate before the muffler. Keep that signal on the
+      // exhaust stem even when the listening position is in the engine bay.
+      const headers = config.l545 ? (banks[0].headerSound + banks[1].headerSound) *
+        (config.exhaustLevel ?? 1) * this.exhaustGain : 0;
       // The recording supplies the exhaust texture. The simulated pipe still
       // carries bank differences, misfires, reflected pulses and shift bursts.
       let recordedPipe = 0, pipeMix = 1;
@@ -4121,7 +4243,7 @@ class MotorSynth {
         cabinPath.structure += (mountInput - cabinPath.structure) * this.structureAlpha;
         const inGain=side?inRight:inLeft;
         const outGain=side?outRight:outLeft;
-        const rear=tone.ceiling*outGain;
+        const rear=(tone.ceiling + headers)*outGain;
         // Cabin pickups use seat-relative bank paths; the exterior mic pan is
         // not part of the sound inside the car.
         // Keep the rear exhaust's firing pulse present under the filtered
@@ -4129,30 +4251,31 @@ class MotorSynth {
         const roadLeak = config.valveType === 2 ? .44 + .18 * this.exhaustValve : .46;
         const rearLeak = roadLeak + this.raceWet * (.72 - roadLeak);
         const bm = this.cabinBoom[side];
-        const boomOut = bm.a * bm.y1 + bm.b * bm.y2 + bm.g * (cabinPath.lining + cabinPath.structure * .45);
+        const boomOut = bm.a * bm.y1 + bm.b * bm.y2 + bm.g * (cabinPath.lining + .25 * headers);
         bm.y2 = bm.y1; bm.y1 = boomOut;
         const rs = this.raceShell[side];
-        const shellOut = rs.a * rs.y1 + rs.b * rs.y2 + rs.g * (cabinPath.wall * .55 + blockRadiation + gearbox * 1.4);
+        const shellOut = rs.a * rs.y1 + rs.b * rs.y2 + rs.g * (cabinPath.wall * .55 + .25 * headers);
         rs.y2 = rs.y1; rs.y1 = shellOut;
-        const insideRear = cabinPath.lining * cabinExhaustGain * rearLeak +
+        const insideRear = (cabinPath.lining + .25 * headers) * cabinExhaustGain * rearLeak +
           boomOut * .045 * (1 - .45 * this.raceWet) + shellOut * .016 * this.raceWet;
         const insideEngine = (mountSound * cabinMechanicalGain + blockRadiation * cabinMechanicalGain * (1 + .35 * this.raceWet) +
           cabinPath.structure * cabinMechanicalGain * (.34 + .42 * Math.min(1,charge) + .35 * this.raceWet) +
           insideFront) * (1 - .24 * this.cabinCut);
         // Engine bay: strong intake/mechanical + block & near-field header pulse, while rear tailpipe arrives ~11.5 ms later & air-absorbed.
-        this.bayHeaderLP[side] += (rear - this.bayHeaderLP[side]) * this.bayHeaderAlpha;
+        this.bayHeaderLP[side] += (tone.ceiling * outGain - this.bayHeaderLP[side]) * this.bayHeaderAlpha;
         const bayEngine = (2.15 * intake + 1.15 * mechanical + .34 * gearbox +
-          1.45 * blockRadiation + .38 * cabinPath.structure + .26 * this.bayHeaderLP[side]) * inGain;
+          1.45 * blockRadiation + .38 * cabinPath.structure + .30 * mountSound) * inGain;
         const rBuf = this.rearDistBuf[side];
         const delayedRear = rBuf[this.rearDistPos];
-        rBuf[this.rearDistPos] = rear;
+        rBuf[this.rearDistPos] = tone.ceiling * outGain;
         this.rearDistLP[side] += (delayedRear - this.rearDistLP[side]) * this.rearDistAlpha;
-        const bayRear = this.rearDistLP[side] * .28;
+        const bayRear = this.rearDistLP[side] * .28 + .26 * this.bayHeaderLP[side] + headers * outGain;
         const front = outsideFront * inGain;
         const wExt = Math.max(0, 1 - this.cabinWet - this.frontWet);
         const heardEngine = soloOut ? 0 : soloIn ? intake * inGain * 1.85 :
+          soloMechanical ? (mechanical + blockRadiation + .48 * mountSound) * inGain :
           front * wExt + insideEngine * this.cabinWet + bayEngine * this.frontWet;
-        const heardRear = soloOut ? rear : soloIn ? 0 :
+        const heardRear = soloOut ? rear : soloIn || soloMechanical ? 0 :
           rear * wExt + insideRear * this.cabinWet + bayRear * this.frontWet;
         const levelOut = this.power * .83;
         this.frame[side] = (heardEngine + heardRear) * levelOut;
@@ -4161,7 +4284,7 @@ class MotorSynth {
       }
       if (++this.rearDistPos === this.rearDistLen) this.rearDistPos = 0;
       // Stereo early-reflection space tailored per perspective (tarmac bounce, upholstered cabin, metallic engine bay, stripped race shell).
-      if (!soloOut && !soloIn) {
+      if (!soloOut && !soloIn && !soloMechanical) {
         const wCab = Math.max(0, this.cabinWet - this.raceWet);
         const wRace = this.raceWet;
         const wBay = this.frontWet;
@@ -5612,7 +5735,7 @@ const stockEngines = [
     audio:{order:[1,5,4,8,2,6,3,7],banks:[0,1,0,1,0,1,0,1],
       headers:[350,365,325,337,340,352,375,385],weights:[1,.97,1.03,.99,1,.98,1.04,.96],
       pipes:[.0036,.00375],pipeDiameter:76,crossPipe:1,twinTurbineModel:1,turbo:.78,turbineLoss:.41,
-      downpipeWhistle:.025,blowoff:.33,body:128,rasp:815,edge:.26,decay:87,exhaustShear:.23,
+      cycleVariation:.23,downpipeWhistle:0,blowoff:.33,body:128,rasp:815,edge:.26,decay:87,exhaustShear:.23,
       valveType:1,valveClosed:.78,valveOpen:1.12,valveLoad:.5,valveRpm:.42,
       intakeHz:840,intake:.88,mechanical:.23,gearWhine:.04,cabinFilter:1350,
       highPass:31,lowPass:14500,exhaustLevel:1.15,stereo:.41}
@@ -5640,7 +5763,7 @@ const stockEngines = [
       headers:[422,434,416,426,410,422,438,446,414,428,430,440],weights:[1,.98,1.04,.97,1,.96,1.02,.99,1.03,.97,1,.99],
       pipes:[.0033,.0035],crossPipe:1,pipeDiameter:72,body:144,rasp:880,edge:.25,decay:100,
       valveType:1,valveRpm:.42,valveLoad:.56,valveClosed:.76,valveOpen:1.14,
-      intakeHz:930,intake:.96,mechanical:.25,gearWhine:.03,exhaustShear:.24,
+      cycleVariation:.21,intakeHz:930,intake:.96,mechanical:.25,gearWhine:.03,exhaustShear:.24,
       cabinFilter:1250,highPass:32,lowPass:14500,exhaustLevel:1.12,stereo:.45}
   }),
   stockEngine({
@@ -5805,6 +5928,7 @@ function formatPowerToWeight(powerKw, massKg) {
 
 function getAudioConfig(engine) {
   const cylinderCapacity = displacement(engine) / engine.cylinders;
+  const bank = cycleBank(engine);
   return {
     ...withExhaustAcoustics(engine.audio),
     exhaustBoreFront:Math.max(1.5,(engine.audio.modelFrontDiameter??65)-2*(engine.audio.modelWallThickness??1.5)),
@@ -5817,11 +5941,11 @@ function getAudioConfig(engine) {
     stockS55: engine.id === "f80-m3-competition",
     s85Stock: engine.id === "e60-m5-s85" && engine.aspiration === "na",
     s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
-    jeskoV8: cycleBank(engine)?.file === "jesko",
-    l545: cycleBank(engine)?.file === "revuelto",
-    cycleFile: cycleBank(engine)?.startOnly ? null : cycleBank(engine)?.file,
-    recordedTextureMix: cycleBank(engine)?.texture ?? .4,
-    exhaustCycles: cycleBank(engine)?.data ?? null,
+    jeskoV8: bank?.file === "jesko",
+    l545: bank?.file === "revuelto",
+    cycleFile: bank?.startOnly ? null : bank?.file,
+    recordedTextureMix: bank?.texture ?? .4,
+    exhaustCycles: bank?.data ?? null,
     s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
     v12Na: engine.layout === "v" && engine.cylinders === 12 && engine.aspiration === "na",
     f154: engine.id === "ferrari-f8-tributo" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "turbo",
@@ -6018,6 +6142,8 @@ function cleanEngine(candidate, id) {
     torque: candidate.torque.map((point) => [...point])
   };
   for (const field of Object.keys(engineFields)) setPath(clean, field, getPath(candidate, field));
+  if (candidate.soundBase === "koenigsegg-jesko" || candidate.soundBase === "lamborghini-revuelto")
+    clean.soundBase = candidate.soundBase;
   for (const key of patternKeys) clean.burble[key] = candidate.burble[key].map(row => [...row]);
   clean.vehicle.driveLayoutOptions = candidate.vehicle.driveLayoutOptions.filter((layout) => layout !== clean.vehicle.driveLayout);
   clean.vehicle.driveTunes = Object.fromEntries(Object.entries(candidate.vehicle.driveTunes).map(([key, tune]) =>
@@ -7253,7 +7379,7 @@ const cycleBanks = {
   "lamborghini-revuelto": {file:"revuelto",cylinders:12,startOnly:true,start:"./assets/revuelto-start.wav",catchTime:.52,catchFade:.13}
 };
 function cycleBank(profile) {
-  const bank = cycleBanks[profile.id];
+  const bank = cycleBanks[profile.id] ?? cycleBanks[profile.soundBase];
   return bank && profile.cylinders === bank.cylinders && profile.layout === "v" &&
     profile.aspiration === (bank.aspiration ?? "na") && profile.cycle === 4 ? bank : null;
 }
@@ -7785,7 +7911,7 @@ function postEngineState(state) {
   }
   const position = $("listenPosition").value;
   motion.exhaustValve = valve;
-  const rearEngine = profile.id === "koenigsegg-jesko" || profile.id === "lamborghini-revuelto" || profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
+  const rearEngine = cycleBank(profile)?.startOnly || profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
   audio.setSpatialPosition(position,rearEngine);
   if (starterSource?.builtin && state.on) mixBuiltinIdle(starterSource, state, profile);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
@@ -8007,7 +8133,7 @@ async function previewStartup(profile, coldness, onEnd, previewMode = "start") {
   if (running) stop(false);
   stopStartupPreview();
   const session = {profile, onEnd, sequence: null, ready: false, tail: 0, clock: 0, previewMode, lifted: false, boost: 0};
-  if (["sound","intake","exhaust","burble","shiftPop"].includes(previewMode)) session.tune = driveModeFor(profile.vehicle, profile.vehicle.driveProfiles[0]);
+  if (["sound","intake","exhaust","mechanical","burble","shiftPop"].includes(previewMode)) session.tune = driveModeFor(profile.vehicle, profile.vehicle.driveProfiles[0]);
   startupPreview = session;
   clearTimeout(pauseAudioTimer);
   try {
@@ -8062,7 +8188,7 @@ function stepStartupPreview(dt) {
     postEngineState({rpm: session.profile.redline * .48, load: .52, on: true, valve: Number(open), cabin: false});
     return;
   }
-  if (["intake","exhaust"].includes(session.previewMode)) {
+  if (["intake","exhaust","mechanical"].includes(session.previewMode)) {
     const {profile,clock:t,tune}=session;
     const release=profile.aspiration==="turbo" && profile.audio.bovType===2 ?
       profile.audio.flutterCount/profile.audio.flutterHz : 0;
@@ -8160,7 +8286,7 @@ function stepStartupPreview(dt) {
     stopStartupPreview();
     return;
   }
-  postEngineState({rpm: frame?.rpm ?? session.profile.idle, exhaustTemp: temp?.exhaustTemp ?? motion.exhaustTemp, load: 0, on: true, limiter: false,
+  postEngineState({rpm: frame?.rpm ?? session.profile.idle, interval: dt, exhaustTemp: temp?.exhaustTemp ?? motion.exhaustTemp, load: 0, on: true, limiter: false,
     crank: frame?.crank ?? 0, ignition: frame?.ignition ?? 1, coldIdleMix: frame?.coldIdleMix ?? 0});
 }
 
@@ -11298,7 +11424,7 @@ const fieldGroups = {
   combustionFields: [
     ["audio.cycleVariation", "燃燒脈衝變異", "%", null, {scale:100}],
     ["audio.softCut", "轉速限制", null, null, {options:[[0,"硬斷油"],[1,"漸進限扭"]]}],
-    ["audio.pulse", "燃燒脈衝強度", "×"],
+    ["audio.pulse", "排氣脈衝強度", "×"],
     ["audio.pulseLength", "燃燒脈衝長度", "×"],
     ["audio.loadDynamics", "負載對音量的影響", "×"],
     ["audio.revDynamics", "高轉對音量的影響", "×"],
@@ -11927,7 +12053,7 @@ function editPattern(key, rows) {
   rows.forEach(insert);
   add.onclick=()=>insert([Math.min(3000,(list.lastElementChild?.firstElementChild.valueAsNumber ?? -90)+90),1,0,60]);
 }
-let editorModel;
+let editorModel, editorSoundBase;
 populateInstallation();
 function draftFromForm() {
   resizeFiring();
@@ -11937,7 +12063,7 @@ function draftFromForm() {
     if(value==="")delete model[key];
     else model[key]=["roll","valvesPerCylinder"].includes(key)?Number(value):value;
   }
-  const candidate = {model:Object.keys(model).length?model:undefined,vehicle: {}, audio: {pipes: []}, burble: {}, starter: {}};
+  const candidate = {soundBase:editorSoundBase,model:Object.keys(model).length?model:undefined,vehicle: {}, audio: {pipes: []}, burble: {}, starter: {}};
   for (const [key, {control, scale, pipe}] of fields) {
     const raw = control.value;
     if (pipe !== undefined) {
@@ -12026,6 +12152,9 @@ function updateEditMode(source) {
 }
 
 function fillEditor(source, name = source.name) {
+  // Preserve the acoustic model in previews and saved variants without
+  // giving a custom car the stock car's storage ID.
+  editorSoundBase = source.soundBase ?? source.id;
   editorModel=modelOptions(source);
   for(const key of Object.keys(modelChoices))$("install-"+key).value=editorModel?.[key]??"";
   source = withProfileDefaults(source);
@@ -12471,6 +12600,7 @@ $("confirmDelete").addEventListener("click", () => {
   $("garageNotice").textContent = "已刪除自訂引擎。";
 });
 
+bindPreview("tryMechanical","mechanical");
 bindPreview("tryIntake","intake");
 bindPreview("tryExhaust","exhaust");
 bindPreview("tryShiftPop","shiftPop");
