@@ -3930,8 +3930,14 @@ class MotorSynth {
         const sampleRpm = jesko ? rpm : rpm - fastIdle * (1 - speed) * (1 - drive);
         const pressure = (.70 + .48 * speed + .37 * drive) * (1 - .24 * this.overrun);
         const coldGain = 1 + this.coldIdleMix * (starter?.coldExhaustGain ?? .55);
-        recordedPipe = atlas.sample(increment, sampleRpm, lift) * atlas.wet * pressure / (level * coldGain);
-        pipeMix = 1 - (jesko ? .94 : revuelto ? .92 : .80) * atlas.wet;
+        const textureMix = config.recordedTextureMix ?? .4;
+        const recordedWeight = textureMix * atlas.wet;
+        recordedPipe = atlas.sample(increment, sampleRpm, lift) * recordedWeight * pressure / (level * coldGain);
+        // Crossfade the crank-synchronous recording texture with the live
+        // pressure-wave model. A normalized pair keeps the sound continuous
+        // as combustion catches and prevents sample playback from becoming
+        // the whole exhaust at high load.
+        pipeMix = 1 - recordedWeight;
       }
       let engineSample = 0, exhaustSample = 0;
       for (let side = 0; side < 2; side++) {
@@ -5784,6 +5790,7 @@ function getAudioConfig(engine) {
     s85Stock: engine.id === "e60-m5-s85" && engine.aspiration === "na",
     s54Stock: engine.id === "e46-m3-s54" && engine.aspiration === "na",
     cycleFile: cycleBank(engine)?.file,
+    recordedTextureMix: cycleBank(engine)?.texture ?? .4,
     exhaustCycles: cycleBank(engine)?.data ?? null,
     s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
     v12Na: engine.layout === "v" && engine.cylinders === 12 && engine.aspiration === "na",
@@ -7210,10 +7217,10 @@ let starterSample = null;
 let f8StartBuffer;
 let f90StartBuffer;
 const cycleBanks = {
-  "koenigsegg-jesko": {file:"jesko",aspiration:"turbo",cylinders:8,pull:16,rows:20,
+  "koenigsegg-jesko": {file:"jesko",aspiration:"turbo",cylinders:8,pull:16,rows:20,texture:.34,
     start:"./assets/jesko-start.wav",catchTime:.71,handoff:2.31,fade:.77},
-  "w204-c63-m156": {file:"w204",cylinders:8,pull:22,rows:29,start:"./w204-c63-ignition.wav",catchTime:.72,handoff:2.12,fade:.78},
-  "lamborghini-revuelto": {file:"revuelto",cylinders:12,pull:13,rows:17,start:"./assets/revuelto-start.wav",catchTime:.52,handoff:.94,fade:.43}
+  "w204-c63-m156": {file:"w204",cylinders:8,pull:22,rows:29,texture:.42,start:"./w204-c63-ignition.wav",catchTime:.72,handoff:2.12,fade:.78},
+  "lamborghini-revuelto": {file:"revuelto",cylinders:12,pull:13,rows:17,texture:.34,start:"./assets/revuelto-start.wav",catchTime:.52,handoff:.94,fade:.43}
 };
 function cycleBank(profile) {
   const bank = cycleBanks[profile.id];
