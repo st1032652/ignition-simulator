@@ -2437,6 +2437,9 @@ class MotorSynth {
       this.contactAlpha = 1 - this.decay(2100);
       this.portRiseAlpha = 1 - this.decay(1650);
       this.caseResponse = this.acousticMode(config.jeskoV8 ? 350 : 490, 310);
+      this.collectorSkin = this.collectorMean = 0;
+      this.skinAlpha = 1 - this.decay(config.jeskoV8 ? 540 : 720);
+      this.meanAlpha = 1 - this.decay(58);
       this.camDecay = this.decay(380);
       this.camAlpha = 1 - this.decay(3850);
       this.camBody = this.acousticMode(config.jeskoV8 ? 1260 : 1680, 940);
@@ -3354,7 +3357,11 @@ class MotorSynth {
             // changing the area under the original blowdown pulse.
             const group = (event >> 1) % 3;
             const reach = (1.55 + .52 * group + .08 * bank.frontDrift) * transit;
-            const returnLevel = pressurePulse * reflection * (.52 + .65 * Math.min(1, charge)) *
+            // The short and long branches return different fractions of the
+            // pulse. Keep the mean across a bank at one and leave firing
+            // energy and timing intact.
+            const pathGain = 1 + (1 - group) * .42 * (1 - highRev);
+            const returnLevel = pathGain * pressurePulse * reflection * (.52 + .65 * Math.min(1, charge)) *
               (1 - highRev) * (1 - .6 * this.overrun);
             this.deposit(bank.events, transit + reach - offset, -returnLevel);
             this.deposit(bank.events, transit + 1.56 * reach - offset, returnLevel);
@@ -3679,6 +3686,20 @@ class MotorSynth {
         bank.delay[position]=wave+jetPressure+s65Roar+(side?popRight:popLeft);
       }
       const difference = banks[1].delay[position] - banks[0].delay[position];
+      // Opposing collector pressures excite the walls before the crossover.
+      // Keep this differential mode separate from the common tailpipe path.
+      let collectorWall = 0;
+      if (this.liveBanks) {
+        this.collectorSkin += (difference - this.collectorSkin) * this.skinAlpha;
+        this.collectorMean += (this.collectorSkin - this.collectorMean) * this.meanAlpha;
+        const wallMotion = this.collectorSkin - this.collectorMean;
+        const proximity = Math.max(0, 1 - Math.abs(rpm - (config.jeskoV8 ? 3900 : 2350)) /
+          (config.jeskoV8 ? 3250 : 2400));
+        const coupling = proximity * proximity * (3 - 2 * proximity);
+        const exposure = config.jeskoV8 ? .09 + .60 * coupling : .06 + .53 * coupling;
+        collectorWall = wallMotion * exposure * (.58 + .45 * charge + .38 * tip) *
+          (1 - .45 * this.overrun);
+      }
       this.crossLow += (difference - this.crossLow) * this.crossAlpha;
       const zDifference=config.crossPipe===4
         ? this.delayed(banks[1].delay,this.rate*.00032)-this.delayed(banks[0].delay,this.rate*.00032) : 0;
@@ -4180,8 +4201,8 @@ class MotorSynth {
       }
       // Header walls radiate before the muffler. Keep that signal on the
       // exhaust stem even when the listening position is in the engine bay.
-      const headers = config.l545 ? (banks[0].headerSound + banks[1].headerSound) *
-        (config.exhaustLevel ?? 1) * this.exhaustGain : 0;
+      const portWalls = config.l545 ? banks[0].headerSound + banks[1].headerSound : 0;
+      const headers = (portWalls + collectorWall) * (config.exhaustLevel ?? 1) * this.exhaustGain;
       // The recording supplies the exhaust texture. The simulated pipe still
       // carries bank differences, misfires, reflected pulses and shift bursts.
       let recordedPipe = 0, pipeMix = 1;
