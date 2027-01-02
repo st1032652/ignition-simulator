@@ -2452,24 +2452,27 @@ class MotorSynth {
   }
   configure(config) {
     this.config = config;
-    this.liveBanks = !!(config.jeskoV8 || config.l545);
-    if (this.liveBanks) {
-      this.orderPhase = 0;
-      this.orderAlpha = 1 - Math.exp(-1 / (.018 * this.rate));
-      this.orderStems = Array.from({length:4}, () => ({x:0, y:0, energy:0, mix:0}));
-    }
+    this.liveBanks = !!(config.jeskoV8 || config.l545 || config.f140Natural);
+    this.orderPhase = 0;
+    this.orderAlpha = 1 - Math.exp(-1 / (.018 * this.rate));
+    this.orderStems = Array.from({length:4}, () => ({x:0, y:0, energy:0, mix:0}));
     this.portResponse = config.portData ? new PortResponse(config.portData, this.rate) : null;
     this.drawSlow = this.drawFast = 0;
     if (this.liveBanks) {
       // Signed coupling of individual firings into the block. The pickup
       // weights approximate lower orders in the reference pulls, independent
       // of the cylinder torque and the pressure sent to each exhaust port.
-      this.blockWeights = config.jeskoV8 ? [1,.46,-.92,-.54,.82,.28,-.90,-.20]
+      this.blockWeights = config.f140Natural ? [.92,-.66,.34,-.83,.45,-.21,-.96,.69,-.32,.81,-.42,.19]
+        : config.jeskoV8 ? [1,.46,-.92,-.54,.82,.28,-.90,-.20]
         : [1,-.58,-.42,.82,-.34,-.48,.94,-.62,-.32,.68,-.48,-.20];
       // Approximate firing-window RMS variation and lag-one correlation
       // measured in the supplied pulls. These describe microphone pressure,
       // not cylinder torque. Interpolate at firing events, never splice audio.
-      this.pressureMap = config.jeskoV8 ?
+      this.pressureMap = config.f140Natural ?
+        [[1610,.18,.03],[2050,.29,.58],[2580,.31,.29],[2810,.33,.17],[3550,.30,-.01],
+         [3800,.35,.26],[4330,.34,.21],[5000,.32,.34],[5300,.29,.02],[5600,.36,.31],
+         [6000,.32,.24],[7000,.26,.08],[7660,.26,.08],[8250,.25,-.06],[8540,.24,.15]] :
+        config.jeskoV8 ?
         [[865,.12,.31],[1500,.14,.40],[3270,.19,.48],[3930,.25,.43],
          [4455,.26,.01],[5505,.33,.15],[6510,.27,.30],[7391,.33,.10]] :
         [[990,.26,.52],[2568,.25,.09],[3060,.35,.74],[3648,.22,.22],
@@ -2597,6 +2600,17 @@ class MotorSynth {
     this.valve = 0;
     this.valveFast = 0;
     this.valveSlow = 0;
+    // Airborne sound travels from the intake and outlets to the seat.
+    // The bearing path arrives through the subframe ahead of both.
+    const seatScale = this.rate * (config.wheelbase ?? 2.7) / 343;
+    this.inletTravel = new Float32Array(this.memoryLength);
+    this.inletDistance = seatScale * (config.midRear ? .31 : .56);
+    for (let side=0; side<2; side++) {
+      const path = this.cabinExhaust[side];
+      path.wall = path.lining = path.structure = 0;
+      path.travel = new Float32Array(this.memoryLength);
+      path.distance = seatScale * ((config.midRear ? .74 : .94) + side * .042);
+    }
     this.cabinAlpha = 1 - this.decay(config.cabinFilter ?? 775);
     this.raceAlpha = 1 - this.decay(2600);
     this.faster = this.decay((1600 + config.edge * 2450) / (config.pulseLength ?? 1));
@@ -2618,6 +2632,20 @@ class MotorSynth {
     this.mountFast = this.mountSlow = this.mountBody = 0;
     this.mountFastAlpha = 1 - this.decay(145);
     this.mountSlowAlpha = 1 - this.decay(32);
+    // Bearing forces excite the two ends of the crankcase with opposite
+    // signs. Numbering is local to each bank for V and opposed engines.
+    const splitBlock = config.vEngine || config.flatEngine;
+    const count = Math.max(1, Math.ceil(config.banks.length / (splitBlock ? 2 : 1)));
+    this.bearingArm = config.banks.map((bank,i) => {
+      const journal = ((config.order?.[i] ?? (i+1)) - 1) % count;
+      const arm = count > 1 ? 2 * journal / (count-1) - 1 : 0;
+      return .75 * arm + (splitBlock ? (bank ? -.34 : .34) : 0);
+    });
+    this.bearingKick = this.railForce = this.railMean = this.bulkhead = 0;
+    this.bearingDecay = this.decay(285);
+    this.railAlpha = 1 - this.decay(config.f90HotV ? 135 : 185);
+    this.railMeanAlpha = 1 - this.decay(36);
+    this.bulkheadAlpha = 1 - this.decay(config.f90HotV ? 235 : 340);
     this.blockPressure = 0;
     this.blockRelease = this.decay(330);
     this.blockMode = this.motorMode(165, 125);
@@ -3005,10 +3033,10 @@ class MotorSynth {
     state.y += a * (input * s - state.y);
     state.energy += a * (input * input - state.energy);
     const fraction = Math.min(1, 2 * (state.x ** 2 + state.y ** 2) / (state.energy + 1e-7));
-    const target = active * Math.min(.68, Math.max(0, (fraction - .16) * 1.28));
+    const target = active * Math.min(.68 + .10 * this.cabinWet, Math.max(0, (fraction - .16) * 1.28));
     state.mix += (target - state.mix) * a;
     const coherent = 2 * (state.x * c + state.y * s);
-    const gain = Math.min(1.46, 1 / Math.sqrt(1 - fraction * state.mix * (2 - state.mix)));
+    const gain = Math.min(1.46 + .70 * this.cabinWet, 1 / Math.sqrt(1 - fraction * state.mix * (2 - state.mix)));
     return (input - state.mix * coherent) * gain;
   }
   render(left, right, engineStem, exhaustStem) {
@@ -3229,11 +3257,15 @@ class MotorSynth {
         const bankRock = config.vEngine || config.flatEngine ? (config.banks[event] ? -1 : 1) : 0;
         this.mountFast += blockForce * (1 + .12 * bankRock) * this.mountFastAlpha;
         this.blockPressure += blockForce;
+        if (!config.rotary) {
+          const reversal = (.045 * inertia + squeeze) * (1 + .12 * bankRock);
+          this.bearingKick += (blockForce - reversal) * this.bearingArm[event];
+        }
         if (!config.rotary) this.skirt += (.014 * turning + .085 * inertia + .032 * charge) *
           (1 + .18 * bankRock) * (.85 + .30 * this.random());
         if (this.liveBanks) {
           const couple = (event & 2) ? -1 : 1;
-          const transfer = config.jeskoV8 ? this.blockWeights[event] :
+          const transfer = config.jeskoV8 || config.f140Natural ? this.blockWeights[event] :
             this.blockWeights[event] * (1 - rpmNormal) + couple * rpmNormal;
           const impulse = blockForce * (transfer + .36 * bank.frontDrift);
           this.blockTap += impulse;
@@ -3293,7 +3325,8 @@ class MotorSynth {
             const drive = Math.min(1, .64 * charge + .36 * load + .52 * tip);
             const swell = Math.max(0, Math.min(1, (rpm - 3300) / 1800));
             const slow = 1 - Math.min(1, Math.max(0, (rpm - config.idleRpm) / 2600));
-            const strength = config.jeskoV8 ? 1.05 + 1.65 * slow + .80 * swell * drive :
+            const strength = config.f140Natural ? .65 + .60 * drive + .90 * swell * drive :
+              config.jeskoV8 ? 1.05 + 1.65 * slow + .80 * swell * drive :
               1.42 + 1.45 * slow + .38 * drive - .86 * Math.max(0, Math.min(1, (rpm - 4600) / 1700));
             this.portResponse.excite(bank.outletDetail, this.position,
               transit - offset + taps[collectorSide] * this.delayScale, rpm,
@@ -3411,6 +3444,16 @@ class MotorSynth {
           const scatter = Math.max(-.12, Math.min(.12,
             this.cylinderDrift[event] * .42 + (this.random() - .5) * .045));
           const pressurePulse = port * bankAsym * mergeAsym * decelFlutter * scavengeBoost * (1 + scatter);
+          if (config.f140Natural) {
+            // Each primary sees the change of area at the merge and a
+            // weaker return from its neighbours. Use actual header lengths,
+            // not an oscillator at a multiple of engine speed.
+            const neighbour = (event + 2) % config.banks.length;
+            const echo = transit + this.headerDelay[neighbour] * Math.sqrt(this.delayScale);
+            const energy = pressurePulse * reflection * (.44 + .45 * highRev + .20 * charge);
+            this.deposit(bank.events, transit + echo - offset, -energy);
+            this.deposit(bank.events, transit + echo * 1.67 - offset, energy * .63);
+          }
           if (config.l545) {
             // Approximate reflected paths from the six runners in each bank.
             // An expansion and its return shape the low/mid pull without
@@ -3429,7 +3472,7 @@ class MotorSynth {
           const spreadDeg = (11.5 + 4 * Math.min(1, charge) + 1.8 * highRev) * (1 + scatter * .10);
           const spread = samplesPerDeg * spreadDeg;
           const frontShare = .42 + .08 * highRev + .04 * Math.min(1, load) +
-            (config.l545 ? .16 * bank.frontDrift : 0);
+            (this.liveBanks ? .16 * bank.frontDrift : 0);
           const tailTaps = 12;
           let tailArea = 0;
           for (let i = 1; i <= tailTaps; ++i) {
@@ -3948,11 +3991,22 @@ class MotorSynth {
           bank.v12Warm += (reflected - bank.v12Warm) * this.v12WarmAlpha;
           const pressureFront = transmitted * (1.32 + .42 * charge + (config.f140Natural ? .30 : .38) * f1Zone + (config.f140Natural ? .34 : .45) * tip);
           const warmBody = (bank.v12Warm * (1.32 - .48 * highRev) + subChest * (2.3 * lowGate * lowGate * (1 - .82 * this.overrun) + .35 * (1 - .65 * this.overrun))) * (config.bodyMix ?? 1);
-          const v12Air = (this.air - this.exhaustAirHigh) * (config.f140Natural ? 1.08 : 1.48) + this.exhaustTurbulence * .96 + (this.flowNoise - this.air) * (config.f140Natural ? .48 : .68);
+          if (config.f140Natural) {
+            // Keep the two banks audible below the full firing order.
+            // Each new blowdown excites the short measured port response.
+            const detail = bank.outletDetail[position];
+            bank.outletDetail[position] = 0;
+            const branch = 1 + (side ? -1 : 1) * (.13 + .29 * highRev);
+            const front = edge * (.78 + .52 * highRev + .35 * tip) + ring * .38 * overrunDamp;
+            bank.fundamental = (pressureFront + warmBody) * balance * branch;
+            bank.formant = (front + detail * (.38 + 1.2 * f1Zone)) * (config.raspMix ?? 1) * balance;
+            continue;
+          }
+          const v12Air = (this.air - this.exhaustAirHigh) * 1.48 + this.exhaustTurbulence * .96 + (this.flowNoise - this.air) * .68;
           const frontMag = Math.abs(transmitted) + 1.55 * Math.abs(edge);
-          const v12Shear = v12Air * frontMag * (.42 + (config.f140Natural ? 1.26 : 2.55) * highRev + (config.f140Natural ? .40 : .95) * f1Zone) * (.44 + .56 * Math.min(1.2, charge)) * (1 - .22 * this.overrun);
+          const v12Shear = v12Air * frontMag * (.42 + 2.55 * highRev + .95 * f1Zone) * (.44 + .56 * Math.min(1.2, charge)) * (1 - .22 * this.overrun);
           const decelBreath = this.overrun * (this.exhaustTurbulence * 1.35 + (this.air - this.exhaustAirHigh) * .75) * (Math.abs(transmitted) * 1.65 + .018 * rpmNormal);
-          const brassEdge = edge * (config.f140Natural ? .76 + .44 * highRev + .38 * f1Zone + .40 * tip : .82 + .78 * highRev + .85 * f1Zone + .75 * tip) * (1 - .32 * this.overrun);
+          const brassEdge = edge * (.82 + .78 * highRev + .85 * f1Zone + .75 * tip) * (1 - .32 * this.overrun);
           bank.fundamental = (pressureFront + warmBody) * balance;
           bank.formant = (ring * (.48 + .58 * highRev) * overrunDamp + brassEdge + v12Shear + decelBreath) * (config.raspMix ?? 1) * balance;
           continue;
@@ -4215,9 +4269,17 @@ class MotorSynth {
       const exteriorIntakeGain = config.s54Stock ? .24 + .34 * this.throttle * load : .24;
       let outsideFront = bite*.65+intake * (exteriorIntakeGain * frontDetail) +
         mechanical * mechanicalLeak + gearbox * .16;
-      const insideFront = bite + this.intakeCabin * cabinIntakeGain *
+      this.inletTravel[position] = this.intakeCabin;
+      const seatIntake = this.delayed(this.inletTravel, 1 + this.inletDistance);
+      const insideFront = bite + seatIntake * cabinIntakeGain *
         (.22 + .18 * Math.min(1, charge) + .10 * this.raceWet) +
         this.cabinMechanical * cabinMechanicalGain * (.18 + .12 * this.raceWet);
+      // The mounts carry short bearing-load changes to the floor.
+      // The airborne valve and casting paths cross a separate bulkhead.
+      this.bearingKick *= this.bearingDecay;
+      this.railForce += (this.bearingKick - this.railForce) * this.railAlpha;
+      this.railMean += (this.railForce - this.railMean) * this.railMeanAlpha;
+      const railMotion = this.railForce - this.railMean;
       this.blockPressure *= this.blockRelease;
       const blockVibration = this.excite(this.blockMode, this.blockPressure);
       let blockRadiation = 0;
@@ -4259,6 +4321,9 @@ class MotorSynth {
         outsideFront += radiation;
         blockRadiation += .50 * radiation;
       }
+      this.bulkhead += (blockRadiation - this.bulkhead) * this.bulkheadAlpha;
+      const chassis = railMotion * (config.stockS55 ? 3.1 + 1.1 * charge : 2.18 + .53 * charge) * (1 + .60 * launchShake);
+      outsideFront += railMotion * (config.temerarioNatural ? .90 : .32);
       // Header walls radiate before the muffler. Keep that signal on the
       // exhaust stem even when the listening position is in the engine bay.
       const portWalls = config.l545 ? banks[0].headerSound + banks[1].headerSound : 0;
@@ -4292,12 +4357,14 @@ class MotorSynth {
       }
       let engineSample = 0, exhaustSample = 0;
       let cosine = 0, sine = 0, active = 0;
-      if (this.liveBanks) {
+      const trackOrders = this.liveBanks || this.cabinWet > .0001;
+      if (trackOrders) {
         this.orderPhase = (this.orderPhase + increment * config.banks.length) % 1;
         cosine = Math.cos(2 * Math.PI * this.orderPhase);
         sine = Math.sin(2 * Math.PI * this.orderPhase);
         active = Math.min(1, Math.max(0, (rpm - config.idleRpm) / 850)) *
-          this.ignition * (1 - this.shiftCutEnvelope) * (1 - .85 * this.overrun);
+          this.ignition * (1 - this.shiftCutEnvelope) * (1 - .85 * this.overrun) *
+          (this.liveBanks ? 1 : this.cabinWet * (1 - .45 * this.raceWet));
       }
       for (let side = 0; side < 2; side++) {
         const other = banks[1 - side];
@@ -4445,7 +4512,9 @@ class MotorSynth {
         tone.ceiling += (filtered - tone.ceiling) * this.ceilingAlpha;
         const cabinPath = this.cabinExhaust[side];
         const cabinAlpha = this.cabinAlpha + this.raceWet * (this.raceAlpha - this.cabinAlpha);
-        cabinPath.wall += (tone.ceiling - cabinPath.wall) * cabinAlpha;
+        cabinPath.travel[position] = tone.ceiling;
+        const seatRear = this.delayed(cabinPath.travel, 1 + cabinPath.distance);
+        cabinPath.wall += (seatRear - cabinPath.wall) * cabinAlpha;
         cabinPath.lining += (cabinPath.wall - cabinPath.lining) * cabinAlpha;
         // Low engine orders travel through the mounts even with the tailpipe valve closed.
         const mountInput = blockVibration * level;
@@ -4465,15 +4534,21 @@ class MotorSynth {
         const rs = this.raceShell[side];
         const shellOut = rs.a * rs.y1 + rs.b * rs.y2 + rs.g * (cabinPath.wall * .55 + .25 * headers);
         rs.y2 = rs.y1; rs.y1 = shellOut;
-        const insideRear = (cabinPath.lining + .25 * headers) * cabinExhaustGain * rearLeak +
+        const insideRear = (cabinPath.lining + this.raceWet * .84 * (seatRear - cabinPath.wall) + .25 * headers) * cabinExhaustGain * rearLeak +
           boomOut * .045 * (1 - .45 * this.raceWet) + shellOut * .016 * this.raceWet;
-        const insideEngine = (mountSound * cabinMechanicalGain + blockRadiation * cabinMechanicalGain * (1 + .35 * this.raceWet) +
-          cabinPath.structure * cabinMechanicalGain * (.34 + .42 * Math.min(1,charge) + .35 * this.raceWet) +
-          insideFront) * (1 - .24 * this.cabinCut);
+        const casting = this.bulkhead + (blockRadiation - this.bulkhead) * (.12 + .73 * this.raceWet);
+        const floor = chassis * (side ? .92 : 1.08) + mountSound * (.75 + .25 * this.raceWet);
+        // A stripped bulkhead transmits valve impacts above the lined
+        // cabin's cutoff, with the same cylinder timing and no added hiss.
+        const directCase = this.raceWet * (1.85 * (mechanical - this.cabinMechanical) * cabinMechanicalGain +
+          .80 * (intake - this.intakeCabinPre) * cabinIntakeGain);
+        const insideEngine = (directCase + (floor * 1.10 + casting * (1 + .35 * this.raceWet) +
+          cabinPath.structure * (.27 + .33 * Math.min(1,charge) + .35 * this.raceWet)) * cabinMechanicalGain +
+          insideFront) * (1.21 - .24 * this.cabinCut);
         // Engine bay: strong intake/mechanical + block & near-field header pulse, while rear tailpipe arrives ~11.5 ms later & air-absorbed.
         this.bayHeaderLP[side] += (tone.ceiling * outGain - this.bayHeaderLP[side]) * this.bayHeaderAlpha;
         const bayEngine = (2.15 * intake + 1.15 * mechanical + .34 * gearbox +
-          1.45 * blockRadiation + .38 * cabinPath.structure + .30 * mountSound) * inGain;
+          1.45 * blockRadiation + .68 * railMotion + .38 * cabinPath.structure + .30 * mountSound) * inGain;
         const rBuf = this.rearDistBuf[side];
         const delayedRear = rBuf[this.rearDistPos];
         rBuf[this.rearDistPos] = tone.ceiling * outGain;
@@ -4486,7 +4561,7 @@ class MotorSynth {
           front * wExt + insideEngine * this.cabinWet + bayEngine * this.frontWet;
         let heardRear = soloOut ? rear : soloIn || soloMechanical ? 0 :
           rear * wExt + insideRear * this.cabinWet + bayRear * this.frontWet;
-        if (this.liveBanks) {
+        if (trackOrders) {
           heardEngine = this.softenOrder(heardEngine, this.orderStems[side], cosine, sine, active);
           heardRear = this.softenOrder(heardRear, this.orderStems[side+2], cosine, sine, active);
         }
@@ -6139,6 +6214,15 @@ function formatPowerToWeight(powerKw, massKg) {
   return ratioFormat.format(powerKw * 1000 / WATTS_PER_HP / (massKg / 1000)) + " hp/t";
 }
 
+const rearEngineIDs = new Set([
+  "9912-gt2rs","9912-gt3rs-valvetronic","ferrari-f8-tributo","ferrari-296-gts",
+  "lamborghini-temerario","porsche-911-rsr19"
+]);
+function behindDriver(profile) {
+  const file = cycleBank(profile)?.file;
+  return file === "revuelto" || file === "jesko" || rearEngineIDs.has(profile.id);
+}
+
 function getAudioConfig(engine) {
   const cylinderCapacity = displacement(engine) / engine.cylinders;
   const bank = cycleBank(engine);
@@ -6164,7 +6248,8 @@ function getAudioConfig(engine) {
     s65NaV8: engine.id === "e92-m3-s65" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "na",
     v12Na: engine.layout === "v" && engine.cylinders === 12 && engine.aspiration === "na",
     f154: engine.id === "ferrari-f8-tributo" && engine.layout === "v" && engine.cylinders === 8 && engine.aspiration === "turbo",
-    f140Natural: engine.id === "ferrari-812-competizione",
+    f140Natural: bank?.file === "f140",
+    wheelbase: engine.vehicle.wheelbase, midRear: behindDriver(engine),
     temerarioNatural: engine.id === "lamborghini-temerario",
     f90HotV: (engine.id === "f90-m5-s63" || engine.id === "f10-m5-s63tu") && engine.layout === "v" && engine.cylinders === 8 &&
       engine.aspiration === "turbo" && !!engine.audio.twinTurbineModel,
@@ -6357,7 +6442,7 @@ function cleanEngine(candidate, id) {
     torque: candidate.torque.map((point) => [...point])
   };
   for (const field of Object.keys(engineFields)) setPath(clean, field, getPath(candidate, field));
-  if (candidate.soundBase === "koenigsegg-jesko" || candidate.soundBase === "lamborghini-revuelto")
+  if (["koenigsegg-jesko","lamborghini-revuelto","ferrari-812-competizione"].includes(candidate.soundBase))
     clean.soundBase = candidate.soundBase;
   for (const key of patternKeys) clean.burble[key] = candidate.burble[key].map(row => [...row]);
   clean.vehicle.driveLayoutOptions = candidate.vehicle.driveLayoutOptions.filter((layout) => layout !== clean.vehicle.driveLayout);
@@ -7544,11 +7629,15 @@ function stepDrivetrain(state, engine, input, dt) {
 
   state.rpm = crankSpeed / radiansPerRpm;
   if (!input.power && input.forcedRpm === null && state.rpm < 4) state.rpm = 0;
-  if (smg) {
-    // One short instrument response avoids a second lag behind the crank.
-    const k=1-Math.exp(-dt/.018);
-    state.dialRpm=(state.dialRpm??state.rpm)*(1-k)+state.rpm*k;
-  }
+  // Critically damped gauge movement. Keep physical RPM, digital readouts
+  // and the shift lights independent of the inertia of an analogue needle.
+  const response = smg ? 96 : vehicle.gearboxType === Gearbox.F1DCT ? 82 : 64;
+  const error = (state.dialRpm ?? state.rpm) - state.rpm;
+  const velocity = state.dialVelocity ?? 0;
+  const correction = (velocity + response * error) * dt;
+  const decay = Math.exp(-response * dt);
+  state.dialRpm = Math.max(0, state.rpm + (error + correction) * decay);
+  state.dialVelocity = (velocity - response * correction) * decay;
   state.clutchTorque = totalClutchImpulse / dt;
   const tireSlip = (state.wheelRate * wheelRadius - state.speed) / Math.max(1.8, state.speed);
   if (tractionLimited || state.tractionCut > .08) state.tractionHold = .16;
@@ -7633,6 +7722,7 @@ let starterSample = null;
 let f8StartBuffer;
 let f90StartBuffer;
 const cycleBanks = {
+  "ferrari-812-competizione": {file:"f140",cylinders:12,portRows:15},
   "koenigsegg-jesko": {file:"jesko",aspiration:"turbo",cylinders:8,portRows:9,
     start:"./assets/jesko-start.wav",catchTime:.71,catchFade:.20},
   "w204-c63-m156": {file:"w204",cylinders:8,pull:22,rows:29,texture:.42,start:"./w204-c63-ignition.wav",catchTime:.72,handoff:2.12,fade:.78},
@@ -8180,8 +8270,7 @@ function postEngineState(state) {
   }
   const position = $("listenPosition").value;
   motion.exhaustValve = valve;
-  const rearEngine = !!cycleBank(profile)?.portRows || profile.id === "9912-gt2rs" || profile.id === "9912-gt3rs-valvetronic" || profile.id === "ferrari-f8-tributo";
-  audio.setSpatialPosition(position,rearEngine);
+  audio.setSpatialPosition(position,behindDriver(profile));
   if (starterSource?.builtin && state.on) mixBuiltinIdle(starterSource, state, profile);
   audio.post({kind: "state", turboRotor:motion.turboRotor, turboSpeedA:motion.turboSpeedA, turboSpeedB:motion.turboSpeedB, raceCabin: position === "race", exhaustTemp: motion.exhaustTemp, front: $("listenPosition").value === "front", cabin: position === "cabin" || position === "race", valve, exhaustGain: tune.exhaustGain ?? 1, burbleGain: tune.burbleGain ?? 1, ...state});
 }
@@ -9403,6 +9492,20 @@ function drawDialBase(key, paint) {
   tachCtx.restore();
 }
 
+// Reflections of the windows, visor and lower dash in a circular metal bevel.
+// Only used when the fixed dial face is painted.
+function bezelLight(c,x,y) {
+  if (!c.createConicGradient) return null;
+  const g=c.createConicGradient(-Math.PI/2,x,y);
+  for (const [at,col] of [
+    [0,"#09080cd9"],[.085,"#28252970"],[.142,"#d8e4ff5c"],[.152,"#13142055"],
+    [.174,"#fff2db60"],[.224,"#c2744d4d"],[.28,"#ffbe883d"],[.305,"#0e0a0a70"],
+    [.42,"#19131620"],[.53,"#0c0b0bad"],[.64,"#62605a21"],[.70,"#05040794"],
+    [.757,"#acbaae48"],[.79,"#1717156e"],[.845,"#bfc5ce3d"],[.915,"#12121255"],[1,"#09080cd9"]
+  ]) g.addColorStop(at,col);
+  return g;
+}
+
 function drawF80Gauge(maximum) {
   const c=tachCtx, deg=Math.PI/180;
   c.save();
@@ -9434,6 +9537,11 @@ function drawF80Gauge(maximum) {
     c.restore();
     const steel=c.createLinearGradient(x,y-hub,x,y+hub);
     for(const [t,col] of [[0,"#626465"],[.18,"#36383a"],[.55,"#17191a"],[1,"#070809"]]) steel.addColorStop(t,col);
+    // Recessed bearing and a separated needle shadow on the dial face.
+    c.save();c.translate(x+1.8,y+3.6);c.rotate(a*deg);
+    c.shadowColor="#000";c.shadowBlur=6;
+    c.fillStyle="#0009";c.beginPath();c.moveTo(-hub*1.4,-3.8);
+    c.lineTo(r,-1);c.lineTo(r,1);c.lineTo(-hub*1.4,3.8);c.fill();c.restore();
     c.shadowColor="#000b";c.shadowBlur=4;c.shadowOffsetY=2;
     c.beginPath();c.arc(x,y,hub,0,tau);c.fillStyle=steel;c.fill();
     c.shadowBlur=0;c.shadowOffsetY=0;
@@ -9480,6 +9588,8 @@ function drawF80Gauge(maximum) {
       c.save();c.shadowColor="#e9e6ca55";c.shadowBlur=5;
       arc(x,y,100,149,391,"#f5f0d9",1.45);c.restore();
       arc(x,y,113,139,401,chrome,2.2);
+      const reflection=bezelLight(c,x,y);
+      if(reflection) arc(x,y,113,139,401,reflection,2.2);
       arc(x,y,112,139,154,"#edeff2",4);
       arc(x,y,112,386,401,"#edeff2",4);
       arc(x,y,57,149,391,"#10141655",.8);
@@ -9553,7 +9663,8 @@ function drawF80Gauge(maximum) {
     arc(485,121,106,a+1,a+9,i<4?"#ffe256":"#ff3126",4.8);c.shadowBlur=0;
   }
   needle(195,121,speedAngle(clamp(motion.speed*3.6,0,330)),98,16);
-  needle(485,121,motion.rpm>0?rpmAngle(clamp(motion.rpm/1000,0,rpmScale)):149,98,16);
+  const dial = motion.dialRpm ?? motion.rpm;
+  needle(485,121,dial>5 ? rpmAngle(clamp(dial/1000,0,rpmScale)) : 149,98,16);
   const fuel=Math.max(0,60-motion.fuelUsed);
   for(const oil of [false,true]) {
     const x=oil?633:47,pivot=203;
@@ -9899,7 +10010,7 @@ function drawDigitalGauge(maximum) {
   }
   for(const right of [false,true]){
     const knots=scales[+right], n=knots.length-1;
-    const pos=clamp(right?(motion.dialRpm??motion.rpm)*n/maximum:motion.speed*3.6/30,0,n);
+    const pos=clamp(right?motion.rpm*n/maximum:motion.speed*3.6/30,0,n);
     function sample(t){
       t=clamp(t,0,n);
       const i=Math.min(n-1,Math.floor(t)), f=t-i;
@@ -10358,6 +10469,10 @@ function paintGaugeCover(c,w,h) {
   hood.addColorStop(0,"#02040a9c");hood.addColorStop(.07,"#02061126");
   hood.addColorStop(.22,"#03081a00");hood.addColorStop(.85,"#00000000");hood.addColorStop(1,"#00000049");
   c.fillStyle=hood;c.fillRect(0,0,w,h);
+  // Curved highlight on the inside of the cluster hood.
+  const lip=c.createLinearGradient(0,0,0,h*.14);
+  lip.addColorStop(0,"#05070edb");lip.addColorStop(.45,"#03050860");lip.addColorStop(1,"#03050800");
+  c.fillStyle=lip;c.fillRect(0,0,w,h*.14);
   const glare=c.createLinearGradient(0,0,w*.72,h*.78);
   glare.addColorStop(0,"#b7d5ff23");glare.addColorStop(.18,"#d2e7ff0d");
   glare.addColorStop(.48,"#ffffff00");glare.addColorStop(.78,"#ffffff00");
@@ -10374,7 +10489,7 @@ function paintGaugeCover(c,w,h) {
 }
 
 function draw812Gauge() {
-  const p=clusterPainter(), {c,arc,line,text,pointer,point,metal}=p;
+  const p=clusterPainter(), {c,arc,line,text,point,metal}=p;
   const white="#f3f7ff", red="#ff4933", amber="#ffa343";
   const speed=Math.round(Math.abs(motion.speed)*3.6);
   const rpm=motion.dialRpm??motion.rpm;
@@ -10395,6 +10510,16 @@ function draw812Gauge() {
     c.fill(shroud);
     c.strokeStyle="#44484e";c.lineWidth=2;c.stroke(shroud);
 
+    // Raised eyebrows above the recessed LCDs, mirrored about the pod.
+    for(const mirror of [false,true]){
+      c.save();
+      if(mirror){c.translate(1200,0);c.scale(-1,1)}
+      const vent=new Path2D("M64 158 Q113 91 160 88 L378 58 L362 154 Z");
+      c.fillStyle=metal(194,130,153,[[0,"#14151d"],[.42,"#080910"],[.86,"#1e222d"],[1,"#050608"]]);
+      c.fill(vent);c.lineWidth=5;c.strokeStyle="#07070a";c.stroke(vent);
+      c.beginPath();c.moveTo(57,157);c.quadraticCurveTo(117,80,163,81);c.lineTo(368,54);
+      c.lineWidth=2;c.strokeStyle="#b8c6dc70";c.stroke();c.restore();
+    }
     for(const [x,leftTop,rightTop] of [[20,177,163],[782,163,177]]){
       const window=new Path2D();
       window.moveTo(x+5,leftTop);
@@ -10407,19 +10532,22 @@ function draw812Gauge() {
       c.strokeStyle="#454a51";c.lineWidth=3;c.stroke(window);
       c.save();c.clip(window);
       const lcd=c.createRadialGradient(x+138,216,0,x+166,222,245);
-      lcd.addColorStop(0,"#1b2840");lcd.addColorStop(.57,"#0d1523");lcd.addColorStop(1,"#06090e");
+      lcd.addColorStop(0,x<100?"#2d447a":"#14203b");lcd.addColorStop(.56,x<100?"#14285a":"#0b1223");lcd.addColorStop(1,"#040711");
       c.fillStyle=lcd;c.fillRect(x,138,400,300);
       // The lip casts shade inside the display recess.
       c.strokeStyle="#010205";c.lineWidth=13;c.stroke(window);
       const screenShade=c.createLinearGradient(0,163,0,215);
       screenShade.addColorStop(0,"#020306dd");screenShade.addColorStop(1,"#02030600");
       c.fillStyle=screenShade;c.fillRect(x,159,400,56);
-      line([x+15,382],[x+385,382],"#713b38",2);
+      const beam=c.createLinearGradient(x,193,x+55,304);
+      beam.addColorStop(0,"#4b75ff00");beam.addColorStop(.48,"#6890ff29");beam.addColorStop(1,"#82a5ff00");
+      c.fillStyle=beam;c.fillRect(x,181,400,163);
+      line([x+15,390],[x+385,390],"#963d3c",2);
       c.restore();
     }
     text(clock,44,198,20,white,"left","Michroma");
-    text("km/h",336,247,24,white,"right","Michroma");
-    text("TRIP",40,411,18,"#bac8de","left");
+    text("km/h",332,251,26,white,"right","Michroma");
+    text("TRIP",49,411,18,"#bac8de","left");
     text((motion.distance/1000).toFixed(1)+" km",334,411,23,white,"right");
 
     c.fillStyle=mode==="RACE"?"#e9c350":white;
@@ -10438,7 +10566,12 @@ function draw812Gauge() {
       }
       text(Math.round(value),x,286,27,value>=hot?red:white,"center","Michroma");
       text("°C",x,313,17,white);
-      text(label,x,353,16,"#d5e2f8");
+      // Backlit coolant and sump pictograms on the right display.
+      c.save();c.translate(x,346);c.lineWidth=2.5;c.strokeStyle=white;c.lineJoin="round";
+      const glyph = label==="WATER"
+        ? "M-4 1V-16H2V1A6 6 0 1 1-4 1 M3-13H11 M3-8H10 M3-3H9 M-17 12Q-12 8-7 12T3 12T13 12 M-17 18Q-12 14-7 18T3 18T13 18"
+        : "M-14-4H7L16-9L24-5L16-4L8 7H-11L-22-3L-19-7L-13-3 M-3-4V-10 M-9-10H3 M22 2Q16 11 22 11T22 2 M-16 16Q-11 12-6 16T4 16T14 16";
+      c.stroke(new Path2D(glyph));c.restore();
     }
     temperature(913,water,"WATER",130,110);
     temperature(1081,oil,"OIL",160,135);
@@ -10462,68 +10595,112 @@ function draw812Gauge() {
     arc(603,246,222,12,167,"#0a090b",5);
     dialCircle(600,220,219,metal(600,220,219,[[0,"#99958a"],[.12,"#514f4c"],[.28,"#1b1c1e"],[.58,"#111215"],[.82,"#2e2d2c"],[1,"#57534d"]]));
     dialCircle(600,220,211,metal(600,220,211,[[0,"#474643"],[.25,"#131316"],[.55,"#17181a"],[.81,"#383636"],[1,"#8a8174"]]));
+    const reflection=bezelLight(c,600,226);
+    if(reflection) arc(600,220,211,0,360,reflection,16);
     arc(600,220,217,195,278,"#ddd4ba8c",2.6);
     arc(600,220,214,284,329,"#a39e9660",2);
     arc(600,220,216,25,134,"#070709",2.5);
 
     // The inner wall changes from lit on the lower slope to shaded beneath the visor.
     dialCircle(600,225,202,metal(600,225,202,[[0,"#181715"],[.24,"#292622"],[.51,"#100f10"],[.84,"#645740"],[1,"#1c1711"]]));
+    if(reflection) {
+      arc(600,225,197,0,360,reflection,10);
+      arc(600,225,202,0,360,"#090807a0",1.8);
+      arc(600,225,201,0,360,"#e0dbc540",.9);
+    }
     c.save();
     c.translate(0,5);
     dialCircle(600,238,186,"#090908");
     arc(600,238,185,190,351,"#090808",5);
     arc(600,238,184,17,157,"#c1a779a6",2);
-    const gold=c.createLinearGradient(560,53,647,423);
-    gold.addColorStop(0,"#3c2d15");gold.addColorStop(.31,"#806019");
-    gold.addColorStop(.68,"#c29a36");gold.addColorStop(1,"#eec55a");
-    dialCircle(600,238,181,gold);
-    const hub=c.createRadialGradient(584,220,25,600,238,120);
-    hub.addColorStop(0,"#b28b33");hub.addColorStop(.76,"#997328");hub.addColorStop(1,"#644814");
-    c.beginPath();c.arc(600,238,120,0,tau);c.fillStyle=hub;c.fill();
-    const faceShade=c.createLinearGradient(0,57,0,195);
-    faceShade.addColorStop(0,"#100b07bf");faceShade.addColorStop(.58,"#17100b3d");faceShade.addColorStop(1,"#17100b00");
-    dialCircle(600,238,181,faceShade);
-    for(const radius of [107,112,117])arc(600,238,radius,92,359,"#f3df9dbb",1.4);
-    if(engine.redline/1000<limit)arc(600,238,176,angle(engine.redline/1000),360,"#cf3a25",7);
+    // Deep black annulus with a separate metal step down to the yellow face.
+    dialCircle(600,238,183,"#060709");
+    const face=c.createRadialGradient(551,290,22,598,247,183);
+    face.addColorStop(0,"#cca649");face.addColorStop(.69,"#b78923");face.addColorStop(1,"#725112");
+    dialCircle(600,238,168,face);
+    const shade=c.createLinearGradient(0,67,0,401);
+    shade.addColorStop(0,"#090600d9");shade.addColorStop(.49,"#28160830");
+    shade.addColorStop(.86,"#ffd56620");shade.addColorStop(1,"#23190458");
+    dialCircle(600,238,168,shade);
+    arc(600,238,168,0,360,"#fff2be5c",1.4);
+    arc(600,238,184,0,360,"#77716a",1.4);
+    // The inner concentric rings stop at the gear insert.
+    const center=c.createRadialGradient(544,260,2,591,233,111);
+    center.addColorStop(0,"#efce73");center.addColorStop(.42,"#ba922f");
+    center.addColorStop(1,"#785412");
+    dialCircle(600,238,108,center);
+    for(const r of [101,105,109,113])arc(600,238,r,90,359,"#fff5c5de",1.6);
+    for(let i=0;i<=limit;i++){
+      const a=angle(i);
+      line(point(600,238,101,a),point(600,238,114,a),"#735219bb",1.1);
+    }
+    const warning=angle(clamp(engine.redline/1000,0,limit));
+    arc(600,238,166,warning,360,"#ff3a1c",5.5);
     for(let i=0;i<=limit*5;i++){
       const a=angle(i/5), major=i%5===0;
-      line(point(600,238,178,a),point(600,238,major?163:171,a),
-        i*200>=engine.redline?red:"#fff3d2",major?2.5:1.35);
-      if(major){
-        const [x,y]=point(600,238,143,a);
-        c.save();c.translate(x,y);c.scale(1.15,.94);
-        c.font="30px Michroma,Arial,sans-serif";c.textAlign="center";
-        c.shadowColor="#241400";c.shadowBlur=3;
-        c.fillStyle=i*200>=engine.redline?"#ff7052":"#fffce5";
-        c.textBaseline="middle";c.strokeStyle=c.fillStyle;c.lineWidth=.85;
-        c.strokeText(i/5,0,0);c.fillText(i/5,0,0);c.restore();
-      }
+      line(point(600,238,181,a),point(600,238,major?166:172,a),
+        a>=warning?"#ff755d":"#f7f6f0",major?2.3:1.5);
+      if(!major)continue;
+      const n=i/5;
+      const [x,y]=point(600,238,140,a);
+      c.save();c.translate(x,y);
+      c.font="28px Michroma,Arial,sans-serif";
+      // Set a uniform optical width for the flattened dial numerals.
+      const width=n===1?15:n===10?41:33;
+      c.scale(width/Math.max(1,c.measureText(n).width),.88);
+      c.textAlign="center";c.textBaseline="middle";c.lineJoin="round";
+      c.fillStyle=n*1000>=engine.redline?"#ff603f":"#fffeeb";
+      c.shadowColor="#1d1000";c.shadowOffsetY=1.6;c.shadowBlur=4;
+      c.strokeStyle=c.fillStyle;c.lineWidth=1.2;
+      c.strokeText(n,0,0);c.fillText(n,0,0);c.restore();
     }
-
-    text("RPM",671,225,16,"#32240c");text("×1000",671,243,14,"#32240c");
+    for(const n of [7.5,8.5,9.5]){
+      const a=angle(n), [x,y]=point(600,238,157,a);
+      c.save();c.translate(x,y);c.rotate((a+90)*Math.PI/180);
+      text(String(n*1000),0,0,8,a>=warning?"#ff8767":"#f9e6af","center","Michroma");c.restore();
+    }
+    // Small prancing-horse silhouette on the left side of the face.
+    c.save();c.translate(535,238);c.scale(.92,.92);
+    c.shadowColor="#f9df83";c.shadowBlur=5;c.fillStyle="#fffbe9";
+    c.fill(new Path2D("M-9-20L-7-16L-3-18L-1-22L0-17Q8-16 6-9L4-11L7-5L5-5Q3-1 8 3Q16 3 15-5Q21-1 15 4L10 6Q15 13 7 15L2 20L4 23H-2L0 18L5 13L0 12L-4 7L-9 5L-14 12L-17 11L-12 2L-6 2L-12-2L-18 2L-20 0L-13-6L-5-4L-3-10L-7-12L-12-9L-14-12L-9-15Z"));
+    c.restore();
+    text("RPM",665,230,15,"#fff6d0","center","Michroma");
+    text("× 1000",665,246,12,"#fff6d0","center","Michroma");
     const gearWindow=new Path2D("M636 263 H724 Q738 263 737 275 L730 318 Q724 337 681 359 Q677 361 673 358 L632 337 Q627 334 627 325 V274 Q627 263 636 263Z");
     c.fillStyle=metal(680,306,53,[[0,"#25171a"],[.49,"#100c10"],[1,"#301616"]]);
     c.fill(gearWindow);
     c.strokeStyle="#f0cb7e98";c.lineWidth=2;c.stroke(gearWindow);
     c.restore();
   });
-  c.font="92px Michroma,Arial,sans-serif";
+  c.font="99px Michroma,Arial,sans-serif";
   c.fillStyle=white;c.textAlign="right";c.textBaseline="middle";
   c.fillText(speed,336,316,278);
   c.save();
   c.translate(0,5);
-  text(gear||"N",677,301,47,rpm>=engine.redline*.96?red:"#ff883e","center","Michroma");
-  text(shiftMode?"AUTO":"MAN",673,337,15,amber);
+  c.save();c.shadowColor="#ff3b0b";c.shadowBlur=8;
+  text(gear||"N",680,301,48,rpm>=engine.redline*.96?red:"#ff7036","center","Michroma");
+  text(shiftMode?"auto":"man",674,337,14,"#ff9459","center","Michroma");
+  if(gear>1)line([641,309],[648,316],amber,2);
+  if(gear>1)line([648,316],[655,309],amber,2);
+  c.restore();
   const needleAngle=angle(clamp(rpm/1000,0,limit));
-  const [tipX,tipY]=point(600,238,170,needleAngle);
-  // Offset the cast shadow from the pivot, with the greatest gap at the tip.
-  line([602,242],[tipX+9,tipY+11],"#24160945",10);
-  line([602,241],[tipX+8,tipY+10],"#110b0773",4);
-  pointer(600,238,176,needleAngle,"#d21f19");
+  c.save();c.translate(600,238);c.rotate(needleAngle*Math.PI/180);
+  c.shadowColor="#100b06ce";c.shadowOffsetX=4;c.shadowOffsetY=7;c.shadowBlur=5;
+  const stalk=new Path2D("M-54-6L2-9L174-3V3L2 9L-54 6Z");
+  c.fillStyle="#120e0c";c.fill(stalk);c.shadowBlur=c.shadowOffsetX=c.shadowOffsetY=0;
+  c.fillStyle=metal(0,0,10,[[0,"#6c6160"],[.25,"#18151a"],[.82,"#08070a"],[1,"#443a2f"]]);
+  c.fill(stalk);
+  c.fillStyle="#ccc3ad";c.fill(new Path2D("M58-5L174-3V3L58 5Z"));
+  c.shadowColor="#ff3919";c.shadowBlur=5;
+  c.fillStyle="#ff3223";c.fill(new Path2D("M74-3L174-1.7V1.7L74 3Z"));
+  c.restore();
+  const cap=c.createRadialGradient(590,227,1,600,238,21);
+  cap.addColorStop(0,"#3a3435");cap.addColorStop(.32,"#17141a");cap.addColorStop(.91,"#08070a");cap.addColorStop(1,"#40382c");
+  c.fillStyle=cap;c.beginPath();c.arc(600,238,20,0,tau);c.fill();
   // Specular light sits on the glass in front of the pointer and dial.
   c.save();c.beginPath();c.arc(600,238,181,0,tau);c.clip();
   const glass=c.createLinearGradient(470,111,553,258);
-  glass.addColorStop(0,"#d2e0ff00");glass.addColorStop(.23,"#d2e0ff21");
+  glass.addColorStop(0,"#d2e0ff00");glass.addColorStop(.23,"#d2e0ff12");
   glass.addColorStop(.65,"#d2e0ff00");
   c.fillStyle=glass;
   c.fill(new Path2D("M409 82 Q580 35 773 114 Q636 93 427 240 Z"));

@@ -1,6 +1,7 @@
 """Estimate short exhaust response filters, not playback loops.
 
-Pass the Jesko start, road, free rev, then Revuelto drive M4As. Each row
+Pass the Jesko start, road, free rev, then Revuelto drive M4As.
+For the 812 pull run with --f140 and the 21-27-47 M4A instead. Each row
 contains RPM and twelve 12 ms unit-energy kernels at 24 kHz. The measured
 spectral envelope is mapped to a causal front and short reflected arrivals.
 No crank phase or audio from the original pull is needed at runtime.
@@ -77,6 +78,16 @@ def write(name, cylinders, rows):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--f140":
+        # The 6th crank order and the 3rd order from each V12 bank
+        # identify these approximate speeds before the sustained lift.
+        drive = decode(sys.argv[2])
+        write("f140", 12, [(rpm,drive,t) for rpm,t in [
+            (1610,1.25), (2050,2.25), (2580,3.75), (2810,4.25),
+            (3550,5.75), (3800,6.25), (4330,7.25), (5000,8.25),
+            (5300,8.75), (5600,9.25), (6000,9.75), (7000,11.25),
+            (7660,12.25), (8250,13.25), (8540,13.75)]])
+        sys.exit(0)
     start, road, rev, drive = map(decode, sys.argv[1:])
     write("jesko", 8, [(865,start,62.6), (1500,start,15), (2400,rev,4.7),
           (3270,road,10), (3930,road,10.2), (5025,road,10.6), (6030,road,11),
