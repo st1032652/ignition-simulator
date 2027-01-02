@@ -17,7 +17,7 @@ Photoreal motorsport engineering workshop catalog photography triptych used as o
 <style>
 @font-face{font-family:Michroma;src:url("assets/fonts/michroma.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap}
 :root{
-  color-scheme:dark;--bg:#101110;--panel:#191a18;--panel-deep:#151614;--line:#2c2e2a;--muted:#a1a39b;--dim:#797d74;--text:#f0f1ec;--accent:#ff7842;--orange-dark:#2e211b;
+  color-scheme:dark;--bg:#090c11;--panel:#171e27;--panel-deep:#10161f;--line:#303b48;--muted:#a7b5c5;--dim:#8a9aac;--text:#edf3fb;--accent:#ff7845;--orange-dark:#38221b;
   font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif;
   --mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;
 }
@@ -1050,213 +1050,107 @@ body{height:auto;min-height:100dvh;display:block;container-type:normal}
  .instrument > .driver[data-pedal-layout="vertical"] .pedal-level,
  .instrument > .driver[data-pedal-layout="vertical"] .pedal-level .pedal-track{height:42px;min-height:42px}
 } /* End desktop layout. */
-/* Apple iOS 27 Liquid Glass Theme (Enhanced Diffusion, Edge Definition & Mobile Visibility) */
-body{
-  position:relative;
-  background:#07080b;
-}
-body::before{
-  content:"";
-  position:fixed;
-  inset:0;
-  z-index:-1;
-  pointer-events:none;
-  background:
-    radial-gradient(65% 45% at 15% 12%,rgba(255,118,58,.42),transparent 62%),
-    radial-gradient(60% 42% at 86% 18%,rgba(74,168,255,.34),transparent 60%),
-    radial-gradient(70% 48% at 50% 88%,rgba(255,142,88,.32),transparent 64%),
-    radial-gradient(50% 38% at 82% 72%,rgba(165,120,255,.22),transparent 58%);
-}
-.top-monitor,.top{
-  background:linear-gradient(180deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.05) 55%,rgba(14,16,22,.46) 100%);
-  -webkit-backdrop-filter:blur(34px) saturate(210%) brightness(1.08);
-  backdrop-filter:blur(34px) saturate(210%) brightness(1.08);
-  border-bottom:1px solid rgba(255,255,255,.26);
-  box-shadow:0 1px 0 rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.48),0 10px 28px rgba(0,0,0,.38);
-}
+/* Opaque surfaces avoid compositing a stack of blur filters over the live canvases. */
+body{position:relative;background:radial-gradient(ellipse at 50% 0,#1c2633,transparent 75%),#080b10}
+.top,.top-monitor{background:#10151d;border-bottom:1px solid #303a47;box-shadow:0 2px 9px #0004}
+.top-inner{gap:8px}
 .panel,.builder,.garage-dialog,.f80-computer{
-  border-radius:22px;
-  background:linear-gradient(160deg,rgba(255,255,255,.14) 0%,rgba(255,255,255,.05) 40%,rgba(14,16,22,.44) 100%);
-  -webkit-backdrop-filter:blur(36px) saturate(210%) contrast(1.04);
-  backdrop-filter:blur(36px) saturate(210%) contrast(1.04);
-  border:1px solid rgba(255,255,255,.28);
-  box-shadow:
-    0 0 0 1px rgba(0,0,0,.58),
-    inset 0 1.5px 0 rgba(255,255,255,.52),
-    inset 0 -1px 0 rgba(255,255,255,.16),
-    0 24px 56px rgba(0,0,0,.52);
+  background:linear-gradient(156deg,#1f2834,#131922 48%,#10151b);
+  border:1px solid #35414f;border-radius:15px;box-shadow:0 10px 28px #0005,inset 0 1px #ffffff0e
 }
-.builder::backdrop,.garage-dialog::backdrop{
-  background:rgba(5,6,8,.52);
-  backdrop-filter:blur(16px) saturate(150%);
-  -webkit-backdrop-filter:blur(16px) saturate(150%);
+.builder::backdrop,.garage-dialog::backdrop{background:#02050acf}
+.panel-head,.builder-head,.builder-footer,.f80-head,.garage-dialog .panel-head{
+  background:#161d27;border-color:var(--line)
 }
-.panel-head,.builder-head,.builder-footer,.f80-head{
-  background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.01));
-  border-bottom-color:rgba(255,255,255,.12);
+.instrument .current-vehicle{
+  display:flex;align-items:center;gap:9px;color:#f6f9ff;
+  background:linear-gradient(100deg,#283341,#171e27 78%);border-bottom:1px solid var(--line);
+  font-weight:750;letter-spacing:.01em
 }
-.instrument-body{
-  background:radial-gradient(ellipse at 37% 28%,rgba(255,255,255,.06) 0%,rgba(16,18,24,.14) 55%,rgba(10,12,16,.24) 100%);
+.current-vehicle::before{
+  content:"";flex:none;width:4px;height:1em;background:var(--accent);box-shadow:5px 0 #ff743e66;
+  transform:skew(-15deg);margin-right:4px
 }
+#dashName{min-width:0;overflow-wrap:anywhere}
+.shift-lights{
+  display:flex;flex:none;margin-left:auto;gap:3px;padding:5px 6px;
+  border-radius:6px;background:#0b0f15;box-shadow:inset 0 2px 3px #0008,0 1px #ffffff19
+}
+.shift-lights i{width:clamp(5px,1.6vw,13px);height:6px;background:#29313b;border-radius:1px;color:#58f9bc}
+.shift-lights i:nth-child(n+5){color:#ffb34b}
+.shift-lights i:nth-child(n+8){color:#ff4840}
+.shift-lights i.lit{background:currentColor;box-shadow:0 0 7px currentColor}
+.instrument .instrument-body{
+  background:radial-gradient(ellipse at 50% 0,#202b39 0,#0b1017 57%,#07090e 92%);
+  box-shadow:inset 0 6px 15px #0007
+}
+.instrument .instrument-body .gauge{background:#070a0f;box-shadow:0 0 0 1px #080b0f,0 1px 0 1px #ffffff17,0 5px 16px #0006}
+.instrument .instrument-body .telemetry{border-color:var(--line)}
 .instrument > .driver[data-pedal-layout="vertical"],.mixer{
-  background:linear-gradient(180deg,rgba(255,255,255,.06) 0%,rgba(12,14,18,.22) 100%);
-  border-color:rgba(255,255,255,.18);
+  background:linear-gradient(180deg,#1c242e,#11161d);border-color:#38414c
 }
-.segmented{
-  background:rgba(255,255,255,.07);
-  backdrop-filter:blur(18px) saturate(180%);
-  -webkit-backdrop-filter:blur(18px) saturate(180%);
-  border-color:rgba(255,255,255,.18);
-  border-radius:9999px;
-  box-shadow:inset 0 1px 2px rgba(0,0,0,.28),inset 0 -1px 0 rgba(255,255,255,.12);
+.instrument .temperature-strip,.instrument .temperature-strip output,.instrument .metric>span,
+.garage-search,.m-options label,.instrument .pedal-hint{color:#b5c1d0}
+.instrument .temperature-strip output{color:#f0f6ff}
+.instrument .temperature-strip div{font-variant-numeric:tabular-nums}
+.instrument .temperature-strip div:before{content:"";display:inline-block;align-self:center;width:3px;height:9px;border-radius:2px;background:#78c8ff}
+.instrument .temperature-strip div:nth-child(2):before{background:#ffcb73}
+.instrument .temperature-strip div:nth-child(3):before{background:#ff8460}
+#speed,#gear{font-variant-numeric:tabular-nums}
+#gear{color:var(--accent)}
+.instrument .gear-editor,#gearboxBadge{background:#0e141d;border-color:#394654}
+.builder-summary,.engine-hero,.field-box,.builder input:not([type="file"]),.builder select,.builder textarea,
+.garage-search input,.m-options select,.main-subpage select,.instrument select,#gaugeStyle{
+  background-color:#0d131b;border:1px solid #374455;color:var(--text);border-radius:7px;
+  box-shadow:inset 0 2px 3px #04050866,0 1px #ffffff0a
 }
-.segmented button{border-radius:9999px}
-.primary-pages button{
-  background:linear-gradient(180deg,rgba(255,255,255,.14) 0%,rgba(255,255,255,.05) 100%);
-  backdrop-filter:blur(16px) saturate(180%);
-  -webkit-backdrop-filter:blur(16px) saturate(180%);
-  border-color:rgba(255,255,255,.2);
-  border-radius:9999px;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.3);
+.main-subpage :is(h2,summary),.garage-dialog h2{color:#f6f9ff}
+.main-subpage h2{display:flex;align-items:center;gap:.5em}
+.main-subpage h2:before{content:"";width:4px;height:.86em;background:var(--accent);border-radius:1px}
+.main-subpage input,.builder input{accent-color:var(--accent)}
+.main-subpage #mSetup,.main-subpage .listening-controls,.main-subpage .exhaust-control{
+  background:#10161f;border:1px solid #2a3543;border-radius:10px;padding:12px
 }
-.segmented button[aria-pressed=true],
-.primary-pages button[aria-pressed=true]{
-  background:linear-gradient(180deg,rgba(255,255,255,.32) 0%,rgba(255,255,255,.14) 100%);
-  border-color:rgba(255,255,255,.42);
-  color:#fff;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.52),0 4px 14px rgba(0,0,0,.3);
+.pedal,.demo,.engine-option,.builder-secondary,.builder-close,.pedal-reset,.shift-mode,.monitor-switch,.builder-open{
+  background:linear-gradient(#303b49,#1f2732);border-color:#424e5d;color:#f4f7ff;border-radius:8px;
+  box-shadow:inset 0 1px #ffffff16,0 2px 3px #0004;
+  transition:transform .1s ease,border-color .16s ease,box-shadow .16s ease
 }
-.builder-summary,.engine-hero,.field-box,.builder input:not([type="file"]),.builder select,.builder textarea{
-  background:rgba(10,12,14,.42);
-  backdrop-filter:blur(14px);
-  -webkit-backdrop-filter:blur(14px);
-  border-color:rgba(255,255,255,.15);
-  box-shadow:inset 0 1px 3px rgba(0,0,0,.35),inset 0 -1px 0 rgba(255,255,255,.08);
+@media(hover:hover){
+  :is(.pedal,.demo,.engine-option,.builder-secondary,.builder-close,.shift-mode,.monitor-switch,.builder-open):hover:not(:disabled){
+    border-color:#8496a9;box-shadow:inset 0 1px #ffffff26,0 3px 8px #0005
+  }
 }
-.pedal,.demo,.engine-option,.builder-secondary,.builder-close,.pedal-reset,.shift-mode,.monitor-switch{
-  background:linear-gradient(180deg,rgba(255,255,255,.14) 0%,rgba(255,255,255,.06) 52%,rgba(18,20,24,.36) 100%);
-  backdrop-filter:blur(22px) saturate(185%);
-  -webkit-backdrop-filter:blur(22px) saturate(185%);
-  border-color:rgba(255,255,255,.24);
-  box-shadow:0 0 0 1px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.4),inset 0 -1px 0 rgba(255,255,255,.1),0 6px 16px rgba(0,0,0,.3);
-  transition:transform .15s cubic-bezier(.22,1,.36,1),background .18s ease,border-color .18s ease,box-shadow .18s ease;
+button:is(.pedal,.start,.shift-mode,.demo,.engine-option,.builder-open):active:not(:disabled),.pedal.active{
+  transform:translateY(1px);box-shadow:inset 0 3px 6px #0006;border-color:#ff8959
 }
-.demo,.builder-open,.start,.monitor-switch,.pedal-reset{border-radius:9999px}
-.pedal:hover,.demo:hover,.engine-option:hover,.builder-secondary:hover,.builder-close:hover,.pedal-reset:hover,.shift-mode:hover,.monitor-switch:hover{
-  background:linear-gradient(180deg,rgba(255,255,255,.23) 0%,rgba(255,255,255,.1) 55%,rgba(255,255,255,.14) 100%);
-  border-color:rgba(255,255,255,.38);
-  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.52),0 8px 22px rgba(0,0,0,.34);
+.start,#start{
+  background:linear-gradient(#ff8955,#f45c2c 65%,#e64820);color:#200d07;border:1px solid #ff965d;
+  border-radius:11px;box-shadow:inset 0 1px #ffd0a1,0 2px #9a3217,0 5px 15px #e548211f;font-weight:800
 }
-.pedal.gas,.builder-open,.start{
-  background:linear-gradient(180deg,rgba(255,148,96,.46) 0%,rgba(255,108,48,.22) 55%,rgba(255,128,72,.3) 100%);
-  backdrop-filter:blur(20px) saturate(210%);
-  -webkit-backdrop-filter:blur(20px) saturate(210%);
-  border-color:rgba(255,186,152,.52);
-  color:#fff;
-  text-shadow:0 1px 2px rgba(0,0,0,.28);
-  box-shadow:inset 0 1.5px 0 rgba(255,236,224,.58),inset 0 -1px 0 rgba(255,120,66,.26),0 8px 22px rgba(255,105,42,.24);
+#start[aria-pressed=true],.engine-option[aria-pressed=true],.demo[aria-pressed=true],.instrument .shift-mode[aria-pressed=true]{
+  background:linear-gradient(#48291f,#301e1c);color:#ffac84;border-color:#e86d3f;box-shadow:inset 0 1px #ff926125
 }
-.pedal.gas:hover,.pedal.gas.active,.builder-open:hover,.start:hover{
-  background:linear-gradient(180deg,rgba(255,162,114,.64) 0%,rgba(255,116,54,.38) 55%,rgba(255,140,84,.46) 100%);
-  border-color:rgba(255,212,190,.8);
-  color:#fff;
-  box-shadow:inset 0 1.5px 0 rgba(255,248,242,.78),0 10px 26px rgba(255,112,52,.38);
-}
-.start[aria-pressed=true],.engine-option[aria-pressed=true],.demo[aria-pressed=true]{
-  background:linear-gradient(180deg,rgba(255,136,82,.36) 0%,rgba(255,96,38,.18) 100%);
-  border-color:rgba(255,176,138,.62);
-  box-shadow:inset 0 1.5px 0 rgba(255,226,208,.45),0 0 20px rgba(255,120,66,.22);
-}
-kbd{
-  background:rgba(255,255,255,.12);
-  border-color:rgba(255,255,255,.24);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.24);
-}
+kbd{color:#c6d3e2;background:#121a24;border-color:#495563;box-shadow:0 1px #ffffff12}
 .primary-pages.lg-sliding,.segmented.lg-sliding{
-  position:relative;
-  padding:3px;
-  gap:2px;
-  background:rgba(16,18,22,.56);
-  backdrop-filter:blur(24px) saturate(185%);
-  -webkit-backdrop-filter:blur(24px) saturate(185%);
-  border:1px solid rgba(255,255,255,.2);
-  border-radius:9999px;
-  box-shadow:0 0 0 1px rgba(0,0,0,.55),inset 0 1px 2px rgba(0,0,0,.35),inset 0 -1px 0 rgba(255,255,255,.14);
-  touch-action:none;
-  user-select:none;
-  -webkit-user-select:none;
+  position:relative;padding:3px;gap:2px;background:#0a0f16;border:1px solid #303b49;
+  border-radius:10px;box-shadow:inset 0 2px 3px #0004;touch-action:none;user-select:none;-webkit-user-select:none
 }
 .primary-pages.lg-sliding button,.segmented.lg-sliding button{
-  position:relative;
-  z-index:1;
-  background:transparent!important;
-  border-color:transparent!important;
-  box-shadow:none!important;
-  backdrop-filter:none!important;
-  -webkit-backdrop-filter:none!important;
-  min-height:34px;
-  padding-block:4px;
-  color:rgba(240,241,236,.76);
-  transition:color .18s ease,transform .15s ease;
+  position:relative;z-index:1;background:transparent!important;border-color:transparent!important;
+  box-shadow:none!important;min-height:34px;padding-block:4px;color:#afbbcc;border-radius:7px;
+  transition:color .15s ease
 }
-.primary-pages.lg-sliding button[aria-pressed=true],
-.segmented.lg-sliding button[aria-pressed=true]{
-  color:#fff;
-  text-shadow:0 1px 2px rgba(0,0,0,.3);
-}
+.primary-pages.lg-sliding button[aria-pressed=true],.segmented.lg-sliding button[aria-pressed=true]{color:white}
 .lg-pill-thumb{
-  position:absolute;
-  top:3px;
-  bottom:3px;
-  left:0;
-  z-index:2;
-  border-radius:9999px;
-  pointer-events:none;
-  background:linear-gradient(180deg,rgba(255,255,255,.34) 0%,rgba(255,255,255,.1) 52%,rgba(255,255,255,.18) 100%);
-  -webkit-backdrop-filter:blur(8px) saturate(200%) brightness(1.16);
-  backdrop-filter:blur(8px) saturate(200%) brightness(1.16);
-  border:1px solid rgba(255,255,255,.52);
-  box-shadow:
-    0 0 0 1px rgba(0,0,0,.45),
-    inset 0 1.5px 0 rgba(255,255,255,.82),
-    inset 0 -1px 0 rgba(255,255,255,.26),
-    0 4px 14px rgba(0,0,0,.36);
-  transition:transform .44s cubic-bezier(.34,1.38,.64,1),width .38s cubic-bezier(.34,1.25,.64,1),background .22s ease,box-shadow .22s ease;
-  will-change:transform,width;
+  position:absolute;top:3px;bottom:3px;left:0;pointer-events:none;border:1px solid #465464;border-radius:7px;
+  background:linear-gradient(180deg,#374353,#25303e);
+  box-shadow:0 2px 4px #0005,inset 0 1px #ffffff13,inset 0 -2px var(--accent);
+  transition:transform .24s ease,width .24s ease
 }
-.lg-sliding.is-dragging .lg-pill-thumb{
-  transition:width .14s ease,background .16s ease,box-shadow .16s ease;
-  background:linear-gradient(180deg,rgba(255,255,255,.42) 0%,rgba(255,255,255,.12) 50%,rgba(255,255,255,.24) 100%);
-  -webkit-backdrop-filter:blur(4px) saturate(220%) brightness(1.22);
-  backdrop-filter:blur(4px) saturate(220%) brightness(1.22);
-  border-color:rgba(255,255,255,.78);
-  box-shadow:
-    0 0 0 1px rgba(0,0,0,.55),
-    inset 0 2px 1px rgba(255,255,255,.92),
-    inset 0 -1.5px 2px rgba(255,255,255,.34),
-    0 10px 26px rgba(0,0,0,.46);
-}
-@media (hover:hover) and (pointer:fine){
-  @supports not (-webkit-touch-callout:none){
-    .lg-pill-thumb{backdrop-filter:blur(6px) saturate(200%) brightness(1.16) url(#liquid-glass-lens)}
-    .lg-sliding.is-dragging .lg-pill-thumb{backdrop-filter:blur(3px) saturate(220%) brightness(1.22) url(#liquid-glass-lens)}
-  }
-}
-/* Mobile compositor optimization: keep Liquid Glass highlights while removing nested
-   36px backdrop-filter tile-flush stalls over live WebGL/2D canvases. */
-@media (max-width:750px), (hover:none) and (pointer:coarse){
-  .top-monitor,.top,.panel,.builder,.garage-dialog,.f80-computer{
-    -webkit-backdrop-filter:blur(12px) saturate(165%);
-    backdrop-filter:blur(12px) saturate(165%);
-  }
+.lg-sliding.is-dragging .lg-pill-thumb{transition:width .1s ease}
+@media(max-width:750px),(pointer:coarse){
   .top-monitor,.panel,.gauge,.driver{contain:layout style}
-  .pedal,.demo,.engine-option,.builder-secondary,.builder-close,.pedal-reset,.shift-mode,.monitor-switch,
-  .segmented,.primary-pages button,.builder-summary,.engine-hero,.field-box,
-  .builder input:not([type="file"]),.builder select,.builder textarea,.lg-pill-thumb{
-    -webkit-backdrop-filter:none;
-    backdrop-filter:none;
-  }
-  .pedal,.demo,.shift-mode,.monitor-switch,.start,.engine-option{touch-action:manipulation}
 }
 
 .engine-model-btn{
@@ -1399,9 +1293,6 @@ kbd{
 .engine-model-readout .em-rpm strong{color:#ff9b70}
 .engine-model-readout #emHeat{min-width:0;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:750px){
-  .panel,.builder,.garage-dialog,.f80-computer{
-    background:linear-gradient(160deg,rgba(255,255,255,.15) 0%,rgba(255,255,255,.05) 45%,rgba(14,16,22,.46) 100%);
-  }
   .engine-model-hud > span,.engine-model-top-hud button{
     -webkit-backdrop-filter:none;
     backdrop-filter:none;
@@ -1423,14 +1314,6 @@ kbd{
   .gauge-options .temperature-strip{width:100%;justify-content:space-between}
 }
 
-/* Keep the monitor between the wordmark and the page controls. */
-@media (min-width: 520px) {
-  .top-inner { gap: clamp(10px, 1.6vw, 24px) }
-  .top-inner > .brand, .top-inner > .primary-pages { flex: none }
-  .top-inner > #scope { display:block; flex:1 1 0; width:0; min-width:0; height:34px }
-  .scope.top-monitor { display:flex; height:auto; min-height:34px; padding-block:3px }
-  .top-monitor .sprint-banner { margin-left:auto }
-}
 button,#exhaustValve{touch-action:manipulation} #exhaustValve,#launchMode,#up,#down,#start{touch-action:none}
 @media(max-width:750px){
  .instrument-body .telemetry .metric:last-child{flex:0 1 auto;gap:6px}
@@ -1688,7 +1571,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 .top-inner{justify-content:flex-end}
 @media(min-width:751px){
  .instrument > #driverControls > #driveSelectors{
-   grid-area:2/1/3/3!important;position:static;display:flex;justify-content:center;
+   grid-area:2/1/3/3;position:static;display:flex;justify-content:center;
    align-items:center;gap:8px;margin:0;padding:0;background:none
  }
  .instrument > #driverControls > .driving-controls{grid-area:3/1/4/3}
@@ -1765,20 +1648,177 @@ html[data-gpu-tier="high"] #fpsBadge:active{
   .engine-model-hud #emPhys{flex:1 1 100%;padding:3px 7px;font-size:8.5px}
   #gasKey{bottom:auto;top:42px;font-size:9.5px;padding:2px 8px}
 }
+/* The monitor and its controls stay together when rotating a phone. */
+.scope.top-monitor{
+  --view-height:clamp(64px,10dvh,116px);
+  display:flex;position:sticky;align-items:center;justify-content:space-between;
+  height:calc(var(--view-height) + env(safe-area-inset-top,0px));min-height:0;
+  padding-block:env(safe-area-inset-top,0px) 0;gap:12px;background:#080d14;isolation:isolate
+}
+.scope.top-monitor #scope{position:absolute;inset:auto 0 0;width:100%;height:var(--view-height);z-index:-2}
+.scope.top-monitor::after{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(90deg,#050912e8,#05091266 18%,transparent 35% 64%,#050912a6 82%,#050912ed)
+}
+.scope.top-monitor #monitorSwitch{background:#09101bd9;border-color:#ffffff35;color:#f0f5ff}
+.scope.top-monitor #sprintReadout{margin-left:auto;color:#ffdfb7;font-weight:700;text-shadow:0 1px 3px #000}
+.scope.top-monitor #monitorReadout{color:#edf4ff;letter-spacing:.03em;width:9em;text-align:right}
+.scope.top-monitor:not(.road-view) #scope{position:static;flex:1 1 0;height:75%}
+.scope.top-monitor:not(.road-view)::after{display:none}
+.top .top-inner{justify-content:space-between}
+.dynamics{display:flex;align-items:center;gap:16px;font:650 13px/1.2 var(--mono);font-variant-numeric:tabular-nums;color:#e7eef8}
+.dynamics .reading{display:flex;align-items:center;gap:7px}
+.dynamics .caption,#gripLabel{font-size:12px;line-height:1.3;color:#aebccd}
+#longitudinalG{min-width:7ch;text-align:right}
+#tireSlip{min-width:5ch;text-align:right}
+#slipStatus[data-alert=true] :is(#gripLabel,#tireSlip){color:#ffad69}
+.g-scale{
+  display:block;width:clamp(86px,14vw,200px);height:8px;position:relative;border-radius:2px;
+  background:repeating-linear-gradient(90deg,#344153 0 calc(5% - 2px),transparent calc(5% - 2px) 5%);
+}
+.g-scale::before{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#cedbea}
+#gBar{position:absolute;top:0;bottom:0;left:50%;width:50%;transform:scaleX(0);transform-origin:left;background:#4cdeb3;transition:transform .09s linear}
+#driverControls .pedal-level:first-child{--pedal-edge:#56f3c2;--pedal-fill:#116f60}
+#driverControls .pedal-level:last-child{--pedal-edge:#ff8966;--pedal-fill:#a43b2e}
+#driverControls .pedal-level .pedal-track{
+  --axis:to right;
+  background:repeating-linear-gradient(var(--axis),transparent 0 calc(10% - 1px),#eef8ff19 calc(10% - 1px) 10%),
+    linear-gradient(var(--axis),var(--pedal-fill),var(--pedal-fill) var(--volume),transparent var(--volume)),
+    linear-gradient(135deg,#1a222e,#0c121a)!important;
+  border-color:#394653;box-shadow:inset 0 2px 8px #0008,0 1px #ffffff10
+}
+#driverControls .pedal-level .pedal-track::after{box-shadow:0 0 10px var(--pedal-edge)}
+#driverControls .pedal-level output{color:var(--pedal-edge);font-family:var(--mono);font-variant-numeric:tabular-nums}
+#driverControls :is(#gas,#brake){border-bottom:2px solid #53d3ad}
+#driverControls #brake{border-color:#424e5d #424e5d #ff8266}
+#driverControls #gas.active{background:#175444}
+#driverControls #brake.active{background:#762f25}
+#driverControls .shifter{background:linear-gradient(#374350,#232d38);border-radius:9px}
+#driverControls .shifter.active{color:#ffb08c;background:#343234}
+#engineModelView{background:radial-gradient(ellipse at 48% 38%,#303b49,#101722 64%,#070b12);border-color:#394757}
+#engineModelView .engine-model-top-hud button{background:#101722e6;border-color:#465360;border-radius:8px}
+#engineModelView .engine-model-top-hud button[aria-pressed=true]{color:#ffc5a8;border-color:#ca734e}
+#fpsBadge{font-size:9px;letter-spacing:0;padding:2px 5px;border-color:#34404c}
+@media(min-width:751px){
+  .instrument .instrument-body .telemetry{padding-left:20px}
+  .instrument .current-vehicle{font-size:18px}
+  .instrument .temperature-strip{gap:20px}
+  .main-subpage{--page-text:17px;--page-control:46px;--page-gap:16px;width:min(100%,1020px);margin:auto}
+}
+@media(max-width:750px){
+  .scope.top-monitor{--view-height:clamp(52px,8.4dvh,82px)}
+  .scope.top-monitor #sprintReadout{max-width:32%;line-height:1.4;white-space:normal;font-size:10px}
+  .top-inner .primary-pages{flex:none}
+  .dynamics{margin-left:4px;gap:10px;font-size:12px}
+  .dynamics .caption{display:none}
+  .dynamics .reading{flex-direction:column;gap:4px}
+  .dynamics .g-scale{height:4px;width:clamp(58px,18vw,114px)}
+  #gripLabel{font-size:10px;line-height:1.1;letter-spacing:.08em}
+  #tireSlip,#longitudinalG{text-align:center}
+  .instrument .current-vehicle{padding:7px 10px;font-size:15px}
+  .instrument .gauge-options{padding-block:5px}
+  .instrument .temperature-strip{font-size:11px}
+  #driverControls .pedal-level .pedal-track{--axis:to top}
+  #driverControls .pedal-level .pedal-track::before{
+    content:"";position:absolute;inset:28% 0;opacity:.42;
+    background:repeating-linear-gradient(0deg,transparent 0 7px,#8898a5 7px 9px);
+    clip-path:polygon(50% 0,75% 19%,75% 100%,50% 81%,25% 100%,25% 19%)
+  }
+  #driverControls .pedal-level:last-child .pedal-track::before{transform:rotate(180deg)}
+  #driverControls .pedal-level output{text-shadow:0 1px 3px #000}
+  #driverControls .pedal-level:has(.pedal-track[data-high]) output{color:white}
+  .instrument > #driverControls .pedal-level output{font-size:15px}
+  .instrument > #driverControls:not(.model-docked-controls){padding:9px 10px;gap:8px}
+  .main-subpage{--page-text:16px;--page-control:44px;--page-gap:12px}
+  .main-subpage .listening-controls,.main-subpage #mSetup,.main-subpage .exhaust-control{padding:9px}
+}
+@media(max-width:370px){
+  .dynamics{gap:6px;font-size:11px;margin-left:0}
+  .top-inner .primary-pages button{padding-inline:5px}
+  .instrument .temperature-strip div{gap:2px}
+  .shift-lights{gap:2px}
+  .instrument .current-vehicle{font-size:14px}
+}
+@media(max-height:740px){
+  .scope.top-monitor{--view-height:46px}
+}
+@media(prefers-reduced-motion:reduce){
+  .lg-pill-thumb,#gBar,.pedal,.shift-mode{transition:none}
+}
+
+/* Telemetry gets its own space so changing numbers cannot move the orbit controls. */
+#engineModelView:not([hidden]){
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto
+}
+#engineModelView .engine-model-top-hud{position:static;grid-row:1;flex-wrap:wrap;padding:6px;gap:4px}
+#engineModelView .engine-model-top-hud button,#engineModelView .engine-model-hud span{backdrop-filter:none;-webkit-backdrop-filter:none}
+#engineModelView #emResetCam{margin-left:auto}
+#engineModelView #engineModelCanvas{grid-row:2;position:relative;height:100%;min-height:0}
+#engineModelView #gasKey{grid-row:3;position:static;justify-self:center;transform:none}
+#engineModelView .engine-model-hud{grid-row:4;position:static}
+#engineModelView .engine-model-hud:has(#emPhys:not([hidden])){padding:3px 6px 5px}
+#engineModelView.expanded{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+#engineModelView .engine-model-readout{white-space:nowrap}
+#tuningPage,#soundPage{width:min(100%,1020px);align-self:center}
+#tuningPage .page-tuning-controls{margin-bottom:var(--page-gap)}
+#tuningPage .page-tuning-controls select{flex:1}
+#tuningPage :is(#openF80Computer,#openQuickTune,#openDetailedTuning){width:100%;text-align:left;padding-left:14px}
+#tuningPage #openDetailedTuning{margin-top:12px}
+#tuningPage h2,#soundPage h2{font-size:clamp(20px,3dvh,26px)}
+.output-meters div,.garage-body .weight-summary,.engine-option .engine-icon{background:#111924;border-color:#364354;color:#acbace}
+.output-meters dt,.garage-body .option-type,.garage-body .option-rpm{color:#afbdce}
+#driverControls #gas:not(.active){background:linear-gradient(#303b49,#1f2732);color:#eaf6f2}
+#toggleEngineModel.engine-model-btn{border-radius:8px}
+#fpsBadge{position:static;white-space:nowrap;flex:none}
+.shell footer{display:flex;align-items:center;justify-content:space-between;padding:3px 5px;gap:6px;color:#97a6b9}
+@media(min-width:900px){
+  #drivingPage .instrument{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto auto auto}
+  .instrument > .current-vehicle{grid-area:1/1/2/2}
+  .instrument > .panel-head{grid-area:1/2/2/3;background:#171e27}
+  .instrument #instrumentTitle{position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}
+  .instrument > :is(.gauge-options,.instrument-body,#driverControls){grid-column:1/-1}
+  .instrument .gauge-options{justify-content:flex-end;gap:22px}
+  .instrument .temperature-strip{margin-right:auto}
+  .instrument > #driverControls:not(.model-docked-controls){grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
+  .instrument > #driverControls > #driveSelectors{grid-area:1/2/2/3;justify-content:center}
+  .instrument > #driverControls > .ignition-controls{grid-area:1/3/2/4}
+  .instrument > #driverControls > .driving-controls{grid-area:2/1/3/4}
+  .instrument > #driverControls > .pedal-levels{grid-area:3/1/4/4}
+  .instrument > #driverControls > #clutchPedal{grid-area:4/1/5/4;position:static}
+}
+@media(max-width:750px){
+  #engineModelView.expanded{padding-bottom:calc(196px + env(safe-area-inset-bottom,0px))}
+  #engineModelView .engine-model-top-hud{padding-bottom:0}
+  #engineModelView .engine-model-readout{order:2;flex-basis:100%;max-width:none;justify-content:center;gap:10px;font-size:9px;letter-spacing:0}
+  #engineModelView .engine-model-top-hud button{flex:1;padding-inline:3px}
+  #engineModelView .engine-model-hud #emPhys{font-size:9px}
+  .instrument .instrument-body:has(.engine-model-view:not([hidden])) .gauge-side{min-height:clamp(225px,33dvh,350px)!important}
+  .instrument > #driverControls:not(.model-docked-controls) .driver-heading{min-height:22px}
+  .instrument > .panel-head .segmented{margin-left:auto}
+}
+@media(max-width:410px){
+  .instrument > .panel-head #instrumentTitle{position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}
+  .instrument > .panel-head #mobileReadout{flex:1;justify-content:flex-start}
+  .instrument > .panel-head #mobileReadout #speed{font-size:24px}
+  .instrument > .panel-head .segmented button{padding-inline:5px}
+  .scope.top-monitor #sprintReadout{font-size:9px}
+  .output-meters div{padding:5px}
+  .output-meters dd{font-size:11px}
+}
 </style></head>
 <body>
-<svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
-  <defs>
-    <filter id="liquid-glass-lens" x="-15%" y="-15%" width="130%" height="130%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.015 0.02" numOctaves="2" seed="7" result="noise"/>
-      <feGaussianBlur in="noise" stdDeviation="3.5" result="smooth"/>
-      <feDisplacementMap in="SourceGraphic" in2="smooth" scale="9" xChannelSelector="R" yChannelSelector="G"/>
-    </filter>
-  </defs>
-</svg>
-<div class="scope top-monitor"><button class="monitor-switch" id="monitorSwitch" type="button" aria-label="切換路面、聲浪波形和頻譜"><span class="scope-dot"></span><span id="monitorLabel">路面</span><span class="monitor-arrow" aria-hidden="true">↔</span></button><canvas id="scope" aria-hidden="true"></canvas><output class="sprint-banner" id="sprintReadout" aria-live="off">0–100 等待起步</output><span class="scope-unit" id="monitorReadout">0 km/h</span></div>
+<div class="scope top-monitor road-view"><button class="monitor-switch" id="monitorSwitch" type="button" aria-label="切換路面、聲浪波形和頻譜"><span class="scope-dot"></span><span id="monitorLabel">路面</span><span class="monitor-arrow" aria-hidden="true">↔</span></button><canvas id="scope" aria-hidden="true"></canvas><output class="sprint-banner" id="sprintReadout" aria-live="off">0–100 等待起步</output><span class="scope-unit" id="monitorReadout">0 km/h</span></div>
 <header class="top">
   <div class="top-inner">
+    <div class="dynamics" aria-label="車輛動態">
+      <div class="reading" title="縱向加速度，向左為減速，向右為加速">
+        <span class="caption">縱向加速度</span><output id="longitudinalG" aria-live="off">0.00 G</output>
+        <span class="g-scale" aria-hidden="true"><i id="gBar"></i></span>
+      </div>
+      <div class="reading" id="slipStatus" title="輪胎縱向滑移率，正值為驅動輪空轉，負值為減速滑移">
+        <span id="gripLabel">滑移率</span><output id="tireSlip" aria-live="off">0%</output>
+      </div>
+    </div>
     <nav class="primary-pages" aria-label="介面切換">
       <button type="button" data-main-page="drivingPage" aria-controls="drivingPage" aria-pressed="true">駕駛</button>
       <button type="button" data-main-page="tuningPage" aria-controls="tuningPage" aria-pressed="false">調校</button>
@@ -1790,7 +1830,7 @@ html[data-gpu-tier="high"] #fpsBadge:active{
 <main class="shell">
   <div class="main-grid" id="drivingPage">
     <section class="panel instrument" aria-labelledby="instrumentTitle">
-      <div class="current-vehicle"><span id="dashName"></span></div>
+      <div class="current-vehicle"><span id="dashName"></span><span class="shift-lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
       <div class="panel-head"><h2 id="instrumentTitle"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 17a8 8 0 1 1 15 0h-15ZM12 14l3-4m-8 3h1m4-6v1m5 5h1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>駕駛台</span></h2><div class="segmented" role="group" aria-label="模擬模式"><button id="park" type="button" aria-pressed="false">原地拉轉</button><button id="drive" type="button" aria-pressed="true">行駛模式</button></div></div>
       <div class="gauge-options">
         <div class="temperature-strip" aria-label="引擎溫度">
@@ -1902,7 +1942,7 @@ html[data-gpu-tier="high"] #fpsBadge:active{
       </dl>
     </div>
   </section>
-  <footer><span id="garageNotice" role="status">N 檔可原地拉轉，選 D、S 或 S/M 起步</span></footer>
+  <footer><span id="garageNotice" role="status">N 檔可原地拉轉，選 D、S 或 S/M 起步</span><button type="button" id="fpsBadge" title="點擊切換 120Hz / 60Hz">-- FPS</button></footer>
 </main>
     <dialog id="garageDialog" class="panel garage garage-dialog" aria-labelledby="garageTitle">
       <div class="panel-head"><h2 id="garageTitle"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 9.5 12 4l8.5 5.5V20h-17V9.5ZM7 20v-7h10v7M7 16.5h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>引擎車庫 <span id="garageCount" class="garage-count"></span></h2><div class="garage-actions"><button type="button" class="builder-open" id="openBuilder"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-5 2v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>自訂引擎</span></button><button type="button" id="closeGarage" class="builder-close" aria-label="關閉車庫" autofocus>×</button></div></div>
@@ -2160,7 +2200,7 @@ html[data-gpu-tier="high"] #fpsBadge:active{
     </div>
   </form>
 </dialog>
-<button type="button" id="fpsBadge" title="點擊切換 120Hz / 60Hz">-- FPS</button>
+
 <script>
 const detectDeviceProfile = () => {
   const ua = navigator.userAgent || "";
@@ -6398,10 +6438,10 @@ function newDrivetrain(ambient = 24) {
     vanosIntake: 0, vanosExhaust: 0, wastegateOpen: 1, auxPumpDuty: 0, mainPumpDuty: 0, exhaustValve: 0,
     visualHeat: {head:ambient,turbo:ambient,catalyst:ambient,downpipe:ambient,midpipe:ambient,tail:ambient},
     fuelUsed: 0, shiftCut: 0, airCharge: 0, boostDemand: 0, overrun: 0,
-    rpm: 0, speed: 0, wheelRate: 0, distance: 0, tripSeconds: 0, acceleration: 0, axleAcceleration: 0,
+    rpm: 0, speed: 0, wheelRate: 0, distance: 0, tripSeconds: 0, acceleration: 0, axleAcceleration: 0, pitchRate: 0,
     clutch: 0, clutchTorque: 0, slip: 0, throttleBody: 0, load: 0, limiter: false, traction: false, abs: false,
     tractionCut: 0, tractionHold: 0, absPressure: 1, absHold: 0,
-    launchTireSlide: 0, launchTrimHold: 0, launchClutchTrim: 0, launchShake: 0,
+    tireSlide: 0, launchTrimHold: 0, launchClutchTrim: 0, launchShake: 0,
     gear: 0, synchronizing: 0, upshift: false,
     ratio: 0, converterLock: 0, converterMultiply: 1, overlap: 0,
     timeTo100: 0, count100: false, result100: null
@@ -6886,8 +6926,13 @@ function axleForces(vehicle, speed, acceleration, brake, driveLayout = vehicle.d
   const frontLoad = clamp(weight * vehicle.frontWeight + frontAero - transfer,
     totalLoad * .015, totalLoad * .985);
   const gripScale = vehicle.grip / gravity;
-  const front = frontLoad * gripScale * vehicle.frontGrip;
-  const rear = (totalLoad - frontLoad) * gripScale * vehicle.rearGrip;
+  // Tyre load sensitivity. Preserve the configured grip at static axle loads.
+  // Doubling normal force adds less than twice the longitudinal capacity.
+  const rearLoad = totalLoad - frontLoad;
+  const front = frontLoad * gripScale * vehicle.frontGrip *
+    Math.pow(clamp(weight * vehicle.frontWeight / frontLoad, .25, 4), .085);
+  const rear = rearLoad * gripScale * vehicle.rearGrip *
+    Math.pow(clamp(weight * (1 - vehicle.frontWeight) / rearLoad, .25, 4), .085);
   const driveSplit = driveLayout === 0 ? 1 : driveLayout === 1 ? 0 : frontSplit;
   const driving = Math.min(driveSplit > 0 ? front / driveSplit : Infinity, driveSplit < 1 ? rear / (1 - driveSplit) : Infinity);
   const request = brake * vehicle.braking * vehicle.mass * brakeGain;
@@ -7036,8 +7081,34 @@ function freeRevTorque(state, engine, input, rpm, litres, h) {
 }
 
 function electricalLift(v,state,input,electric) {
-  if (!electric || v.hybrid!==2 || input.brake || input.throttle>.03 || state.energy>=v.batteryKJ) return 0;
-  return v.liftRegen*v.regenKW*1000/state.speed;
+  if (!electric || v.hybrid!==2 || input.brake || state.energy>=v.batteryKJ) return 0;
+  // Blend out one-pedal regeneration near walking speed and on tip-in.
+  const coast = 1 - smoothStep01(input.throttle / .09);
+  const roll = smoothStep01((state.speed - 2) / 3);
+  return coast * roll * v.liftRegen * v.regenKW * 1000 / state.speed;
+}
+
+// Invert a two-slope force/slip curve inside the impulse solver. Most tread is
+// sticking up to 70% force. The remaining contact patch gives progressively
+// more slip up to the grip limit. All quantities are in m/s, kg and N·s.
+function tireImpulse(freeSpeed, inverseContactMass, limit, slipAtPeak) {
+  if (limit <= 0) return 0;
+  const rolling = limit * inverseContactMass;
+  const atKnee = .70 * rolling + .36 * slipAtPeak;
+  if (freeSpeed <= atKnee) return .70 * limit * freeSpeed / atKnee;
+  if (freeSpeed >= rolling + slipAtPeak) return limit;
+  return limit * (.70 + .30 * (freeSpeed - atKnee) / (.30 * rolling + .64 * slipAtPeak));
+}
+
+// Damped pitch follows acceleration through a sprung body. Integrate implicitly
+// so even the stiffest selectable suspension stays stable on slow frames.
+function updatePitch(state, acceleration, response, dt) {
+  const omega = 1.45 / response;
+  const step = dt * omega;
+  const rate = (state.pitchRate + step * omega * (acceleration - state.axleAcceleration)) /
+    (1 + 1.56 * step + step * step);
+  state.pitchRate = rate;
+  state.axleAcceleration += dt * rate;
 }
 
 function stepDrivetrain(state, engine, input, dt) {
@@ -7083,7 +7154,6 @@ function stepDrivetrain(state, engine, input, dt) {
     && !input.manualDisengage;
   const launchContact = launching && coupled && input.drive && input.gear === 1 && !input.shifting;
   if (!launchContact) {
-    state.launchTireSlide = 0;
     state.launchTrimHold = 0;
     state.launchClutchTrim = 0;
   }
@@ -7111,7 +7181,7 @@ function stepDrivetrain(state, engine, input, dt) {
   const energyBefore=state.energy;
   const electric=vehicle.hybrid && connected && !input.shifting && state.speed>2 && state.clutch>.75;
   const lift=electricalLift(vehicle,state,input,electric);
-  const contact = axleForces(vehicle, state.speed, state.axleAcceleration, input.brake, layout, profile.abs, profile.frontDrive, profile.brakeGain,state.wingTravel);
+  const pitchResponse = vehicle.pitchTime / (profile.damping ?? 1);
   const absEnabled = profile.abs ?? vehicle.abs;
   state.tractionHold = Math.max(0, state.tractionHold - dt);
   state.absHold = Math.max(0, state.absHold - dt);
@@ -7120,6 +7190,8 @@ function stepDrivetrain(state, engine, input, dt) {
 
   for (let segment = 0; segment < intervals; segment++) {
     const speedBefore = state.speed;
+    const contact = axleForces(vehicle, speedBefore, state.axleAcceleration, input.brake, layout,
+      absEnabled, profile.frontDrive, profile.brakeGain, state.wingTravel);
     state.shiftCut += (torqueCut - state.shiftCut) * (1 - Math.exp(-h / (formulaShift ? .002 : smg ? .005 : .012)));
     const mechanicalRpm = crankSpeed / radiansPerRpm;
     const beforeLimit = state.limiter ? engine.redline * .976 : engine.redline;
@@ -7142,7 +7214,10 @@ function stepDrivetrain(state, engine, input, dt) {
     let wantedThrottle = input.power ? input.throttle : 0;
     if (input.launchHold) wantedThrottle *= .72;
     if (input.shifting) wantedThrottle *= handoff ? handoff.throttle : family === Gearbox.SEQ ? vehicle.dogRetention : 0;
-    const matchedRpm = Math.max(input.idleRpm, state.speed / wheelRadius * ratio / radiansPerRpm);
+    // Synchronizers see gearbox output shaft speed, including tyre slip.
+    // Bound the blip target during a skid or uncontrolled wheelspin.
+    const shaftSpeed = clamp(state.wheelRate, .88 * state.speed / wheelRadius, 1.10 * state.speed / wheelRadius);
+    const matchedRpm = Math.max(input.idleRpm, shaftSpeed * ratio / radiansPerRpm);
     if (state.synchronizing > 0) {
       state.synchronizing = Math.max(0, state.synchronizing - h);
       if (!input.shifting && Math.abs(mechanicalRpm - matchedRpm) < 155) state.synchronizing = 0;
@@ -7264,6 +7339,9 @@ function stepDrivetrain(state, engine, input, dt) {
     if (!input.drive || (input.throttle === 0 && state.speed < .025)) {
       state.speed = 0;
       state.wheelRate = 0;
+      state.absPressure = 1;
+      state.tireSlide = 0;
+      updatePitch(state, 0, pitchResponse, h);
       state.tractionCut *= 1 - safetyDrop;
       state.launchShake *= Math.exp(-h * 15);
       if (input.drive) state.count100 = false;
@@ -7292,48 +7370,53 @@ function stepDrivetrain(state, engine, input, dt) {
       clutchCapacity -= Math.max(0, clutchCapacity - launchCapacity) * (1 - sync);
     }
     const brakingSlip = clamp((state.speed - state.wheelRate * wheelRadius) / Math.max(1.8, state.speed), 0, 1);
-    const absActive = absEnabled && input.brake > .08 && state.speed > 1.4 &&
-      (contact.abs || brakingSlip > .09);
-    if (absActive) {
-      const targetPressure = 1 - .58 * clamp((brakingSlip - .045) / .14, 0, 1);
+    if (absEnabled && input.brake > .08 && state.speed > 1.4) {
+      // Axle bias is already limited in axleForces. Modulate remaining pressure
+      // on actual slip, then refill more slowly, even after crossing the threshold.
+      if (contact.abs || brakingSlip > .09) state.absHold = .16;
+      const targetPressure = 1 - .64 * smoothStep01((brakingSlip - .078) / .096);
       state.absPressure += (targetPressure - state.absPressure) *
-        (1 - Math.exp(-h * (targetPressure < state.absPressure ? 62 : 19)));
-      state.absHold = .16;
+        (1 - Math.exp(-h * (targetPressure < state.absPressure ? 72 : 15)));
     } else {
       state.absPressure = 1;
     }
     const regenDrag=Math.min(lift, contact.driving*.6, (vehicle.batteryKJ-state.energy)*1000/Math.max(.001,h*state.speed*vehicle.regenEfficiency));
     const brakeCapacity = (contact.braking * state.absPressure + regenDrag) * wheelRadius * h;
-    const brakeGrip = contact.brakeGrip * h * (1 - .25 * clamp((brakingSlip - .12) / .58, 0, 1));
+    // Engine braking and lift regeneration act through the driven axle.
+    // The service brakes can also use the remaining axle capacity.
+    const brakeLimit = Math.min(contact.brakeGrip, contact.driving + contact.braking);
+    const brakeGrip = brakeLimit * h * (1 - .25 * smoothStep01((brakingSlip - .12) / .58));
     // Use current wheel speed to judge recovery. The smoothed slip value is for display
     // and sound, and can lag behind a tire that has regained grip.
     const slipReference = Math.max(1.8, state.speed);
     const positiveSlip = Math.max(0, (state.wheelRate * wheelRadius - state.speed) / slipReference);
     const peakGrip = contact.driving * h;
     const launchTireMix = launchContact ? 1 - smoothStep01((state.speed - 9) / 5) : 0;
+    // Keep the tread state across gear changes and the end of launch control.
+    const sliding = smoothStep01((positiveSlip - .075) / (.22 - .06 * launchTireMix));
+    const slideStep = Math.abs(sliding - state.tireSlide);
+    const settleTime = sliding > state.tireSlide ? .016 : .055;
+    state.tireSlide += (sliding - state.tireSlide) * (1 - Math.exp(-h / settleTime));
     let launchShakeTarget = 0;
     if (launchContact) {
-      // Rubber needs a little slip to build peak force, then loses grip as it spins.
-      // Recovery takes longer than breakaway while the tread settles back down.
-      const sliding = smoothStep01((positiveSlip - .075) / .16);
-      const slideStep = Math.abs(sliding - state.launchTireSlide);
-      const settleTime = sliding > state.launchTireSlide ? .016 : .055;
-      state.launchTireSlide += (sliding - state.launchTireSlide) * (1 - Math.exp(-h / settleTime));
       // Breakaway and grip recovery shake the engine mounts through the clutch.
       // The transient comes from changing tire slip, with steady wheelspin kept lower.
       const slipSnap = Math.min(1, slideStep * 5.5);
       launchShakeTarget = launchTireMix * clamp(
-        .26 * state.launchTireSlide + .72 * slipSnap + .25 * state.tractionCut + .18 * state.launchClutchTrim, 0, 1);
+        .26 * state.tireSlide + .72 * slipSnap + .25 * state.tractionCut + .18 * state.launchClutchTrim, 0, 1);
     }
     const shakeResponse = launchShakeTarget > state.launchShake ? 54 : 15;
     state.launchShake += (launchShakeTarget - state.launchShake) * (1 - Math.exp(-h * shakeResponse));
-    const slipLoss = .20 * clamp((positiveSlip - .075) / .36, 0, 1);
-    const gripLoss = slipLoss * (1 - launchTireMix) + .30 * state.launchTireSlide * launchTireMix;
-    const driveGrip = peakGrip * (1 - gripLoss);
-    // Finite longitudinal tire stiffness lets wheel speed move independently
-    // of road speed before reaching peak grip. The impulse solve stays implicit.
-    const tireCompliance = launchTireMix * .055 * slipReference / Math.max(.001, peakGrip);
-    const targetSlip = launching ? launchSlip : Math.max(.075, profile.slip + .025);
+    const driveGrip = peakGrip * (1 - (.20 + .10 * launchTireMix) * state.tireSlide);
+    // Fade into static contact at a stop. A preloaded launch can deform the
+    // driven tyres before the chassis starts moving.
+    const rollingMix = smoothStep01(state.speed / 1.8);
+    const driveSlipSpeed = slipReference * (.068 * rollingMix * (1 - launchTireMix) + .055 * launchTireMix);
+    const brakeSlipSpeed = slipReference * .084 * rollingMix;
+    // The launch map specifies permissible spin. Do not brake the wheel for
+    // normal tread deflection when the first clutch hands over to second.
+    const targetSlip = launching ? Math.max(launchSlip, driveSlipSpeed / slipReference + .003)
+      : Math.max(.075, profile.slip + .025);
     const gripRecovery = 1 - (launching ? .72 : layout === 1 ? .31 : .42) *
       clamp((positiveSlip - targetSlip) / (launching ? .09 : .14), 0, 1);
     // Let rear-drive traction control trim a spinning axle while handing torque
@@ -7395,9 +7478,10 @@ function stepDrivetrain(state, engine, input, dt) {
         state.wheelRate -= resisted * inverseWheel;
       }
       const slipSpeed = state.wheelRate * wheelRadius - state.speed;
-      const compliance = contactImpulse * wheelContact + slipSpeed > 0 ? tireCompliance : 0;
-      const correction = (slipSpeed - compliance * contactImpulse) / (wheelContact + compliance);
-      const resolved = clamp(contactImpulse + correction, -brakeGrip, driveGrip);
+      const freeSlip = slipSpeed + wheelContact * contactImpulse;
+      const resolved = freeSlip >= 0
+        ? tireImpulse(freeSlip, wheelContact, driveGrip, driveSlipSpeed)
+        : -tireImpulse(-freeSlip, wheelContact, brakeGrip, brakeSlipSpeed);
       const change = Math.max(resolved - contactImpulse, -state.speed * mass);
       contactImpulse += change;
       state.wheelRate -= change * wheelRadius * inverseWheel;
@@ -7435,13 +7519,15 @@ function stepDrivetrain(state, engine, input, dt) {
     const cutResponse = desiredCut > state.tractionCut ? 38 : launchContact ? 24 : layout === 1 ? 19 : 11;
     state.tractionCut += (desiredCut - state.tractionCut) * (1 - Math.exp(-h * cutResponse));
     totalClutchImpulse += impulse + priorImpulse;
+    updatePitch(state, (state.speed - speedBefore) / h, pitchResponse, h);
     state.distance += (speedBefore + state.speed) * .5 * h;
     if (state.speed > .028 || speedBefore > .028) state.tripSeconds += h;
 
     const targetSpeed = 100 / 3.6;
     if (speedBefore < .028 && state.speed >= .028 && input.power && input.gear > 0 && input.throttle > .01) {
       state.count100 = true;
-      state.timeTo100 = 0;
+      // Count only the part of this substep after crossing the start line.
+      state.timeTo100 = -h * (.028 - speedBefore) / (state.speed - speedBefore);
       state.result100 = null;
     }
     if (state.count100) {
@@ -7485,7 +7571,6 @@ function stepDrivetrain(state, engine, input, dt) {
   if (state.energy<=.000001 && state.deployment===2) state.deployment=0;
   const actualAcceleration = input.drive ? (state.speed - engineStartSpeed) / dt : 0;
   state.acceleration += (actualAcceleration - state.acceleration) * (1 - Math.exp(-dt * 8));
-  state.axleAcceleration += (actualAcceleration - state.axleAcceleration) * (1 - Math.exp(-dt * (profile.damping ?? 1) / vehicle.pitchTime));
 }
 
 const $ = (id) => document.getElementById(id);
@@ -8751,6 +8836,7 @@ for (const button of mainPageButtons) {
       const active = item === button;
       item.setAttribute("aria-pressed", String(active));
       $(item.dataset.mainPage).hidden = !active;
+      if (active) lastCanvasPaint = -Infinity;
     }
   });
 }
@@ -8761,12 +8847,22 @@ function updateCockpitLayout() {
 if (cockpitLayout.addEventListener) cockpitLayout.addEventListener("change", updateCockpitLayout);
 else cockpitLayout.addListener(updateCockpitLayout);
 
-function readPedalLevel(id) {
-  const level = $(id).valueAsNumber;
-  pedalLevels[id] = level / 100;
+// Preserve the drag position while a key or full-pedal button overrides it.
+const displayedPedals = {gasLevel:0, brakeLevel:0};
+function showPedalLevel(id, demand) {
+  const level = Math.round(demand * 100);
+  if (displayedPedals[id] === level) return;
+  displayedPedals[id] = level;
   $(id + "Value").value = level + "%";
   $(id).style.setProperty("--volume", level + "%");
-  $(id).closest(".pedal-track").style.setProperty("--volume", level + "%");
+  const track = $(id).closest(".pedal-track");
+  track.style.setProperty("--volume", level + "%");
+  track.toggleAttribute("data-high", level >= 86);
+}
+function readPedalLevel(id) {
+  pedalLevels[id] = $(id).valueAsNumber / 100;
+  const held = id === "gasLevel" ? requestedPedal : requestedBrake;
+  showPedalLevel(id, held.size ? 1 : pedalLevels[id]);
 }
 
 function holdPedalLevel(id, activateEngine) {
@@ -9141,13 +9237,7 @@ document.addEventListener("visibilitychange", () => {
 
 const tach = $("tach");
 const scope = $("scope");
-const headerMonitor = matchMedia("(min-width: 520px)");
-function placeMonitor() {
-  const anchor = headerMonitor.matches ? document.querySelector(".top-inner > .primary-pages") : $("sprintReadout");
-  anchor.before(scope);
-}
-placeMonitor();
-headerMonitor.addEventListener("change", placeMonitor);
+const shiftLights = document.querySelectorAll(".shift-lights i");
 const tachCtx = tach.getContext("2d");
 const scopeCtx = scope.getContext("2d");
 const rpmText = $("rpm");
@@ -9159,11 +9249,12 @@ const canvasDimensions = new WeakMap();
 const canvasObserver = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
   for (const entry of entries) {
     canvasDimensions.set(entry.target, {width: entry.contentRect.width, height: entry.contentRect.height});
+    lastCanvasPaint = -Infinity;
   }
 }) : null;
 function gaugePixelRatio(width, height, deviceRatio) {
   const area = Math.max(1, width * height);
-  return Math.min(2, Math.max(1, deviceRatio), Math.sqrt(1800000 / area));
+  return Math.min(2, Math.max(1.5, deviceRatio), Math.sqrt(1800000 / area));
 }
 function canvasSize(canvas) {
   let bounds = canvasDimensions.get(canvas);
@@ -10206,10 +10297,21 @@ function clusterPainter() {
 
 // A faint, shared glass reflection and shaded edge gives every cluster a
 // consistent sense of depth without changing its vehicle-specific artwork.
+// The cover and recessed rim are static across needle and dial updates.
+const gaugeCover = document.createElement("canvas");
+gaugeCover.width=0;
 function drawGaugeGlass() {
-  const c=tachCtx,w=tach.width,h=tach.height;
-  if(!w||!h)return;
-  c.save();c.setTransform(1,0,0,1,0,0);
+  const w=tach.width,h=tach.height;
+  if(w<4||h<4)return;
+  if(gaugeCover.width!==w || gaugeCover.height!==h) {
+    gaugeCover.width=w; gaugeCover.height=h;
+    paintGaugeCover(gaugeCover.getContext("2d"),w,h);
+  }
+  tachCtx.save();tachCtx.setTransform(1,0,0,1,0,0);
+  tachCtx.drawImage(gaugeCover,0,0);tachCtx.restore();
+}
+function paintGaugeCover(c,w,h) {
+  c.save();
   const radius=Math.min(24,Math.max(8,h*.045));
   c.beginPath();c.roundRect(1,1,w-2,h-2,radius);c.clip();
 
@@ -10218,15 +10320,19 @@ function drawGaugeGlass() {
   edge.addColorStop(.88,"#00000010");edge.addColorStop(1,"#00000040");
   c.fillStyle=edge;c.fillRect(0,0,w,h);
 
+  const hood=c.createLinearGradient(0,0,0,h);
+  hood.addColorStop(0,"#02040a9c");hood.addColorStop(.07,"#02061126");
+  hood.addColorStop(.22,"#03081a00");hood.addColorStop(.85,"#00000000");hood.addColorStop(1,"#00000049");
+  c.fillStyle=hood;c.fillRect(0,0,w,h);
   const glare=c.createLinearGradient(0,0,w*.72,h*.78);
-  glare.addColorStop(0,"#ffffff13");glare.addColorStop(.18,"#ffffff09");
+  glare.addColorStop(0,"#b7d5ff23");glare.addColorStop(.18,"#d2e7ff0d");
   glare.addColorStop(.48,"#ffffff00");glare.addColorStop(.78,"#ffffff00");
   c.fillStyle=glare;
   c.beginPath();c.moveTo(-w*.04,-h*.03);c.lineTo(w*.61,-h*.03);
   c.quadraticCurveTo(w*.45,h*.10,w*.24,h*.38);c.lineTo(-w*.04,h*.58);c.closePath();c.fill();
 
   const rim=c.createLinearGradient(0,0,0,h);
-  rim.addColorStop(0,"#ffffff24");rim.addColorStop(.08,"#ffffff0a");
+  rim.addColorStop(0,"#dcefff42");rim.addColorStop(.08,"#d5e7ff1a");
   rim.addColorStop(.72,"#ffffff00");rim.addColorStop(1,"#00000040");
   c.lineWidth=Math.max(1,Math.min(2.2,w*.002));c.strokeStyle=rim;
   c.beginPath();c.roundRect(1.2,1.2,w-2.4,h-2.4,radius);c.stroke();
@@ -10747,57 +10853,141 @@ function monitorMode() {
 
 $("monitorSwitch").addEventListener("click", () => {
   monitorChoice = {road:"audio", audio:"spectrum", spectrum:"road"}[monitorMode()];
+  lastCanvasPaint = -Infinity;
   paintMonitor();
 });
 
-function drawRoad(width, height) {
-  const center = width / 2;
-  const horizon = height * .12;
-  const near = 4;
-  const far = 100;
-  const roadWidth = Math.min(width * .345, height * 3.25);
-  const y = (z) => horizon + (height - horizon) * near / z;
-  const x = (z, lane) => center + lane * roadWidth * near / z;
-  scopeCtx.fillStyle = "#191d19";
-  scopeCtx.fillRect(0, 0, width, horizon + 1);
-  scopeCtx.beginPath();
-  scopeCtx.moveTo(x(far, -1), y(far));
-  scopeCtx.lineTo(x(near, -1), height);
-  scopeCtx.lineTo(x(near, 1), height);
-  scopeCtx.lineTo(x(far, 1), y(far));
-  scopeCtx.closePath();
-  scopeCtx.fillStyle = "#262923";
-  scopeCtx.fill();
-  scopeCtx.strokeStyle = "#505549";
-  scopeCtx.lineWidth = Math.max(1, height / 28);
-  for (const edge of [-1, 1]) {
-    scopeCtx.beginPath();
-    scopeCtx.moveTo(x(far, edge), y(far));
-    scopeCtx.lineTo(x(near, edge), height);
-    scopeCtx.stroke();
+// Project road furniture in metres. Cache the distant terrain and the stationary
+// part of the road, with overscan for the chassis pitch at either end of a stop.
+const roadPlate = document.createElement("canvas");
+const roadView = {width:0, height:0, distance:NaN, pitch:0};
+function roadStrip(c, lane, halfWidth, from, to, color) {
+  // Normalized by the distance to the near plane, with the horizon as origin.
+  c.beginPath();
+  c.moveTo((lane-halfWidth)*from, from);
+  c.lineTo((lane+halfWidth)*from, from);
+  c.lineTo((lane+halfWidth)*to, to);
+  c.lineTo((lane-halfWidth)*to, to);
+  c.closePath();
+  c.fillStyle = color;
+  c.fill();
+}
+function buildRoadPlate(w,h) {
+  const pad = Math.ceil(h * .09);
+  const x0 = w / 2, horizon = h * .48, span = Math.min(w * .42, h * 1.56);
+  Object.assign(roadView,{width:w,height:h,pad,x0,horizon,span,distance:NaN});
+  roadPlate.width = w;
+  roadPlate.height = h + pad*2;
+  const c = roadPlate.getContext("2d");
+  c.translate(x0,horizon+pad);
+  let seed = 175;
+  const random = () => ((seed = (seed*16807)%2147483647) / 2147483647);
+  const sky = c.createLinearGradient(0,-h*.52,0,h*.08);
+  sky.addColorStop(0,"#243957");
+  sky.addColorStop(.34,"#756684");
+  sky.addColorStop(.65,"#ec8669");
+  sky.addColorStop(1,"#ffda91");
+  c.fillStyle = sky;
+  c.fillRect(-x0,-h,w,2*h);
+  const sunX = -.52*h, sunY = -.167*h;
+  const sun = c.createRadialGradient(sunX,sunY,0,sunX,sunY,.72*h);
+  sun.addColorStop(0,"#fff0b8");sun.addColorStop(.17,"#ffae6ba3");sun.addColorStop(1,"#ffac5900");
+  c.fillStyle=sun;c.fillRect(-x0,-h,w,2*h);
+  c.fillStyle="#fff4c8";c.beginPath();c.arc(sunX,sunY,.068*h,0,tau);c.fill();
+  for(let i=0;i<60;i++){
+    const y=-(.17+random()*.31)*h;
+    c.fillStyle=i%3?"#ffb59838":"#30294328";
+    c.fillRect((random()-.5)*w,y,h*(.12+.87*random()),h*(.004+.009*random()));
   }
-  // The marks have fixed world spacing. Distance moves them through the same projection at any speed.
-  const spacing = 12;
-  const first = Math.ceil((motion.distance + near - 3.8) / spacing) * spacing - motion.distance;
-  for (let z = first; z < far; z += spacing) {
-    const tip = Math.max(near, z);
-    const end = z + 3.8;
-    if (end <= near) continue;
-    const opacity = .23 + .61 * Math.min(1, 28 / tip);
-    scopeCtx.strokeStyle = `rgba(245, 225, 195, ${opacity})`;
-    scopeCtx.lineWidth = Math.max(.7, height * .064 * near / tip);
-    scopeCtx.beginPath();
-    scopeCtx.moveTo(center, y(tip));
-    scopeCtx.lineTo(center, y(end));
-    scopeCtx.stroke();
-    if (z >= near) {
-      scopeCtx.fillStyle = `rgba(231, 137, 88, ${opacity * .72})`;
-      for (const edge of [-1.16, 1.16]) {
-        const scale = Math.max(.8, height * .10 * near / z);
-        scopeCtx.fillRect(x(z, edge), y(z) - scale, scale * .7, scale);
+  // Three ridgelines frame a pass that opens into a lit valley.
+  for (let i=0;i<3;i++) {
+    c.beginPath();c.moveTo(-x0,h);
+    for (let x=-x0;x<=x0+h*.025;x+=h*.025) {
+      const t=x/h;
+      const wave=.073*Math.sin(4*t+i)+.026*Math.cos(12*t+2*i)+.014*Math.sin(19*t+i);
+      const ridge=(.21+wave+.028*random())*Math.min(1,Math.abs(t+.12)/1.3);
+      c.lineTo(x,-h*(.04+ridge-i*.052));
+    }
+    c.lineTo(x0,h);c.closePath();c.fillStyle=["#865d70","#4a4865","#24344b"][i];c.fill();
+  }
+  for(let x=-x0;x<x0;){
+    const width=h*(.025+random()*.057);
+    const height=h*(.03+random()**3*.17)*Math.min(1,Math.abs(x/h));
+    c.fillStyle="#25283b";c.fillRect(x,-height,width,height+1);
+    for(let j=0;j<3;j++){
+      c.fillStyle=random()>.4?"#ffc184":"#bed5fb";
+      c.fillRect(x+width*random(),-height*random(),h*.009,h*.008);
+    }
+    x+=width+.01*h;
+  }
+  const pavement=c.createLinearGradient(0,0,0,h*.57);
+  pavement.addColorStop(0,"#b17b70");pavement.addColorStop(.10,"#565164");
+  pavement.addColorStop(.46,"#303645");pavement.addColorStop(1,"#141a25");
+  c.fillStyle=pavement;c.fillRect(-x0,0,w,h);
+  // Reflections along the water on each side of the causeway.
+  for (let i=0;i<950;i++) {
+    const x=(random()-.5)*w, t=random()**2;
+    if(Math.abs(x)<2*span*t+.32*h)continue;
+    c.fillStyle=i%7?"#dae6ff14":"#ffaa7a3a";
+    c.fillRect(x,t*h*.58,(.02+t*.32)*h,Math.max(1,.004*h));
+  }
+  c.save();c.scale(span,h-horizon);
+  for(const side of [-1,1]){
+    roadStrip(c,side*1.45,.49,0,1.3,"#151e2d");
+    roadStrip(c,side*.945,.027,0,1.3,"#c38561");
+    roadStrip(c,side*.90,.012,0,1.3,"#fff1d9");
+    roadStrip(c,side*.17,.043,0,1.3,"#050b151c");
+    roadStrip(c,side*.50,.09,0,1.3,"#0a0c131c");
+    // Guard rail faces and their reflective upper lip.
+    roadStrip(c,side*1.4,.33,0,1.3,"#293144");
+    roadStrip(c,side*1.73,.05,0,1.3,"#f9b888");
+    roadStrip(c,side*1.51,.07,0,1.3,"#101b2a");
+  }
+  c.restore();
+  for(let n=0;n<2100;n++){
+    const t=random();
+    c.fillStyle=n%2?"#ffffff0c":"#0000001a";
+    c.fillRect((random()-.5)*2.25*span*t,(h-horizon)*t,Math.max(1,t*h*.021),1);
+  }
+}
+function drawRoad(width,height) {
+  if (roadView.width !== width || roadView.height !== height) buildRoadPlate(width,height);
+  const {x0,horizon,span,pad}=roadView;
+  const pitch=Math.round(height*.033*clamp(motion.axleAcceleration/9.80665,-1.6,1.6));
+  if (roadView.distance===motion.distance && roadView.pitch===pitch) return;
+  roadView.distance=motion.distance;roadView.pitch=pitch;
+  const c=scopeCtx;
+  c.drawImage(roadPlate,0,pitch-pad);
+  c.save();
+  c.translate(x0,horizon+pitch);
+  const near=3.2, depth=height-horizon;
+  c.save();c.scale(span,depth);
+  // World-space spacing keeps lane lines, shoulders and posts in sync at any FPS.
+  for(let z=1-motion.distance%10;z<140;z+=10) {
+    if(z+3.4<=near*.8) continue;
+    const from=near/Math.max(near*.8,z), to=near/(z+3.4);
+    for(const side of [-1,1]){
+      roadStrip(c,side*.313,.012,from,to,"#fff6da");
+      roadStrip(c,side*.945,.027,from,to,"#f0ede3");
+    }
+  }
+  c.restore();
+  const phase=(motion.distance+10)%16;
+  for(let z=160-phase;z>1.2;z-=16){
+    const k=near/z;
+    for(const side of [-1,1]){
+      const x=span*1.07*side*k, y=depth*.60*k;
+      const size=Math.max(.75,height*k*.025);
+      c.fillStyle="#172131";c.fillRect(x-size*.55,y-size*4,size*1.1,size*10);
+      c.fillStyle="#ffa653";c.fillRect(x-size*.62,y-size*4,size*1.24,size*2.4);
+      if((Math.round((z+motion.distance+10)/16)&1)===0){
+        const top=y-height*k*1.35;
+        c.fillStyle="#2b2935";c.fillRect(x-size*.42,top,size*.84,y-top);
+        c.fillStyle="#fff0bf";c.fillRect(x,top,-side*size*6,size);
       }
     }
   }
+  c.restore();
 }
 
 const spectrumBins = new Uint8Array(512);
@@ -10812,14 +11002,17 @@ function drawScope(time) {
   if (time - lastScopeDraw < (monitorMode() === "road" ? 15 : 30) || !canvasSize(scope)) return;
   lastScopeDraw = time;
   const {width, height} = scope;
-  scopeCtx.clearRect(0, 0, width, height);
   if (monitorMode() === "road") {
     drawRoad(width, height);
     return;
   }
+  roadView.distance = NaN;
+  scopeCtx.clearRect(0, 0, width, height);
   if (monitorMode() === "spectrum" && audio.analyser) {
     audio.analyser.getByteFrequencyData(spectrumBins);
-    scopeCtx.fillStyle = "#ffa076";
+    const level = scopeCtx.createLinearGradient(0,height,0,0);
+    level.addColorStop(0,"#47d6ab");level.addColorStop(.7,"#fada84");level.addColorStop(1,"#ff7449");
+    scopeCtx.fillStyle = level;
     const binHz = audio.context.sampleRate / audio.analyser.fftSize;
     for (let i = 0; i < 56; i++) {
       const bin = Math.min(511, Math.round(50 * 240 ** (i / 55) / binHz));
@@ -10828,7 +11021,7 @@ function drawScope(time) {
     }
     return;
   }
-  scopeCtx.strokeStyle = "#292d26";
+  scopeCtx.strokeStyle = "#283344";
   scopeCtx.lineWidth = 1;
   for (let x = 0; x <= width; x += width / 19) {
     scopeCtx.beginPath();
@@ -10845,7 +11038,7 @@ function drawScope(time) {
     if (x === 0) scopeCtx.moveTo(x, y);
     else scopeCtx.lineTo(x, y);
   }
-  scopeCtx.strokeStyle = playing ? "#ff9366" : "#5d6557";
+  scopeCtx.strokeStyle = playing ? "#ff9366" : "#64758a";
   scopeCtx.lineWidth = playing ? 1.6 : 1;
   scopeCtx.stroke();
 }
@@ -10871,6 +11064,7 @@ function _setClass(el, cls, on) {
 
 function paintMonitor() {
   const road = monitorMode() === "road";
+  _setClass(scope.parentElement, "road-view", road);
   if (monitorMode() === "spectrum") {
     _setProp($("monitorLabel"), "textContent", "頻譜");
     _setProp($("monitorReadout"), "textContent", "50 Hz–12 kHz");
@@ -10903,7 +11097,34 @@ function paintRace() {
   _setProp(wing,"textContent",(v.activeAero===1?"DRS":"SM")+(motion.wing?" 開":wingDis?" ≥"+v.aeroSpeed:" 關"));
   _setAttr(wing,"aria-pressed",String(!!motion.wing));
 }
+function paintSpeedAndGear() {
+  const speed = String(Math.round(motion.speed * 3.6));
+  _setProp($("speed"), "textContent", speed);
+  if (monitorMode() === "road") _setProp($("monitorReadout"), "textContent", speed + " km/h");
+  const cvt = gearboxFamily(engine.vehicle.gearboxType) === Gearbox.CVT;
+  _setProp($("gear"), "textContent", gear ? (cvt ? "D" : String(gear)) : "N");
+  const sprintTime = motion.result100 ?? (motion.count100 ? motion.timeTo100 : null);
+  const sprintProgress = Math.min(99, Math.round(motion.speed * 3.6));
+  _setProp($("sprintReadout"), "textContent", motion.result100 !== null
+    ? `0–100 ${motion.result100.toFixed(2)} 秒`
+    : motion.count100
+      ? `0–100 ${sprintTime.toFixed(2)} 秒 · ${sprintProgress}%${shiftMode === 0 && motion.rpm > engine.redline * .95 && gear < engine.gears.length ? " · 請升檔" : ""}`
+      : "0–100 等待起步");
+}
+function paintDynamics() {
+  const g = Math.round(motion.acceleration / 9.80665 * 100) / 100;
+  const slip = Math.round(motion.slip * 100);
+  const grip = launchHold ? "待彈射" : motion.abs ? "ABS" : motion.traction ? "循跡"
+    : slip < -85 ? "鎖輪" : Math.abs(slip) > 12 ? "打滑" : launchElapsed !== null ? "彈射中" : "滑移率";
+  _setProp($("longitudinalG"), "value", (g > 0 ? "+" : "") + g.toFixed(2) + " G");
+  _setProp($("tireSlip"), "value", (slip > 999 ? "999+" : slip) + "%");
+  _setProp($("gripLabel"), "textContent", grip);
+  _setAttr($("slipStatus"), "data-alert", String(grip !== "滑移率"));
+  const bar = $("gBar");
+  _setAttr(bar, "style", "transform:scaleX(" + clamp(g / 1.5, -1, 1) + ");background:" + (g < 0 ? "#fc7352" : "#4cdeb3"));
+}
 function paintUi() {
+  paintDynamics();
   paintRace();
   _setProp($("startCondition"), "disabled", running || starting || engine.vehicle.gearboxType === Gearbox.F1);
   _setProp($("coolantTemp"), "value", Math.round(motion.coolantTemp) + " °C");
@@ -10935,33 +11156,26 @@ function paintUi() {
   const rpmSize = displayedRpm.length >= 6 ? "long" : displayedRpm.length >= 4 ? "normal" : "short";
   if (rpmText.dataset.size !== rpmSize) rpmText.dataset.size = rpmSize;
   _setProp($("limit"), "textContent", "紅線 " + commas.format(engine.redline));
-  _setProp($("speed"), "textContent", String(Math.round(motion.speed * 3.6)));
-  const sprintTime = motion.result100 ?? (motion.count100 ? motion.timeTo100 : null);
-  const sprintProgress = Math.min(99, Math.floor(motion.speed * 3.6));
-  _setProp($("sprintReadout"), "textContent", motion.result100 !== null
-    ? `0–100 ${motion.result100.toFixed(2)} 秒`
-    : motion.count100
-      ? `0–100 ${sprintTime.toFixed(2)} 秒 · ${sprintProgress}%${shiftMode === 0 && motion.rpm > engine.redline * .95 && gear < engine.gears.length ? " · 請升檔" : ""}`
-      : "0–100 等待起步");
+  paintSpeedAndGear();
   const clutchEl = $("clutchPedal");
   _setProp(clutchEl, "hidden", !usesManualClutch());
   const launchAllowed = drivingProfile.launchAssist !== 0;
   const launchEl = $("launchMode");
   _setProp(launchEl, "disabled", !launchAllowed);
   _setAttr(launchEl, "aria-pressed", String(launchEnabled && launchAllowed));
-  _setProp(launchEl, "textContent", !launchAllowed ? "彈射 · 此模式停用" : launchEnabled ? "彈射起步 · 開" : "彈射起步");
+  _setProp(launchEl, "textContent", !launchAllowed ? "彈射 · 此模式停用" : launchHold ? "鬆煞車起步"
+    : launchElapsed !== null ? "彈射中" : launchEnabled ? "彈射起步 · 開" : "彈射起步");
   const motionState = launchHold ? "維持油門，鬆煞車起步"
     : launchElapsed !== null ? (motion.traction ? "彈射 · 循跡介入" : "彈射中")
     : motion.abs && motion.speed > .45 ? "ABS 介入"
     : motion.traction ? "循跡控制介入"
-    : motion.slip < -.15 && brake > .08 ? "煞車鎖輪"
+    : motion.slip < -.85 && brake > .08 ? "煞車鎖輪"
     : Math.abs(motion.slip) > .12 ? "輪胎打滑"
     : motion.speed < .07 ? "靜止"
     : mode === "park" || !gear || !running ? "空檔滑行"
     : `${motion.acceleration >= .049 ? "+" : ""}${(Math.abs(motion.acceleration) < .049 ? 0 : motion.acceleration).toFixed(2)} m/s²`;
   _setProp($("drivingState"), "textContent", motionState);
   const family = gearboxFamily(engine.vehicle.gearboxType);
-  _setProp($("gear"), "textContent", gear ? (family === Gearbox.CVT ? "D" : String(gear)) : "N");
   _setProp($("gearMax"), "textContent", !gear ? "空檔"
     : family === Gearbox.CVT && motion.ratio ? motion.ratio.toFixed(2) + "×" : "/ " + engine.gears.length);
   _setProp($("gearboxBadge"), "textContent", gearboxTypes[engine.vehicle.gearboxType]?.short ?? "MT");
@@ -11006,6 +11220,10 @@ function step(time, dt, renderFrame = true) {
   const hasPower = running && (!startingFrame || startingFrame.ready);
   const wantedPedal = requestedPedal.size ? 1 : pedalLevels.gasLevel;
   const wantedBrake = requestedBrake.size ? 1 : pedalLevels.brakeLevel;
+  if (renderFrame) {
+    showPedalLevel("gasLevel", wantedPedal);
+    showPedalLevel("brakeLevel", wantedBrake);
+  }
   if (startup && startingFrame.ready && (gear !== 0 || wantedPedal > 0)) {
     if (starterSource?.builtin) starterSource.driving = true;
     startup.underDriverControl = true;
@@ -11086,9 +11304,11 @@ function step(time, dt, renderFrame = true) {
     pendingAutoDirection = pendingAutoTime = 0;
   }
   const canLaunch = launchEnabled && drivingProfile.launchAssist !== 0 && hasPower && mode === "drive" && wantedPedal >= .85;
-  const holding = canLaunch && gear === 1 && motion.speed < .35 && wantedBrake >= .65;
-  if (launchHold && canLaunch && gear === 1 && wantedBrake <= .05) launchElapsed = 0;
-  launchHold = holding;
+  // Arm on firm pressure and latch until release. A gradual brake release
+  // must cross the same launch point as lifting a finger in one frame.
+  const atLine = canLaunch && gear === 1 && motion.speed < .35;
+  if (launchHold && atLine && wantedBrake <= .05) launchElapsed = 0;
+  launchHold = atLine && (launchHold ? wantedBrake > .05 : wantedBrake >= .65);
   if (!canLaunch || wantedBrake > .05 || motion.speed >= 70 / 3.6 || launchElapsed >= 5) launchElapsed = null;
   if (launchElapsed !== null) launchElapsed += dt;
   const wasLimiting = motion.limiter;
@@ -11165,13 +11385,19 @@ function step(time, dt, renderFrame = true) {
   if (time - lastUiUpdate > (moving ? 100 : 500)) {
     lastUiUpdate = time;
     paintUi();
+  } else if (moving) {
+    paintSpeedAndGear();
   }
   // Complex analog clusters are costly in embedded browsers. Keep the
   // instrument responsive while avoiding redundant paints at rest.
   const tachGaugeEl = tach.closest(".gauge");
   if (moving || time - lastCanvasPaint >= 1000) {
     lastCanvasPaint = time;
-    if (!tachGaugeEl.classList.contains("is-model-hidden")) drawGauge();
+    if (!$("drivingPage").hidden) {
+      const lights = Math.floor(clamp((motion.rpm / engine.redline - .55) / .42, 0, 1) * shiftLights.length);
+      for (let i = 0; i < shiftLights.length; i++) _setClass(shiftLights[i], "lit", i < lights);
+      if (!tachGaugeEl.classList.contains("is-model-hidden")) drawGauge();
+    }
     const emView = $("engineModelView");
     if (!emView || !emView.classList.contains("expanded")) drawScope(time);
   }
@@ -11219,14 +11445,28 @@ void keepScreenAwake();
 // while the browser permits background timers and Web Audio execution.
 let lastCanvasPaint = -Infinity;
 let previousTime = performance.now();
+// Keep the same tyre, clutch and shift schedule on 60/90/120 Hz displays.
+// Carry fractional ticks through frame jitter. Post audio and paint only once.
+const simulationTick = 1 / 120;
+let tickRemainder = 0;
+function advanceMotion(time, dt) {
+  if (startupPreview || (!running && !coastAudio && motion.speed <= .003)) {
+    tickRemainder = 0;
+    step(time, dt);
+    return;
+  }
+  tickRemainder += dt;
+  const count = Math.round(tickRemainder / simulationTick);
+  tickRemainder -= count * simulationTick;
+  for (let i=0; i<count; i++) step(time, simulationTick, i === count-1);
+}
 setInterval(() => {
   if (!document.hidden) return;
   const time = performance.now();
   const dt = clamp((time - previousTime) / 1000, 0, .25);
   previousTime = time;
   if (!running && !coastAudio) return;
-  const slices = Math.max(1, Math.ceil(dt * 120));
-  for (let i = 0; i < slices; i++) step(time, dt / slices, i === slices - 1);
+  advanceMotion(time, dt);
 }, 100);
 let lastIdleStep = -Infinity;
 const fpsBadgeEl = $("fpsBadge");
@@ -11282,9 +11522,7 @@ function animate(time) {
       stepEngineTemperatures(motion, engine, false, Math.min(5, remaining));
   }
   previousTime = time;
-  // Keep short gear changes and throttle blips resolved on slower displays.
-  const slices = running && !startupPreview ? Math.min(6, Math.max(1, Math.ceil(dt * 120))) : 1;
-  for (let i = 0; i < slices; i++) step(time, dt / slices, i === slices - 1);
+  advanceMotion(time, dt);
   requestAnimationFrame(animate);
 }
 
@@ -13216,11 +13454,12 @@ $("applyShiftReference").addEventListener("click", () => {
         stripGeo.dispose();
       }
 
-      scene.add(new THREE.AmbientLight(0xdbe4f0, 0.55));
+      scene.add(new THREE.HemisphereLight(0xe1ecff, 0x797280, 0.58));
       const keyLight = new THREE.DirectionalLight(0xffffff, 1.95);
       keyLight.position.set(6, 9, 7);
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(1024, 1024);
+      const shadowSize = window.__deviceProfile?.tier === "ultra" ? 1536 : 1024;
+      keyLight.shadow.mapSize.set(shadowSize,shadowSize);
       keyLight.shadow.bias = -0.00015;
       keyLight.shadow.normalBias = 0.025;
       keyLight.shadow.radius = 3;
@@ -13231,7 +13470,7 @@ $("applyShiftReference").addEventListener("click", () => {
       rimLight.position.set(-7, 4, -6);
       scene.add(rimLight);
 
-      const coolFill = new THREE.DirectionalLight(0xc2d7ff, 0.95);
+      const coolFill = new THREE.DirectionalLight(0xb4d5ff, 0.64);
       coolFill.position.set(5, -5, -4);
       scene.add(coolFill);
 
@@ -13244,7 +13483,7 @@ $("applyShiftReference").addEventListener("click", () => {
       if (THREE.ShadowMaterial) {
         shadowGround = new THREE.Mesh(
           new THREE.PlaneGeometry(1, 1),
-          new THREE.ShadowMaterial({ color: 0x05070b, opacity: 0.34 })
+          new THREE.ShadowMaterial({ color: 0x05070b, opacity: 0.48 })
         );
         shadowGround.rotation.x = -Math.PI / 2;
         shadowGround.renderOrder = 1;
@@ -17645,8 +17884,8 @@ function assembleMotor(p,spec,outer){
       shadowLight.target.position.copy(boundsCenter);
       shadowLight.target.updateMatrixWorld();
       const shadowCamera=shadowLight.shadow.camera;
-      shadowCamera.left=shadowCamera.bottom=-shadowExtent*1.6;
-      shadowCamera.right=shadowCamera.top=shadowExtent*1.6;
+      shadowCamera.left=shadowCamera.bottom=-shadowExtent*.96;
+      shadowCamera.right=shadowCamera.top=shadowExtent*.96;
       shadowCamera.near=.1;
       shadowCamera.far=shadowExtent*5;
       shadowCamera.updateProjectionMatrix();
@@ -17663,7 +17902,7 @@ function assembleMotor(p,spec,outer){
     const right=new T.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
     const up=new T.Vector3().crossVectors(dir,right).normalize(),v=new T.Vector3();
     const tan=Math.tan(camera.fov*Math.PI/360);
-    const margin=Math.min(.88,Math.max(.46,1-(width<650?84:74)/Math.max(120,height)));
+    const margin=.92; // The canvas excludes the HUD rows.
     const xMargin=aspect*(width<650?.88:.92);
     let fit=1;
     const consider=(x,y,z)=>{
@@ -17900,7 +18139,7 @@ function rotaryAssembly(p,spec,outer){
   const syncCanvasRect = () => {
     const rect = canvas.getBoundingClientRect();
     canvasW = Math.max(120, Math.min(4096, Math.round(rect.width)));
-    canvasH = Math.max(100, Math.min(4096, Math.round(rect.height)));
+    canvasH = Math.max(1, Math.min(4096, Math.round(rect.height)));
   };
   if (typeof ResizeObserver !== "undefined") {
     new ResizeObserver(syncCanvasRect).observe(canvas);
