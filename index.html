@@ -9375,6 +9375,34 @@ function drawMEmblem(c,x,y,h,m3){
   c.restore();
 }
 
+// Keep only one dial backing surface, even when cycling through every car.
+// Capture before drawing needles, shift alerts and fast-changing readouts.
+const dialBase = document.createElement("canvas");
+let dialKey = null;
+document.fonts?.addEventListener("loadingdone", () => {
+  dialKey = null;
+  lastCanvasPaint = -Infinity;
+});
+function drawDialBase(key, paint) {
+  const {width, height}=tach;
+  if (key !== dialKey || width !== dialBase.width || height !== dialBase.height) {
+    tachCtx.save();
+    paint();
+    tachCtx.restore();
+    if (dialBase.width !== width) dialBase.width=width;
+    if (dialBase.height !== height) dialBase.height=height;
+    const base=dialBase.getContext("2d");
+    base.clearRect(0,0,width,height);
+    base.drawImage(tach,0,0);
+    dialKey=key;
+    return;
+  }
+  tachCtx.save();
+  tachCtx.resetTransform();
+  tachCtx.drawImage(dialBase,0,0);
+  tachCtx.restore();
+}
+
 function drawF80Gauge(maximum) {
   const c=tachCtx, deg=Math.PI/180;
   c.save();
@@ -9423,112 +9451,118 @@ function drawF80Gauge(maximum) {
     c.beginPath();c.moveTo(-hub*.45,-.75);c.lineTo(r-3,0);
     c.strokeStyle="#ff9a70";c.lineWidth=.7;c.stroke();c.restore();
   }
-  const shell=c.createLinearGradient(0,0,0,310);
-  shell.addColorStop(0,"#050607");shell.addColorStop(.55,"#151516");shell.addColorStop(1,"#060708");
-  c.fillStyle=shell;c.beginPath();c.roundRect(1,3,678,306,[120,120,35,35]);c.fill();
-  const chrome=c.createLinearGradient(0,6,0,235);
-  for(const [t,col] of [[0,"#fafcff"],[.12,"#b6bbc1"],[.31,"#f7f7f2"],[.52,"#6b7076"],[.7,"#c9cbd0"],[.88,"#54585c"],[1,"#f5f6f7"]]) chrome.addColorStop(t,col);
   const rpmScale=Math.max(8,maximum/1000);
-  for(const rpm of [false,true]) {
-    const x=rpm?485:195,y=121,r=112;
-    // A true circle with the straight, inset lower edge seen on the F80 dial.
-    const face=c.createRadialGradient(x-37,y-39,1,x,y,119);
-    for(const [t,col] of [[0,"#55504b"],[.30,"#403c39"],[.64,"#29292a"],[.82,"#222326"],[.95,"#141619"],[1,"#090a0b"]]) face.addColorStop(t,col);
-    c.beginPath();c.arc(x,y,r,139*deg,401*deg);
-    c.lineTo(x+25,y+37);c.lineTo(x-25,y+37);c.closePath();
-    c.fillStyle=face;c.fill();
-    c.save();c.clip();
-    const sheen=c.createLinearGradient(x-90,y-100,x+80,y+100);
-    sheen.addColorStop(0,"#ffffff17");sheen.addColorStop(.35,"#ffffff04");
-    sheen.addColorStop(.7,"#00000015");sheen.addColorStop(1,"#00000050");
-    c.fillStyle=sheen;c.fillRect(x-113,y-113,226,226);
-    arc(x,y,103,140,400,"#08090a",3);
-    c.restore();
-    c.save();c.shadowColor="#e9e6ca55";c.shadowBlur=5;
-    arc(x,y,100,149,391,"#f5f0d9",1.45);c.restore();
-    arc(x,y,113,139,401,chrome,2.2);
-    arc(x,y,112,139,154,"#edeff2",4);
-    arc(x,y,112,386,401,"#edeff2",4);
-    arc(x,y,57,149,391,"#10141655",.8);
-    arc(x,y,110.5,139,401,"#131519",1.1);
-    arc(x,y,108.7,139,401,"#a5a6a4",.7);
-    arc(x,y,100,149,391,white,1.45);
-    const angle=n=>rpm?166+n*208/rpmScale:149+n*242/330;
-    const intervals=rpm?rpmScale*2:33;
-    for(let i=0;i<=intervals;i++) {
-      const major=i%(rpm?2:3)===0;
-      const medium=i%2===0;
-      const a=angle(rpm?i/2:i*10);
-      c.beginPath();c.moveTo(...point(x,y,100,a));
-      c.lineTo(...point(x,y,major?89:medium?94:96,a));
-      c.strokeStyle=white;c.lineWidth=major?1.8:1.05;c.stroke();
-      if(major && (!rpm || i>0)) {
-        const value=rpm?i/2:i*10;
-        text(value,...point(x,y,78,a),rpm?20:16.5,white,30);
+  const rpmAngle=n=>166+n*208/rpmScale;
+  const speedAngle=n=>149+n*242/330;
+  const warning=Math.min(355,rpmAngle(clamp(engine.redline/1000,0,rpmScale))-10);
+  const ray=t=>225+90*t;
+  drawDialBase(`f80/${engine.redline}/${rpmScale}/${running}`, () => {
+    const shell=c.createLinearGradient(0,0,0,310);
+    shell.addColorStop(0,"#050607");shell.addColorStop(.55,"#151516");shell.addColorStop(1,"#060708");
+    c.fillStyle=shell;c.beginPath();c.roundRect(1,3,678,306,[120,120,35,35]);c.fill();
+    const chrome=c.createLinearGradient(0,6,0,235);
+    for(const [t,col] of [[0,"#fafcff"],[.12,"#b6bbc1"],[.31,"#f7f7f2"],[.52,"#6b7076"],[.7,"#c9cbd0"],[.88,"#54585c"],[1,"#f5f6f7"]]) chrome.addColorStop(t,col);
+    for(const rpm of [false,true]) {
+      const x=rpm?485:195,y=121,r=112;
+      // A true circle with the straight, inset lower edge seen on the F80 dial.
+      const face=c.createRadialGradient(x-37,y-39,1,x,y,119);
+      for(const [t,col] of [[0,"#55504b"],[.30,"#403c39"],[.64,"#29292a"],[.82,"#222326"],[.95,"#141619"],[1,"#090a0b"]]) face.addColorStop(t,col);
+      c.beginPath();c.arc(x,y,r,139*deg,401*deg);
+      c.lineTo(x+25,y+37);c.lineTo(x-25,y+37);c.closePath();
+      c.fillStyle=face;c.fill();
+      c.save();c.clip();
+      const sheen=c.createLinearGradient(x-90,y-100,x+80,y+100);
+      sheen.addColorStop(0,"#ffffff17");sheen.addColorStop(.35,"#ffffff04");
+      sheen.addColorStop(.7,"#00000015");sheen.addColorStop(1,"#00000050");
+      c.fillStyle=sheen;c.fillRect(x-113,y-113,226,226);
+      arc(x,y,103,140,400,"#08090a",3);
+      c.restore();
+      c.save();c.shadowColor="#e9e6ca55";c.shadowBlur=5;
+      arc(x,y,100,149,391,"#f5f0d9",1.45);c.restore();
+      arc(x,y,113,139,401,chrome,2.2);
+      arc(x,y,112,139,154,"#edeff2",4);
+      arc(x,y,112,386,401,"#edeff2",4);
+      arc(x,y,57,149,391,"#10141655",.8);
+      arc(x,y,110.5,139,401,"#131519",1.1);
+      arc(x,y,108.7,139,401,"#a5a6a4",.7);
+      arc(x,y,100,149,391,white,1.45);
+      const angle=rpm?rpmAngle:speedAngle;
+      const intervals=rpm?rpmScale*2:33;
+      for(let i=0;i<=intervals;i++) {
+        const major=i%(rpm?2:3)===0;
+        const medium=i%2===0;
+        const a=angle(rpm?i/2:i*10);
+        c.beginPath();c.moveTo(...point(x,y,100,a));
+        c.lineTo(...point(x,y,major?89:medium?94:96,a));
+        c.strokeStyle=white;c.lineWidth=major?1.8:1.05;c.stroke();
+        if(major && (!rpm || i>0)) {
+          const value=rpm?i/2:i*10;
+          text(value,...point(x,y,78,a),rpm?20:16.5,white,30);
+        }
+      }
+      text(rpm?"1/min x 1000":"km/h",x,y-30,10,white,49);
+      if(rpm) {
+        text("READY",x-67,y+17,10,white,36);
+        text("OFF",x-61,y+41,10,running?"#bfc0bc":white,28);
+        for(let i=0;i<3;i++) {
+          const a=warning+(390-warning)*i/3;
+          arc(x,y,106,a+1,warning+(390-warning)*(i+1)/3-1,i?"#fa1716":"#ffbe16",6.4);
+        }
       }
     }
-    text(rpm?"1/min x 1000":"km/h",x,y-30,10,white,49);
-    if(rpm) {
-      text("READY",x-67,y+17,10,white,36);
-      text("OFF",x-61,y+41,10,running?"#bfc0bc":white,28);
-      const warning=Math.min(355,angle(clamp(engine.redline/1000,0,rpmScale))-10);
-      for(let i=0;i<3;i++) {
-        const a=warning+(390-warning)*i/3;
-        arc(x,y,106,a+1,warning+(390-warning)*(i+1)/3-1,i?"#fa1716":"#ffbe16",6.4);
+    for(const oil of [false,true]) {
+      const x=oil?633:47,y=187,pivot=y+16;
+      const face=c.createRadialGradient(x+(oil?-14:14),y+21,1,x,y,44);
+      face.addColorStop(0,"#777d80");face.addColorStop(.5,"#414549");
+      face.addColorStop(.88,"#22252a");face.addColorStop(1,"#08090b");
+      c.beginPath();c.arc(x,y,44,0,tau);c.fillStyle=face;c.fill();
+      const rim=c.createLinearGradient(x,y-45,x,y+45);
+      ["#eeeae0","#4e545b","#101217","#8c939a","#e1e4e6"].forEach((v,i)=>rim.addColorStop(i/4,v));
+      arc(x,y,44,0,360,rim,2.4);
+      arc(x,y,43,36,144,rim,4);
+      arc(x,y,40.5,0,360,"#090b0c",1.5);
+      // Project each spindle ray onto the concentric scale.
+      for(let i=0;i<=8;i++){
+        const a=ray(i/8),v=16*Math.sin(a*deg);
+        const r=Math.sqrt(37*37-256+v*v)-v;
+        c.beginPath();c.moveTo(...point(x,pivot,r,a));
+        c.lineTo(...point(x,pivot,r-(i%4?2.7:6),a));
+        c.strokeStyle=white;c.lineWidth=i%4?1:2;c.stroke();
       }
-      const blink=motion.limiter&&Math.floor(performance.now()/105)%2;
-      for(let i=0;i<7;i++) {
-        if(!running||blink||motion.rpm/engine.redline<.78+.032*i) continue;
-        const a=warning-(7-i)*10;
-        c.shadowColor=i<4?"#ffaa00":"#ff291e";c.shadowBlur=7;
-        arc(x,y,106,a+1,a+9,i<4?"#ffe256":"#ff3126",4.8);c.shadowBlur=0;
+      arc(x,y,37,207.8,332.2,white,1.3);
+      const marks=oil?["70","120","170"]:["0","1/2","1"];
+      marks.forEach((m,i)=>text(m,x+(i-1)*(oil?18:23),y-(i===1?22:7),10.8,white,17));
+      c.save();c.strokeStyle=white;c.lineWidth=1.4;
+      if(oil){
+        text("°C",x,y-7,8.5);
+        c.translate(x+20,y+11);
+        c.stroke(new Path2D("M-7 -2L-3 2H4L7 -2H-1V-8H1V-2M-6 4Q-3 2 0 4T6 4"));
+      }else{
+        c.translate(x-21,y+11);
+        c.stroke(new Path2D("M-4 5V-5H3V5M-5 5H4M-2 -3H1V0H-2ZM3 -3L6 -1V3Q8 5 8 2V-2L6 -4"));
       }
-      needle(x,y,motion.rpm>0?angle(clamp(motion.rpm/1000,0,rpmScale)):149,98,16);
-    } else {
-      needle(x,y,angle(clamp(motion.speed*3.6,0,330)),98,16);
+      c.restore();
     }
+    drawMEmblem(c,195,199,11,true);
+  });
+  const blink=motion.limiter&&Math.floor(performance.now()/105)%2;
+  for(let i=0;i<7;i++) {
+    if(!running||blink||motion.rpm/engine.redline<.78+.032*i) continue;
+    const a=warning-(7-i)*10;
+    c.shadowColor=i<4?"#ffaa00":"#ff291e";c.shadowBlur=7;
+    arc(485,121,106,a+1,a+9,i<4?"#ffe256":"#ff3126",4.8);c.shadowBlur=0;
   }
+  needle(195,121,speedAngle(clamp(motion.speed*3.6,0,330)),98,16);
+  needle(485,121,motion.rpm>0?rpmAngle(clamp(motion.rpm/1000,0,rpmScale)):149,98,16);
   const fuel=Math.max(0,60-motion.fuelUsed);
   for(const oil of [false,true]) {
-    const x=oil?633:47,y=187,pivot=y+16;
-    const face=c.createRadialGradient(x+(oil?-14:14),y+21,1,x,y,44);
-    face.addColorStop(0,"#777d80");face.addColorStop(.5,"#414549");
-    face.addColorStop(.88,"#22252a");face.addColorStop(1,"#08090b");
-    c.beginPath();c.arc(x,y,44,0,tau);c.fillStyle=face;c.fill();
-    const rim=c.createLinearGradient(x,y-45,x,y+45);
-    ["#eeeae0","#4e545b","#101217","#8c939a","#e1e4e6"].forEach((v,i)=>rim.addColorStop(i/4,v));
-    arc(x,y,44,0,360,rim,2.4);
-    arc(x,y,43,36,144,rim,4);
-    arc(x,y,40.5,0,360,"#090b0c",1.5);
-    // Project each spindle ray onto the concentric scale.
-    const ray=t=>225+90*t;
-    for(let i=0;i<=8;i++){
-      const a=ray(i/8),v=16*Math.sin(a*deg);
-      const r=Math.sqrt(37*37-256+v*v)-v;
-      c.beginPath();c.moveTo(...point(x,pivot,r,a));
-      c.lineTo(...point(x,pivot,r-(i%4?2.7:6),a));
-      c.strokeStyle=white;c.lineWidth=i%4?1:2;c.stroke();
-    }
-    arc(x,y,37,207.8,332.2,white,1.3);
-    const marks=oil?["70","120","170"]:["0","1/2","1"];
-    marks.forEach((m,i)=>text(m,x+(i-1)*(oil?18:23),y-(i===1?22:7),10.8,white,17));
-    c.save();c.strokeStyle=white;c.lineWidth=1.4;
-    if(oil){
-      text("°C",x,y-7,8.5);
-      c.translate(x+20,y+11);
-      c.stroke(new Path2D("M-7 -2L-3 2H4L7 -2H-1V-8H1V-2M-6 4Q-3 2 0 4T6 4"));
-    }else{
-      c.translate(x-21,y+11);
-      c.stroke(new Path2D("M-4 5V-5H3V5M-5 5H4M-2 -3H1V0H-2ZM3 -3L6 -1V3Q8 5 8 2V-2L6 -4"));
-    }
-    c.restore();
+    const x=oil?633:47,pivot=203;
     const needleAngle=ray(clamp(oil?(motion.oilTemp-70)/100:fuel/60,0,1));
     const projection=16*Math.sin(needleAngle*deg);
     const needleLength=Math.sqrt(37*37-16*16+projection*projection)-projection-2.5;
     needle(x,pivot,needleAngle,needleLength,11);
 
   }
-  drawMEmblem(c,195,199,11,true);
   const assist=motion.abs?"ABS":motion.traction?stabilityName():(drivingProfile.traction??engine.vehicle.tractionControl)===0?stabilityName()+" OFF":"";
   if(assist) text(assist,340,157,12,"#ffb128",49);
   const km=motion.distance/1000;
@@ -10350,126 +10384,134 @@ function draw812Gauge() {
   const now=new Date();
   const clock=[now.getHours(),now.getMinutes()].map(n=>String(n).padStart(2,"0")).join(":");
 
-  // A single moulded shroud surrounds the two recessed displays and the tachometer.
-  const shroud=new Path2D("M19 173 Q45 111 166 95 L370 73 Q434 9 600 8 Q764 9 830 73 L1034 95 Q1155 111 1181 173 L1195 404 Q1194 452 1152 458 H48 Q6 452 5 404 Z");
-  c.fillStyle=metal(600,226,235,[[0,"#3b3d40"],[.13,"#242629"],[.37,"#101113"],[.8,"#08090b"],[1,"#2b2d30"]]);
-  c.fill(shroud);
-  c.strokeStyle="#44484e";c.lineWidth=2;c.stroke(shroud);
+  const fuel=clamp(1-motion.fuelUsed/92,0,1);
+  const water=Math.round(motion.coolantTemp), oil=Math.round(motion.oilTemp);
+  const key=["812",engine.redline,mode,clock,engine.vehicle.ambientTemp,water,oil,
+    Math.ceil(fuel*14),fuel<.15,(motion.distance/1000).toFixed(1),Math.floor(totalMetres()/1000)].join("/");
+  drawDialBase(key, () => {
+    // A single moulded shroud surrounds the two recessed displays and the tachometer.
+    const shroud=new Path2D("M19 173 Q45 111 166 95 L370 73 Q434 9 600 8 Q764 9 830 73 L1034 95 Q1155 111 1181 173 L1195 404 Q1194 452 1152 458 H48 Q6 452 5 404 Z");
+    c.fillStyle=metal(600,226,235,[[0,"#3b3d40"],[.13,"#242629"],[.37,"#101113"],[.8,"#08090b"],[1,"#2b2d30"]]);
+    c.fill(shroud);
+    c.strokeStyle="#44484e";c.lineWidth=2;c.stroke(shroud);
 
-  for(const [x,leftTop,rightTop] of [[20,177,163],[782,163,177]]){
-    const window=new Path2D();
-    window.moveTo(x+5,leftTop);
-    window.lineTo(x+398,rightTop);
-    window.lineTo(x+387,432);
-    window.lineTo(x+23,432);
-    window.quadraticCurveTo(x+12,432,x+12,419);
-    window.closePath();
-    c.fillStyle="#050608";c.fill(window);
-    c.strokeStyle="#454a51";c.lineWidth=3;c.stroke(window);
-    c.save();c.clip(window);
-    const lcd=c.createRadialGradient(x+138,216,0,x+166,222,245);
-    lcd.addColorStop(0,"#1b2840");lcd.addColorStop(.57,"#0d1523");lcd.addColorStop(1,"#06090e");
-    c.fillStyle=lcd;c.fillRect(x,138,400,300);
-    // The lip casts shade inside the display recess.
-    c.strokeStyle="#010205";c.lineWidth=13;c.stroke(window);
-    const screenShade=c.createLinearGradient(0,163,0,215);
-    screenShade.addColorStop(0,"#020306dd");screenShade.addColorStop(1,"#02030600");
-    c.fillStyle=screenShade;c.fillRect(x,159,400,56);
-    line([x+15,382],[x+385,382],"#713b38",2);
+    for(const [x,leftTop,rightTop] of [[20,177,163],[782,163,177]]){
+      const window=new Path2D();
+      window.moveTo(x+5,leftTop);
+      window.lineTo(x+398,rightTop);
+      window.lineTo(x+387,432);
+      window.lineTo(x+23,432);
+      window.quadraticCurveTo(x+12,432,x+12,419);
+      window.closePath();
+      c.fillStyle="#050608";c.fill(window);
+      c.strokeStyle="#454a51";c.lineWidth=3;c.stroke(window);
+      c.save();c.clip(window);
+      const lcd=c.createRadialGradient(x+138,216,0,x+166,222,245);
+      lcd.addColorStop(0,"#1b2840");lcd.addColorStop(.57,"#0d1523");lcd.addColorStop(1,"#06090e");
+      c.fillStyle=lcd;c.fillRect(x,138,400,300);
+      // The lip casts shade inside the display recess.
+      c.strokeStyle="#010205";c.lineWidth=13;c.stroke(window);
+      const screenShade=c.createLinearGradient(0,163,0,215);
+      screenShade.addColorStop(0,"#020306dd");screenShade.addColorStop(1,"#02030600");
+      c.fillStyle=screenShade;c.fillRect(x,159,400,56);
+      line([x+15,382],[x+385,382],"#713b38",2);
+      c.restore();
+    }
+    text(clock,44,198,20,white,"left","Michroma");
+    text("km/h",336,247,24,white,"right","Michroma");
+    text("TRIP",40,411,18,"#bac8de","left");
+    text((motion.distance/1000).toFixed(1)+" km",334,411,23,white,"right");
+
+    c.fillStyle=mode==="RACE"?"#e9c350":white;
+    c.fill(new Path2D("M830 166 H1016 L995 199 H830 Z"));
+    c.fillStyle="#0a1120";c.font="18px Michroma,Arial,sans-serif";
+    c.textBaseline="middle";c.textAlign="center";c.fillText(mode,917,183,154);
+    text(Math.round(engine.vehicle.ambientTemp)+" °C",1157,199,20,white,"right","Michroma");
+    function temperature(x,value,label,max,hot){
+      const end=135+270*clamp((value-40)/(max-40),0,1);
+      arc(x,291,68,135,405,"#435069",7);
+      if(end>135)arc(x,291,68,135,end,white,7);
+      arc(x,291,68,135+270*(hot-40)/(max-40),405,red,6);
+      for(let i=0;i<=12;i++){
+        const a=135+22.5*i;
+        line(point(x,291,74,a),point(x,291,i%3?66:59,a),white,1.6);
+      }
+      text(Math.round(value),x,286,27,value>=hot?red:white,"center","Michroma");
+      text("°C",x,313,17,white);
+      text(label,x,353,16,"#d5e2f8");
+    }
+    temperature(913,water,"WATER",130,110);
+    temperature(1081,oil,"OIL",160,135);
+    text("E",847,410,16);text("F",999,410,16);
+    for(let i=0;i<14;i++){
+      c.fillStyle=i<Math.ceil(fuel*14)?(fuel<.15?red:amber):"#334054";
+      c.fillRect(861+i*9,402,7,15);
+    }
+    text(Math.floor(totalMetres()/1000)+" km",1162,411,21,white,"right");
+
+    function dialCircle(x,y,r,fill) {
+      c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle=fill;c.fill();
+    }
+
+    // The raised rim sits forward of the mounting base. The rearward face
+    // appears lower inside the opening, exposing more bevel at the top.
+    const podShadow=c.createRadialGradient(611,245,192,611,245,253);
+    podShadow.addColorStop(0,"#000");podShadow.addColorStop(.52,"#000d");podShadow.addColorStop(1,"#0000");
+    dialCircle(611,245,253,podShadow);
+    dialCircle(603,246,223,metal(603,246,223,[[0,"#151517"],[.62,"#0a0a0b"],[.9,"#343234"],[1,"#0a0a0c"]]));
+    arc(603,246,222,12,167,"#0a090b",5);
+    dialCircle(600,220,219,metal(600,220,219,[[0,"#99958a"],[.12,"#514f4c"],[.28,"#1b1c1e"],[.58,"#111215"],[.82,"#2e2d2c"],[1,"#57534d"]]));
+    dialCircle(600,220,211,metal(600,220,211,[[0,"#474643"],[.25,"#131316"],[.55,"#17181a"],[.81,"#383636"],[1,"#8a8174"]]));
+    arc(600,220,217,195,278,"#ddd4ba8c",2.6);
+    arc(600,220,214,284,329,"#a39e9660",2);
+    arc(600,220,216,25,134,"#070709",2.5);
+
+    // The inner wall changes from lit on the lower slope to shaded beneath the visor.
+    dialCircle(600,225,202,metal(600,225,202,[[0,"#181715"],[.24,"#292622"],[.51,"#100f10"],[.84,"#645740"],[1,"#1c1711"]]));
+    c.save();
+    c.translate(0,5);
+    dialCircle(600,238,186,"#090908");
+    arc(600,238,185,190,351,"#090808",5);
+    arc(600,238,184,17,157,"#c1a779a6",2);
+    const gold=c.createLinearGradient(560,53,647,423);
+    gold.addColorStop(0,"#3c2d15");gold.addColorStop(.31,"#806019");
+    gold.addColorStop(.68,"#c29a36");gold.addColorStop(1,"#eec55a");
+    dialCircle(600,238,181,gold);
+    const hub=c.createRadialGradient(584,220,25,600,238,120);
+    hub.addColorStop(0,"#b28b33");hub.addColorStop(.76,"#997328");hub.addColorStop(1,"#644814");
+    c.beginPath();c.arc(600,238,120,0,tau);c.fillStyle=hub;c.fill();
+    const faceShade=c.createLinearGradient(0,57,0,195);
+    faceShade.addColorStop(0,"#100b07bf");faceShade.addColorStop(.58,"#17100b3d");faceShade.addColorStop(1,"#17100b00");
+    dialCircle(600,238,181,faceShade);
+    for(const radius of [107,112,117])arc(600,238,radius,92,359,"#f3df9dbb",1.4);
+    if(engine.redline/1000<limit)arc(600,238,176,angle(engine.redline/1000),360,"#cf3a25",7);
+    for(let i=0;i<=limit*5;i++){
+      const a=angle(i/5), major=i%5===0;
+      line(point(600,238,178,a),point(600,238,major?163:171,a),
+        i*200>=engine.redline?red:"#fff3d2",major?2.5:1.35);
+      if(major){
+        const [x,y]=point(600,238,143,a);
+        c.save();c.translate(x,y);c.scale(1.15,.94);
+        c.font="30px Michroma,Arial,sans-serif";c.textAlign="center";
+        c.shadowColor="#241400";c.shadowBlur=3;
+        c.fillStyle=i*200>=engine.redline?"#ff7052":"#fffce5";
+        c.textBaseline="middle";c.strokeStyle=c.fillStyle;c.lineWidth=.85;
+        c.strokeText(i/5,0,0);c.fillText(i/5,0,0);c.restore();
+      }
+    }
+
+    text("RPM",671,225,16,"#32240c");text("×1000",671,243,14,"#32240c");
+    const gearWindow=new Path2D("M636 263 H724 Q738 263 737 275 L730 318 Q724 337 681 359 Q677 361 673 358 L632 337 Q627 334 627 325 V274 Q627 263 636 263Z");
+    c.fillStyle=metal(680,306,53,[[0,"#25171a"],[.49,"#100c10"],[1,"#301616"]]);
+    c.fill(gearWindow);
+    c.strokeStyle="#f0cb7e98";c.lineWidth=2;c.stroke(gearWindow);
     c.restore();
-  }
-  text(clock,44,198,20,white,"left","Michroma");
-  text("km/h",336,247,24,white,"right","Michroma");
+  });
   c.font="92px Michroma,Arial,sans-serif";
   c.fillStyle=white;c.textAlign="right";c.textBaseline="middle";
   c.fillText(speed,336,316,278);
-  text("TRIP",40,411,18,"#bac8de","left");
-  text((motion.distance/1000).toFixed(1)+" km",334,411,23,white,"right");
-
-  c.fillStyle=mode==="RACE"?"#e9c350":white;
-  c.fill(new Path2D("M830 166 H1016 L995 199 H830 Z"));
-  c.fillStyle="#0a1120";c.font="18px Michroma,Arial,sans-serif";
-  c.textAlign="center";c.fillText(mode,917,183,154);
-  text(Math.round(engine.vehicle.ambientTemp)+" °C",1157,199,20,white,"right","Michroma");
-  function temperature(x,value,label,max,hot){
-    const end=135+270*clamp((value-40)/(max-40),0,1);
-    arc(x,291,68,135,405,"#435069",7);
-    if(end>135)arc(x,291,68,135,end,white,7);
-    arc(x,291,68,135+270*(hot-40)/(max-40),405,red,6);
-    for(let i=0;i<=12;i++){
-      const a=135+22.5*i;
-      line(point(x,291,74,a),point(x,291,i%3?66:59,a),white,1.6);
-    }
-    text(Math.round(value),x,286,27,value>=hot?red:white,"center","Michroma");
-    text("°C",x,313,17,white);
-    text(label,x,353,16,"#d5e2f8");
-  }
-  temperature(913,motion.coolantTemp,"WATER",130,110);
-  temperature(1081,motion.oilTemp,"OIL",160,135);
-  const fuel=clamp(1-motion.fuelUsed/92,0,1);
-  text("E",847,410,16);text("F",999,410,16);
-  for(let i=0;i<14;i++){
-    c.fillStyle=i<Math.ceil(fuel*14)?(fuel<.15?red:amber):"#334054";
-    c.fillRect(861+i*9,402,7,15);
-  }
-  text(Math.floor(totalMetres()/1000)+" km",1162,411,21,white,"right");
-
-  function dialCircle(x,y,r,fill) {
-    c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle=fill;c.fill();
-  }
-
-  // The raised rim sits forward of the mounting base. The rearward face
-  // appears lower inside the opening, exposing more bevel at the top.
-  const podShadow=c.createRadialGradient(611,245,192,611,245,253);
-  podShadow.addColorStop(0,"#000");podShadow.addColorStop(.52,"#000d");podShadow.addColorStop(1,"#0000");
-  dialCircle(611,245,253,podShadow);
-  dialCircle(603,246,223,metal(603,246,223,[[0,"#151517"],[.62,"#0a0a0b"],[.9,"#343234"],[1,"#0a0a0c"]]));
-  arc(603,246,222,12,167,"#0a090b",5);
-  dialCircle(600,220,219,metal(600,220,219,[[0,"#99958a"],[.12,"#514f4c"],[.28,"#1b1c1e"],[.58,"#111215"],[.82,"#2e2d2c"],[1,"#57534d"]]));
-  dialCircle(600,220,211,metal(600,220,211,[[0,"#474643"],[.25,"#131316"],[.55,"#17181a"],[.81,"#383636"],[1,"#8a8174"]]));
-  arc(600,220,217,195,278,"#ddd4ba8c",2.6);
-  arc(600,220,214,284,329,"#a39e9660",2);
-  arc(600,220,216,25,134,"#070709",2.5);
-
-  // The inner wall changes from lit on the lower slope to shaded beneath the visor.
-  dialCircle(600,225,202,metal(600,225,202,[[0,"#181715"],[.24,"#292622"],[.51,"#100f10"],[.84,"#645740"],[1,"#1c1711"]]));
   c.save();
   c.translate(0,5);
-  dialCircle(600,238,186,"#090908");
-  arc(600,238,185,190,351,"#090808",5);
-  arc(600,238,184,17,157,"#c1a779a6",2);
-  const gold=c.createLinearGradient(560,53,647,423);
-  gold.addColorStop(0,"#3c2d15");gold.addColorStop(.31,"#806019");
-  gold.addColorStop(.68,"#c29a36");gold.addColorStop(1,"#eec55a");
-  dialCircle(600,238,181,gold);
-  const hub=c.createRadialGradient(584,220,25,600,238,120);
-  hub.addColorStop(0,"#b28b33");hub.addColorStop(.76,"#997328");hub.addColorStop(1,"#644814");
-  c.beginPath();c.arc(600,238,120,0,tau);c.fillStyle=hub;c.fill();
-  const faceShade=c.createLinearGradient(0,57,0,195);
-  faceShade.addColorStop(0,"#100b07bf");faceShade.addColorStop(.58,"#17100b3d");faceShade.addColorStop(1,"#17100b00");
-  dialCircle(600,238,181,faceShade);
-  for(const radius of [107,112,117])arc(600,238,radius,92,359,"#f3df9dbb",1.4);
-  if(engine.redline/1000<limit)arc(600,238,176,angle(engine.redline/1000),360,"#cf3a25",7);
-  for(let i=0;i<=limit*5;i++){
-    const a=angle(i/5), major=i%5===0;
-    line(point(600,238,178,a),point(600,238,major?163:171,a),
-      i*200>=engine.redline?red:"#fff3d2",major?2.5:1.35);
-    if(major){
-      const [x,y]=point(600,238,143,a);
-      c.save();c.translate(x,y);c.scale(1.15,.94);
-      c.font="30px Michroma,Arial,sans-serif";c.textAlign="center";
-      c.shadowColor="#241400";c.shadowBlur=3;
-      c.fillStyle=i*200>=engine.redline?"#ff7052":"#fffce5";
-      c.textBaseline="middle";c.strokeStyle=c.fillStyle;c.lineWidth=.85;
-      c.strokeText(i/5,0,0);c.fillText(i/5,0,0);c.restore();
-    }
-  }
-
-  text("RPM",671,225,16,"#32240c");text("×1000",671,243,14,"#32240c");
-  const gearWindow=new Path2D("M636 263 H724 Q738 263 737 275 L730 318 Q724 337 681 359 Q677 361 673 358 L632 337 Q627 334 627 325 V274 Q627 263 636 263Z");
-  c.fillStyle=metal(680,306,53,[[0,"#25171a"],[.49,"#100c10"],[1,"#301616"]]);
-  c.fill(gearWindow);
-  c.strokeStyle="#f0cb7e98";c.lineWidth=2;c.stroke(gearWindow);
   text(gear||"N",677,301,47,rpm>=engine.redline*.96?red:"#ff883e","center","Michroma");
   text(shiftMode?"AUTO":"MAN",673,337,15,amber);
   const needleAngle=angle(clamp(rpm/1000,0,limit));
