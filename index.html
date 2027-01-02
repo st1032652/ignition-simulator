@@ -2413,6 +2413,11 @@ class MotorSynth {
   configure(config) {
     this.config = config;
     this.liveBanks = !!(config.jeskoV8 || config.l545);
+    if (this.liveBanks) {
+      this.orderPhase = 0;
+      this.orderAlpha = 1 - Math.exp(-1 / (.018 * this.rate));
+      this.orderStems = Array.from({length:4}, () => ({x:0, y:0, energy:0, mix:0}));
+    }
     this.portResponse = config.portData ? new PortResponse(config.portData, this.rate) : null;
     this.drawSlow = this.drawFast = 0;
     if (this.liveBanks) {
@@ -2950,6 +2955,21 @@ class MotorSynth {
     const compression = starter.compression * (.165 * mount + .20 * pressure);
     const coasting = spin * spin * (1 - this.starterMotion) * starter.freewheelGain;
     return (motor + compression) * this.starterMotion + motor * coasting;
+  }
+  // Track the coherent firing order in each source. Only subtract the
+  // part that persists across many events. Keep pressure transients and
+  // compensate some of the removed energy on the remaining orders.
+  softenOrder(input, state, c, s, active) {
+    const a = this.orderAlpha;
+    state.x += a * (input * c - state.x);
+    state.y += a * (input * s - state.y);
+    state.energy += a * (input * input - state.energy);
+    const fraction = Math.min(1, 2 * (state.x ** 2 + state.y ** 2) / (state.energy + 1e-7));
+    const target = active * Math.min(.68, Math.max(0, (fraction - .16) * 1.28));
+    state.mix += (target - state.mix) * a;
+    const coherent = 2 * (state.x * c + state.y * s);
+    const gain = Math.min(1.46, 1 / Math.sqrt(1 - fraction * state.mix * (2 - state.mix)));
+    return (input - state.mix * coherent) * gain;
   }
   render(left, right, engineStem, exhaustStem) {
     const {config, targets, banks, taps, gaps} = this;
@@ -4231,6 +4251,14 @@ class MotorSynth {
         pipeMix = 1 - recordedWeight;
       }
       let engineSample = 0, exhaustSample = 0;
+      let cosine = 0, sine = 0, active = 0;
+      if (this.liveBanks) {
+        this.orderPhase = (this.orderPhase + increment * config.banks.length) % 1;
+        cosine = Math.cos(2 * Math.PI * this.orderPhase);
+        sine = Math.sin(2 * Math.PI * this.orderPhase);
+        active = Math.min(1, Math.max(0, (rpm - config.idleRpm) / 850)) *
+          this.ignition * (1 - this.shiftCutEnvelope) * (1 - .85 * this.overrun);
+      }
       for (let side = 0; side < 2; side++) {
         const other = banks[1 - side];
         const bank = banks[side];
@@ -4413,11 +4441,15 @@ class MotorSynth {
         const bayRear = this.rearDistLP[side] * .28 + .26 * this.bayHeaderLP[side] + headers * outGain;
         const front = outsideFront * inGain;
         const wExt = Math.max(0, 1 - this.cabinWet - this.frontWet);
-        const heardEngine = soloOut ? 0 : soloIn ? intake * inGain * 1.85 :
+        let heardEngine = soloOut ? 0 : soloIn ? intake * inGain * 1.85 :
           soloMechanical ? (mechanical + blockRadiation + .48 * mountSound) * inGain :
           front * wExt + insideEngine * this.cabinWet + bayEngine * this.frontWet;
-        const heardRear = soloOut ? rear : soloIn || soloMechanical ? 0 :
+        let heardRear = soloOut ? rear : soloIn || soloMechanical ? 0 :
           rear * wExt + insideRear * this.cabinWet + bayRear * this.frontWet;
+        if (this.liveBanks) {
+          heardEngine = this.softenOrder(heardEngine, this.orderStems[side], cosine, sine, active);
+          heardRear = this.softenOrder(heardRear, this.orderStems[side+2], cosine, sine, active);
+        }
         const levelOut = this.power * .83;
         this.frame[side] = (heardEngine + heardRear) * levelOut;
         engineSample += heardEngine * levelOut * .5;
